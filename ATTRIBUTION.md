@@ -55,3 +55,38 @@ here. The subset uses default_fonts; the parent face uses monochrome_emoji_fonts
 | `assets/app-icon/soundcraft.ico` | SoundCraft contributors | original, rendered from `icon.svg` | MIT OR Apache-2.0 |
 | `assets/app-icon/hicolor/` | SoundCraft contributors | original, rendered from `icon.svg` (16–512 px PNGs and the scalable SVG) | MIT OR Apache-2.0 |
 | `docs/images/` | SoundCraft contributors | screenshots of SoundCraft rendered from the synthesised demo session | MIT OR Apache-2.0 |
+
+## DAW project additions
+
+Files added by the DAW interface work in this repository. Their author is this project; they are
+original work released under the repository's own licence.
+
+| Path | Author | Source | License |
+|---|---|---|---|
+| `design/brand/daw-mark.svg` | DAW project | original (five rounded bars on a plate) | MIT OR Apache-2.0 |
+| `design/brand/tokens.css` | DAW project | original | MIT OR Apache-2.0 |
+| `design/prototype/index.html` | DAW project | original | MIT OR Apache-2.0 |
+| `design/prototype/home.png`, `studio.png`, `live.png` | DAW project | screenshots of `design/prototype/index.html` | MIT OR Apache-2.0 |
+| `scripts/install-macos.sh`, `scripts/install-local.sh` | DAW project | original | MIT OR Apache-2.0 |
+
+The DAW name and mark are original to this project. No Apple, Logic Pro, Avid, Pro Tools, Ableton or
+Image-Line trademark, logo, icon or artwork is used or redistributed. No font file was added.
+
+## Visual research
+
+- Apple's Logic Pro user guide (<https://support.apple.com/guide/logicpro/welcome/mac>) was studied
+  for the structure of the workspace: control bar, Tracks area, Inspector, Library, Mixer, Smart
+  Controls and the editors.
+- Three screenshots of Logic Pro supplied by the project owner were used as the primary visual
+  reference for proportions, panel organisation and colour balance.
+- The interface reproduces layout conventions, not proprietary graphics: no screenshot, icon, font or
+  artwork from another product is copied into this repository or the application.
+
+## Content policy for instruments and samples (planned)
+
+Every bundled or downloadable audio file needs a row in this file with its creator, source, licence
+and attribution requirement. CC0 and public-domain material is preferred; "publicly downloadable" is
+never treated as a redistribution licence. The planned Tabla collection uses only recordings whose
+licence permits redistribution, with stroke names verified against published references. The
+"TOOL-inspired" material is limited to original presets, effect chains and sound-design notes; no
+commercial recording is sampled, isolated or bundled.

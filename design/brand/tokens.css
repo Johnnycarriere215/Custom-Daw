@@ -1,0 +1,88 @@
+/* DAW design tokens.
+ *
+ * The same names are mirrored by `crates/ui-egui/src/theme.rs` so a theme change lands in both the
+ * application and the design prototype. Values were sampled by eye from dark audio workstations
+ * and are our own; no product's artwork or token file was copied.
+ */
+
+:root {
+  /* Surfaces */
+  --bg: #1b1b1d;
+  --panel: #262628;
+  --panel-2: #2e2e30;
+  --panel-3: #38383a;
+  --inset: #171718;
+  --header: #303032;
+  --toolbar: #2a2a2c;
+  --line: #101011;
+  --line-soft: #3c3c3f;
+
+  /* Text */
+  --text: #d9d9dc;
+  --text-dim: #9a9a9f;
+  --text-faint: #6f6f74;
+
+  /* Accents */
+  --accent: #4a8ad4;
+  --accent-soft: rgba(74, 138, 212, 0.24);
+  --selection: rgba(74, 138, 212, 0.38);
+  --play: #5ac36a;
+  --record: #d9463c;
+  --solo: #e3c24a;
+  --mute: #e59a3c;
+
+  /* Meter */
+  --meter-low: #4ec46a;
+  --meter-mid: #dfd24f;
+  --meter-high: #e2493d;
+  --meter-bg: #0a0a0b;
+
+  /* Regions */
+  --region-blue: #3c6ea8;
+  --region-blue-hi: #4d86c6;
+  --region-green: #4a8c56;
+  --region-green-hi: #5aa768;
+
+  /* Type */
+  --font-ui: -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "SF Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --fs-xs: 10px;
+  --fs-sm: 11px;
+  --fs-md: 12px;
+  --fs-lg: 13px;
+
+  /* Metrics */
+  --radius: 4px;
+  --radius-lg: 7px;
+  --titlebar: 30px;
+  --transport: 54px;
+  --ruler: 24px;
+  --lane: 54px;
+  --status: 22px;
+  --track-head: 208px;
+  --inspector: 268px;
+
+  /* Density: comfortable (1) or compact (0.88) */
+  --density: 1;
+}
+
+[data-theme="light"] {
+  --bg: #d7d8da;
+  --panel: #e3e4e6;
+  --panel-2: #ececee;
+  --panel-3: #f4f4f6;
+  --inset: #fbfbfc;
+  --header: #d0d1d3;
+  --toolbar: #dcdde0;
+  --line: #a4a6aa;
+  --line-soft: #c3c5c9;
+  --text: #1d1e21;
+  --text-dim: #54565b;
+  --text-faint: #7b7d82;
+  --meter-bg: #b9bbc0;
+  --inset-text: #1d1e21;
+}
+
+[data-accent="green"] { --accent: #57a866; --accent-soft: rgba(87, 168, 102, 0.24); --selection: rgba(87, 168, 102, 0.38); }
+[data-accent="amber"] { --accent: #c9963f; --accent-soft: rgba(201, 150, 63, 0.24); --selection: rgba(201, 150, 63, 0.38); }
+[data-accent="rose"] { --accent: #c05f7a; --accent-soft: rgba(192, 95, 122, 0.24); --selection: rgba(192, 95, 122, 0.38); }
