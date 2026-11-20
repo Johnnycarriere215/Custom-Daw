@@ -46,6 +46,18 @@ fn deleting_text_in_the_rename_field_keeps_the_selected_notes() {
 }
 
 #[test]
+fn arrows_transpose_the_selected_notes_and_keep_them_selected() {
+    for key in [Key::ArrowUp, Key::ArrowDown] {
+        let mut h = harness(false);
+        h.state_mut().midi.selected = vec![0];
+        let before = h.state().engine.session().clone();
+        press(&mut h, key);
+        assert!(*h.state().engine.session() != before, "{key:?} left the note where it was");
+        assert_eq!(h.state().midi.selected, vec![0], "{key:?} lost the selection it moved");
+    }
+}
+
+#[test]
 fn deleting_in_the_editor_still_removes_the_selected_notes() {
     for key in [Key::Backspace, Key::Delete] {
         let mut h = harness(false);

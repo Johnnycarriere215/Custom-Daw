@@ -177,8 +177,9 @@ pub fn show(app: &mut SoundApp, ui: &mut Ui) {
     // Notes.
     let base = egui::Color32::from_rgb(track_color[0], track_color[1], track_color[2]);
     draw_notes(app, &painter, &g, base);
-    note_pointer(app, ui, &g, cid, s.edit.tool == Tool::Pencil);
-    note_keys(app, ui, &g, cid);
+    let roll_id = ui.scope_id().with(("roll", cid.0));
+    note_pointer(app, ui, &g, cid, s.edit.tool == Tool::Pencil, roll_id);
+    note_keys(app, ui, &g, cid, roll_id);
     velocity_lane(app, ui, &g, cid, base, full.min.x + 6.0);
 }
 
@@ -339,10 +340,15 @@ fn draw_notes(app: &SoundApp, painter: &egui::Painter, g: &Roll<'_>, base: Color
 }
 
 /// Pointer interaction on the roll: note and band selection, drags and clicks.
-fn note_pointer(app: &mut SoundApp, ui: &mut Ui, g: &Roll<'_>, cid: ClipId, pencil: bool) {
+fn note_pointer(app: &mut SoundApp, ui: &mut Ui, g: &Roll<'_>, cid: ClipId, pencil: bool, roll_id: egui::Id) {
     let Roll { sequence, roll, px_per_tick, grid_ticks, .. } = *g;
     // Interaction.
-    let resp = ui.interact(roll, ui.scope_id().with(("roll", cid.0)), Sense::click_and_drag());
+    let resp = ui.interact(roll, roll_id, Sense::click_and_drag());
+    // Take keyboard focus when the roll is used, so the arrows keep moving notes afterwards even
+    // with the pointer off the pane — the way a piano roll is expected to behave.
+    if resp.clicked() || resp.drag_started() || resp.gained_focus() {
+        resp.request_focus();
+    }
     if resp.drag_started()
         && let Some(p) = resp.interact_pointer_pos()
     {
@@ -429,10 +435,16 @@ fn note_pointer(app: &mut SoundApp, ui: &mut Ui, g: &Roll<'_>, cid: ClipId, penc
 }
 
 /// Keyboard: select all, move and delete notes.
-fn note_keys(app: &mut SoundApp, ui: &mut Ui, g: &Roll<'_>, cid: ClipId) {
+fn note_keys(app: &mut SoundApp, ui: &mut Ui, g: &Roll<'_>, cid: ClipId, roll_id: egui::Id) {
     let Roll { sequence, roll, grid_ticks, .. } = *g;
-    // Keyboard: Cmd+A select all; arrows transpose (Shift = octave) and move by the grid.
-    if ui.rect_contains_pointer(roll) && !ui.ctx().egui_wants_keyboard_input() {
+    // Keyboard: Cmd+A select all; arrows transpose (Shift = octave) and move by the grid. The roll
+    // keeps the keys once it has been clicked, and hovering it also counts.
+    // The roll owns the keyboard once it has been clicked: a text field elsewhere must not stop it,
+    // and the pointer may have moved off the pane. Without focus it takes keys only while hovered
+    // and nothing else wants them.
+    let focused = ui.memory(|m| m.has_focus(roll_id));
+    let active = focused || (!ui.ctx().egui_wants_keyboard_input() && (ui.rect_contains_pointer(roll) || !app.midi.selected.is_empty()));
+    if active {
         let (all, up, down, left, right, shift) = ui.input(|i| {
             let arrows = !i.modifiers.alt && !i.modifiers.command && !i.modifiers.ctrl;
             (
@@ -468,10 +480,7 @@ fn note_keys(app: &mut SoundApp, ui: &mut Ui, g: &Roll<'_>, cid: ClipId) {
             app.midi.selected = moved.ok().and_then(|v| serde_json::from_value(v["indices"].clone()).ok()).unwrap_or_default();
         }
     }
-    if !app.midi.selected.is_empty()
-        && !ui.ctx().egui_wants_keyboard_input()
-        && ui.input(|i| i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace))
-    {
+    if !app.midi.selected.is_empty() && active && ui.input(|i| i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace)) {
         let _ = app.run("midi.note_delete", json!({"clip": cid.0, "indices": app.midi.selected}));
         app.midi.selected.clear();
     }
