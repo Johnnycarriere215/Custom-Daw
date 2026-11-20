@@ -5,7 +5,7 @@ or other product artwork, icon or typeface is copied or redistributed.
 
 | File | Use | Notes |
 |---|---|---|
-| `daw-mark.svg` | Application mark, about window, installer icons | Five rounded bars on a dark plate: a signal envelope, not a musical quotation. |
+| `daw-mark.svg` | Application mark, about window, installer icons | Three level bars on a rounded blue plate, identical to `assets/app-icon/icon.svg`: a level meter, not a musical quotation. |
 | `tokens.css` | Design tokens shared by the prototype and the planned Rust theme | Colour, spacing, type scale, radii. |
 
 Rules:

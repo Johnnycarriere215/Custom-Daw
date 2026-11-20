@@ -8,6 +8,10 @@ use egui::{Align, Align2, Color32, Layout, Rect, RichText, Sense, Shape, Stroke,
 
 pub const HEIGHT: f32 = 38.0;
 
+/// The logo plate: the same blue as `assets/app-icon/icon.svg`, so the icon in the taskbar, the
+/// window manager and this bar are one mark.
+pub const MARK_BLUE: Color32 = Color32::from_rgb(0x3a, 0x7e, 0xd6);
+
 /// The small line glyphs the shell paints. Drawn, so they need no bitmap and stay crisp.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Glyph {
@@ -58,8 +62,7 @@ pub fn bar(app: &mut SoundApp, ui: &mut Ui) {
 /// The DAW mark: a rounded plate with three level bars. Drawn, so it stays crisp at any size and
 /// needs no bitmap asset.
 pub fn mark(painter: &egui::Painter, rect: Rect) {
-    let t = Tokens::current();
-    painter.rect_filled(rect, rect.width() * 0.26, t.accent);
+    painter.rect_filled(rect, rect.width() * 0.26, MARK_BLUE);
     let unit = rect.width();
     let bar = (unit * 0.1).max(1.0);
     for (index, height) in [0.36_f32, 0.62, 0.46].into_iter().enumerate() {
