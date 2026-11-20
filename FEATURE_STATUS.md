@@ -14,7 +14,7 @@ Legend: **Present** · **Partial** · **Missing** · **Blocked** (cannot be veri
 | Item | Status | Evidence |
 |---|---|---|
 | Workspace builds on this machine | **Present** | `cargo build -p soundcraft` (Smart App Control is off now) |
-| Test suite runs here | **Present** | `cargo test -p soundcraft-ui-egui`: 661 passed, 0 failed |
+| Test suite runs here | **Present** | `cargo test -p soundcraft-ui-egui`: 663 passed, 0 failed |
 | Offscreen UI screenshots (`ui_shot`) | **Present** | `design/screens/{home,studio,live,studio-mixer}.png`, rendered from the real UI |
 | Baseline performance figures | **Missing** | no audio-device benchmark has been run |
 
