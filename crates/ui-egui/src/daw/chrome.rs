@@ -4,7 +4,7 @@ use super::{PRODUCT, Screen};
 use crate::SoundApp;
 use crate::localization::text;
 use crate::theme::{Tokens, bold, regular};
-use egui::{Align, Align2, Color32, Layout, Rect, RichText, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
+use egui::{Align, Align2, Color32, FontId, Layout, Rect, RichText, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
 
 pub const HEIGHT: f32 = 38.0;
 
@@ -41,13 +41,13 @@ pub fn bar(app: &mut SoundApp, ui: &mut Ui) {
                 ui.painter().text(pos2(word.min.x, word.center().y), Align2::LEFT_CENTER, PRODUCT, bold(13.5), t.text);
                 ui.add_space(16.0);
                 for screen in Screen::ALL {
-                    if pill(ui, text(screen.label()), app.ui.daw.screen == screen).clicked() {
+                    if pill(ui, text(screen.label()), app.ui.daw.screen == screen, true).clicked() {
                         app.ui.daw.screen = screen;
                     }
                     ui.add_space(2.0);
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if pill(ui, text("Mixer"), app.ui.daw.mixer_float).clicked() {
+                    if pill(ui, text("Mixer"), app.ui.daw.mixer_float, true).clicked() {
                         app.ui.daw.mixer_float = !app.ui.daw.mixer_float;
                     }
                     ui.add_space(12.0);
@@ -59,8 +59,7 @@ pub fn bar(app: &mut SoundApp, ui: &mut Ui) {
         });
 }
 
-/// The DAW mark: a rounded plate with three level bars. Drawn, so it stays crisp at any size and
-/// needs no bitmap asset.
+/// The DAW mark: a rounded plate with three level bars, the app icon in miniature.
 pub fn mark(painter: &egui::Painter, rect: Rect) {
     painter.rect_filled(rect, rect.width() * 0.26, MARK_BLUE);
     let unit = rect.width();
@@ -114,26 +113,28 @@ pub fn draw_glyph(painter: &egui::Painter, rect: Rect, glyph: Glyph, color: Colo
             painter.line_segment([pos2(rect.max.x, rect.max.y), pos2(rect.max.x, rect.max.y - h * 0.22)], stroke);
         }
         Glyph::Sliders => {
-            for (index, (fill, knob)) in [(0.28_f32, 0.68_f32), (0.5, 0.34), (0.72, 0.58)].into_iter().enumerate() {
-                let y = rect.min.y + h * fill;
+            for (level, knob) in [(0.28_f32, 0.68_f32), (0.5, 0.34), (0.72, 0.58)] {
+                let y = rect.min.y + h * level;
                 painter.line_segment([pos2(rect.min.x, y), pos2(rect.max.x, y)], Stroke::new(1.2, color));
                 painter.circle_filled(pos2(rect.min.x + w * knob, y), 1.8, color);
-                let _ = index;
             }
         }
     }
 }
 
 /// A quiet pill, as the reference's navigation uses: transparent until hovered, a hairline surface
-/// when it is the active one. Still a named, clickable node for screen readers and tests.
-pub fn pill(ui: &mut Ui, label: &str, active: bool) -> egui::Response {
+/// when it is the active one. Disabled pills paint dimmer and cannot be clicked, so no control
+/// looks live while doing nothing.
+pub fn pill(ui: &mut Ui, label: &str, active: bool, enabled: bool) -> egui::Response {
     let t = Tokens::current();
-    let galley = ui.painter().layout_no_wrap(label.to_owned(), regular(12.0), t.text);
-    let size = vec2(galley.size().x + 22.0, 24.0);
-    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let font = regular(12.0);
+    let measured = ui.painter().layout_no_wrap(label.to_owned(), font.clone(), Color32::WHITE).size();
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let (rect, response) = ui.allocate_exact_size(vec2(measured.x + 22.0, 24.0), sense);
+    let hovered = enabled && response.hovered();
     let fill = if active {
         t.panel_bg2
-    } else if response.hovered() {
+    } else if hovered {
         t.button
     } else {
         Color32::TRANSPARENT
@@ -142,9 +143,14 @@ pub fn pill(ui: &mut Ui, label: &str, active: bool) -> egui::Response {
     if active {
         ui.painter().rect_stroke(rect, 8.0, Stroke::new(1.0, t.border_light), StrokeKind::Inside);
     }
-    let color = if active || response.hovered() { t.text } else { t.text_dim };
-    let at = pos2(rect.center().x - galley.size().x / 2.0, rect.center().y - galley.size().y / 2.0);
-    ui.painter().galley(at, galley, color);
+    let shown = if !enabled {
+        t.text_dim.gamma_multiply(0.55)
+    } else if active || hovered {
+        t.text
+    } else {
+        t.text_dim
+    };
+    ui.painter().text(rect.center(), Align2::CENTER_CENTER, label, font, shown);
     let _ = ui.ctx().accesskit_node_builder(response.id, |node| node.set_label(label.to_owned()));
     response
 }
@@ -166,9 +172,20 @@ pub fn row(ui: &mut Ui, height: f32, selected: bool) -> (Rect, egui::Response) {
     (rect, response)
 }
 
-/// One text cell inside a [`row`].
-pub fn cell(ui: &Ui, rect: Rect, x: f32, anchor: Align2, text_value: &str, font: egui::FontId, color: Color32) {
-    let y = rect.center().y;
-    let x = if anchor == Align2::RIGHT_CENTER { rect.max.x - x } else { rect.min.x + x };
-    ui.painter().text(pos2(x, y), anchor, text_value, font, color);
+/// Text in a [`row`], `x` from its left edge.
+pub fn cell_left(painter: &egui::Painter, rect: Rect, x: f32, text_value: &str, font: FontId, color: Color32) {
+    painter.text(pos2(rect.min.x + x, rect.center().y), Align2::LEFT_CENTER, text_value, font, color);
+}
+
+/// Text in a [`row`], `x` from its right edge.
+pub fn cell_right(painter: &egui::Painter, rect: Rect, x: f32, text_value: &str, font: FontId, color: Color32) {
+    painter.text(pos2(rect.max.x - x, rect.center().y), Align2::RIGHT_CENTER, text_value, font, color);
+}
+
+/// A one-pixel rule across the UI at the cursor, in the shell's hairline colour.
+pub fn hairline(ui: &mut Ui) {
+    let t = Tokens::current();
+    let rect = ui.max_rect();
+    ui.painter().hline(rect.x_range(), ui.cursor().min.y, Stroke::new(1.0, t.border));
+    ui.add_space(1.0);
 }

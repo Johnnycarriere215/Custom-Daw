@@ -3,7 +3,7 @@
 //! Every card is a real action: a session starts, a picker opens, or a screen switches. Nothing on
 //! this screen is decoration over a dead control.
 
-use super::chrome::{Glyph, draw_glyph};
+use super::chrome::{Glyph, cell_left, draw_glyph, hairline, row};
 use super::{PRODUCT, Screen};
 use crate::SoundApp;
 use crate::localization::text;
@@ -52,6 +52,7 @@ fn rail(app: &mut SoundApp, ui: &mut Ui) {
                     ui.painter().rect_filled(rect, 10.0, fill);
                     let color = if active { t.accent } else { t.text_dim };
                     draw_glyph(ui.painter(), Rect::from_center_size(rect.center(), vec2(17.0, 17.0)), glyph_for(screen), color);
+                    let _ = ui.ctx().accesskit_node_builder(response.id, |node| node.set_label(text(screen.label()).to_owned()));
                     let clicked = response.clicked();
                     response.on_hover_text(text(screen.label()));
                     if clicked {
@@ -130,7 +131,7 @@ fn workspace(app: &mut SoundApp, ui: &mut Ui) {
             });
         });
         ui.add_space(8.0);
-        ui.separator();
+        hairline(ui);
         ui.add_space(14.0);
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             ui.label(RichText::new(text("Record, mix and play a set — on your own machine.")).font(bold(26.0)).color(t.text));
@@ -189,7 +190,7 @@ fn cards(app: &mut SoundApp, ui: &mut Ui) {
     });
 }
 
-/// What a card shows; the action runs through `on_click` in [`card`]'s caller.
+/// What a card shows. The caller runs the action when [`card`] reports a click.
 struct Card {
     title: &'static str,
     subtitle: &'static str,
@@ -273,15 +274,13 @@ fn recent(app: &mut SoundApp, ui: &mut Ui) {
         let file = std::path::Path::new(&path);
         let name = file.file_name().map_or_else(|| path.clone(), |n| n.to_string_lossy().to_string());
         let dir = file.parent().map(|d| d.display().to_string()).unwrap_or_default();
-        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
-        let fill = if response.hovered() { t.panel_bg2 } else { t.panel_bg };
-        ui.painter().rect_filled(rect, 12.0, fill);
-        ui.painter().rect_stroke(rect, 12.0, Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
+        let (rect, response) = row(ui, 44.0, false);
+        let paint = ui.painter().with_clip_rect(rect);
         let chip = Rect::from_min_size(rect.min + vec2(12.0, 8.0), vec2(28.0, 28.0));
-        ui.painter().rect_filled(chip, 8.0, t.accent.gamma_multiply(0.2));
-        ui.painter().text(chip.center(), Align2::CENTER_CENTER, initials(&name), bold(10.5), t.accent);
-        ui.painter().text(rect.min + vec2(50.0, 16.0), Align2::LEFT_CENTER, &name, regular(12.5), t.text);
-        ui.painter().text(rect.min + vec2(50.0, 30.0), Align2::LEFT_CENTER, &dir, regular(10.0), t.text_dim);
+        paint.rect_filled(chip, 8.0, t.accent.gamma_multiply(0.2));
+        paint.text(chip.center(), Align2::CENTER_CENTER, initials(&name), bold(10.5), t.accent);
+        cell_left(&paint, rect, 50.0, &name, regular(12.5), t.text);
+        paint.text(rect.min + vec2(50.0, 30.0), Align2::LEFT_CENTER, &dir, regular(10.0), t.text_dim);
         let _ = ui.ctx().accesskit_node_builder(response.id, |node| node.set_label(name.clone()));
         if response.clicked() {
             open = Some(path);

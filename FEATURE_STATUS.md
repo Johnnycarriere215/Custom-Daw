@@ -79,7 +79,7 @@ Legend: **Present** · **Partial** · **Missing** · **Blocked** (cannot be veri
 | Per-song instrument/MIDI/mix configuration | **Partial** | tempo, mutes and solos are recalled per song by track name; per-song instruments and MIDI routing are not built |
 | Manual switching, quantised to bar/beat | **Partial** | manual only (row click, Next/Previous, `daw.show_next`); no bar/beat quantise window |
 | Preload and gapless transition | **Missing** | a song switch opens its session synchronously |
-| Live performance layout | **Present** | `daw/live.rs`: setlist, now/next, open/add/save show |
+| Live performance layout | **Present** | `daw/live.rs`: shared DAW bar, show header with open/add/save, setlist rows with the loaded song marked, now/next footer |
 
 ## Plugins and projects
 

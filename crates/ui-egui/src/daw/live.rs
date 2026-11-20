@@ -4,21 +4,23 @@
 //! show follows the player and never the clock. A song load opens its session, sets the song's
 //! tempo and recalls its mutes and solos, each through ordinary engine commands.
 
-use super::PRODUCT;
-use super::chrome::{cell, mark, row};
+use super::chrome::{self, Glyph, cell_left, cell_right, draw_glyph, pill, row};
 use super::showfile::{self, Show, ShowSong};
 use crate::SoundApp;
 use crate::localization::text;
 use crate::theme::{Tokens, bold, regular};
-use egui::{Align, Align2, Layout, RichText, Ui, vec2};
+use egui::{Align, Align2, Layout, Rect, RichText, Sense, Stroke, Ui, pos2, vec2};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
+
+const HEADER: f32 = 64.0;
+const FOOTER: f32 = 56.0;
 
 pub fn show(app: &mut SoundApp, ui: &mut Ui) {
     load_saved_show(app);
     let t = Tokens::current();
-    // Below the menu bar only; see `home::show`.
     ui.painter().rect_filled(ui.available_rect_before_wrap(), 0.0, t.window_bg);
+    chrome::bar(app, ui);
     header(app, ui);
     footer(app, ui);
     setlist(app, ui);
@@ -26,120 +28,145 @@ pub fn show(app: &mut SoundApp, ui: &mut Ui) {
     prompt(app, &ctx);
 }
 
+/// The show in front: its name, what it holds, and the three things you do with it.
 fn header(app: &mut SoundApp, ui: &mut Ui) {
     let t = Tokens::current();
-    egui::Panel::top("live_header").exact_size(44.0).frame(egui::Frame::NONE.fill(t.toolbar_bg).inner_margin(egui::Margin::symmetric(12, 6))).show(
-        ui,
-        |ui| {
+    let name = app.ui.daw.show.as_ref().map_or_else(|| text("No show loaded").to_owned(), |show| show.name.clone());
+    let count = app.ui.daw.show.as_ref().map_or(0, |show| show.songs.len());
+    let path = app.ui.daw.show_path.as_deref().map_or_else(
+        || text("not saved yet").to_owned(),
+        |path| Path::new(path).file_name().map_or_else(|| path.to_owned(), |name| name.to_string_lossy().to_string()),
+    );
+    let has_show = app.ui.daw.show.is_some();
+    let can_add = app.engine.path.is_some();
+    egui::Panel::top("live_header")
+        .exact_size(HEADER)
+        .frame(egui::Frame::NONE.fill(t.window_bg).inner_margin(egui::Margin::symmetric(20, 10)).stroke(Stroke::new(1.0, t.border)))
+        .show(ui, |ui| {
             ui.horizontal_centered(|ui| {
-                let (mark_rect, _) = ui.allocate_exact_size(vec2(20.0, 20.0), egui::Sense::hover());
-                mark(ui.painter(), mark_rect);
-                ui.add_space(6.0);
-                ui.label(RichText::new(PRODUCT).font(bold(14.0)).color(t.text));
-                ui.add_space(10.0);
-                ui.separator();
-                let name = app.ui.daw.show.as_ref().map_or_else(|| text("No show loaded").to_owned(), |show| show.name.clone());
-                ui.label(RichText::new(name).font(regular(13.5)).color(t.text_dim));
+                ui.vertical(|ui| {
+                    ui.label(RichText::new(name).font(bold(18.0)).color(t.text));
+                    ui.label(RichText::new(format!("{} · {path}", songs(count))).font(regular(10.5)).color(t.text_dim));
+                });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.button(text("Open Show…")).clicked() {
-                        pick_show(app);
+                    if pill(ui, text("Save Show…"), false, has_show).clicked() {
+                        save_show(app);
                     }
-                    let can_add = app.engine.path.is_some();
-                    if ui.add_enabled(can_add, egui::Button::new(text("Add Current Project"))).clicked() {
+                    if pill(ui, text("Add Current Project"), false, can_add).clicked() {
                         add_current(app);
                     }
-                    let can_save = app.ui.daw.show.is_some();
-                    if ui.add_enabled(can_save, egui::Button::new(text("Save Show…"))).clicked() {
-                        save_show(app);
+                    if pill(ui, text("Open Show…"), false, true).clicked() {
+                        pick_show(app);
                     }
                 });
             });
-        },
-    );
+        });
 }
 
 fn footer(app: &mut SoundApp, ui: &mut Ui) {
     let t = Tokens::current();
+    let count = app.ui.daw.show.as_ref().map_or(0, |show| show.songs.len());
+    let can_step = count > 0;
     egui::Panel::bottom("live_footer")
-        .exact_size(54.0)
-        .frame(egui::Frame::NONE.fill(t.toolbar_bg).inner_margin(egui::Margin::symmetric(12, 9)))
+        .exact_size(FOOTER)
+        .frame(egui::Frame::NONE.fill(t.toolbar_bg).inner_margin(egui::Margin::symmetric(20, 10)).stroke(Stroke::new(1.0, t.border)))
         .show(ui, |ui| {
             ui.horizontal_centered(|ui| {
-                let count = app.ui.daw.show.as_ref().map_or(0, |show| show.songs.len());
-                let can_step = count > 0;
-                if ui.add_enabled(can_step, egui::Button::new(RichText::new(text("◀ Previous")).size(13.0))).clicked() {
+                if pill(ui, text("Previous"), false, can_step).clicked() {
                     let result = step(app, -1);
                     report(app, result);
                 }
-                if ui.add_enabled(can_step, egui::Button::new(RichText::new(text("Next ▶")).size(13.0))).clicked() {
+                if pill(ui, text("Next"), false, can_step).clicked() {
                     let result = step(app, 1);
                     report(app, result);
                 }
-                ui.add_space(12.0);
-                let now = song_name(app, app.ui.daw.live_index);
-                let next = next_name(app);
-                let now = now.map_or_else(|| text("nothing loaded").to_owned(), |name| name);
-                let next = next.map_or_else(|| text("end of show").to_owned(), |name| name);
-                ui.label(RichText::new(format!("{}: {now}", text("Now"))).font(bold(12.5)).color(t.text));
-                ui.add_space(10.0);
-                ui.label(RichText::new(format!("{}: {next}", text("Next"))).font(regular(12.0)).color(t.text_dim));
+                ui.add_space(18.0);
+                let loaded = app.ui.daw.live_index.is_some();
+                let now = song_name(app, app.ui.daw.live_index).unwrap_or_else(|| text("nothing loaded").to_owned());
+                ui.label(RichText::new(text("Now")).font(regular(10.0)).color(t.text_dim));
+                ui.label(RichText::new(now).font(bold(13.0)).color(if loaded { t.text } else { t.text_dim }));
+                ui.add_space(18.0);
+                let next = next_name(app).unwrap_or_else(|| text("end of show").to_owned());
+                ui.label(RichText::new(text("Next")).font(regular(10.0)).color(t.text_dim));
+                ui.label(RichText::new(next).font(regular(12.0)).color(t.text_dim));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if let Some(index) = app.ui.daw.live_index.filter(|_| can_step) {
+                        let position = format!("{} / {count}", index + 1);
+                        ui.label(RichText::new(position).font(regular(11.0)).color(t.text_dim));
+                    }
+                });
             });
         });
 }
 
 fn setlist(app: &mut SoundApp, ui: &mut Ui) {
     let t = Tokens::current();
-    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-        ui.add_space(10.0);
-        let Some(show) = app.ui.daw.show.clone() else {
-            empty(app, ui);
-            return;
-        };
-        if show.songs.is_empty() {
-            empty(app, ui);
-            return;
-        }
-        let current = app.ui.daw.live_index;
-        let mut go: Option<usize> = None;
-        for (index, song) in show.songs.iter().enumerate() {
-            let (rect, response) = row(ui, 54.0, current == Some(index));
-            cell(ui, rect, 12.0, Align2::LEFT_CENTER, &format!("{:02}", index + 1), regular(12.0), t.text_dim);
-            cell(ui, rect, 46.0, Align2::LEFT_CENTER, &song.name, bold(15.0), t.text);
-            let session = Path::new(&song.session).file_name().map_or_else(|| song.session.clone(), |n| n.to_string_lossy().to_string());
-            let tempo = song.tempo.map_or_else(|| text("session tempo").to_owned(), |bpm| format!("{bpm:.0} BPM"));
-            let right = format!("{session}  ·  {tempo}");
-            cell(ui, rect, 12.0, Align2::RIGHT_CENTER, &right, regular(11.0), t.text_dim);
-            if response.clicked() {
-                go = Some(index);
+    egui::Frame::NONE.fill(t.window_bg).inner_margin(egui::Margin::symmetric(20, 8)).show(ui, |ui| {
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            let Some(show) = app.ui.daw.show.clone() else {
+                empty(app, ui);
+                return;
+            };
+            if show.songs.is_empty() {
+                empty(app, ui);
+                return;
             }
-            ui.add_space(2.0);
-        }
-        if let Some(index) = go {
-            let result = go_to(app, index);
-            report(app, result);
-        }
-        ui.add_space(12.0);
+            let current = app.ui.daw.live_index;
+            let mut go: Option<usize> = None;
+            for (index, song) in show.songs.iter().enumerate() {
+                let selected = current == Some(index);
+                let (rect, response) = row(ui, 52.0, selected);
+                let paint = ui.painter().with_clip_rect(rect);
+                if selected {
+                    let bar = Rect::from_min_size(rect.min + vec2(8.0, 12.0), vec2(3.0, rect.height() - 24.0));
+                    paint.rect_filled(bar, 1.5, t.accent);
+                    draw_glyph(&paint, Rect::from_center_size(rect.min + vec2(30.0, rect.height() / 2.0), vec2(11.0, 11.0)), Glyph::Play, t.accent);
+                } else {
+                    cell_left(&paint, rect, 22.0, &format!("{:02}", index + 1), regular(11.5), t.text_dim);
+                }
+                cell_left(&paint, rect, 50.0, &song.name, bold(14.0), if selected { t.text } else { t.text });
+                let session = Path::new(&song.session).file_name().map_or_else(|| song.session.clone(), |n| n.to_string_lossy().to_string());
+                let tempo = song.tempo.map_or_else(|| text("session tempo").to_owned(), |bpm| format!("{bpm:.0} BPM"));
+                cell_right(&paint, rect, 14.0, &format!("{session}  ·  {tempo}"), regular(11.0), t.text_dim);
+                if response.clicked() {
+                    go = Some(index);
+                }
+                ui.add_space(4.0);
+            }
+            if let Some(index) = go {
+                let result = go_to(app, index);
+                report(app, result);
+            }
+            ui.add_space(12.0);
+        });
     });
 }
 
+/// An empty setlist uses the same card language as Home: a bordered surface, one primary action.
 fn empty(app: &mut SoundApp, ui: &mut Ui) {
     let t = Tokens::current();
-    ui.vertical_centered(|ui| {
-        ui.add_space(56.0);
-        ui.label(RichText::new(text("No show loaded")).font(bold(17.0)).color(t.text));
-        ui.add_space(6.0);
-        ui.label(
-            RichText::new(text("A show (.dawshow) is a setlist of session files: one row per song, opened only when you ask for it."))
-                .font(regular(12.5))
-                .color(t.text_dim),
-        );
-        ui.add_space(14.0);
-        if ui.add_sized(vec2(180.0, 34.0), egui::Button::new(RichText::new(text("Open Show…")).size(13.5))).clicked() {
-            pick_show(app);
-        }
-        ui.add_space(8.0);
-        ui.label(RichText::new(text("Set up a project in Studio, then use Add Current Project here.")).font(regular(11.5)).color(t.text_dim));
-    });
+    ui.add_space(18.0);
+    let width = ui.available_width().min(560.0);
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 176.0), Sense::hover());
+    ui.painter().rect_filled(rect, 14.0, t.panel_bg);
+    ui.painter().rect_stroke(rect, 14.0, Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
+    let tile = Rect::from_min_size(rect.min + vec2(18.0, 18.0), vec2(34.0, 34.0));
+    ui.painter().rect_filled(tile, 10.0, t.accent.gamma_multiply(0.18));
+    draw_glyph(ui.painter(), tile.shrink(9.0), Glyph::Play, t.accent);
+    ui.painter().text(rect.min + vec2(18.0, 74.0), Align2::LEFT_CENTER, text("Nothing in the setlist yet"), bold(14.0), t.text);
+    ui.painter().text(
+        rect.min + vec2(18.0, 96.0),
+        Align2::LEFT_CENTER,
+        text("A show is a list of session files: one row per song, opened only when you ask for it."),
+        regular(11.0),
+        t.text_dim,
+    );
+    let button = Rect::from_min_size(rect.min + vec2(18.0, 124.0), vec2(118.0, 28.0));
+    if ui.put(button, egui::Button::new(RichText::new(text("Open Show…")).size(12.5))).clicked() {
+        pick_show(app);
+    }
+    let hint = pos2(rect.min.x + 148.0, button.center().y);
+    ui.painter().text(hint, Align2::LEFT_CENTER, text("or build one in Studio, then Add Current Project"), regular(10.5), t.text_dim);
 }
 
 /// Read the saved show on the first Live frame. A show that has been moved is reported once and
@@ -403,5 +430,20 @@ mod tests {
         assert_eq!(app.ui.daw.show.as_ref().map(|show| show.name.clone()), Some("Set".to_string()));
         assert_eq!(app.ui.daw.show_path, Some(path.to_string_lossy().to_string()));
         std::fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn the_last_song_has_no_next() {
+        let mut app = app();
+        app.ui.daw.show = Some(Show {
+            name: "Set".into(),
+            songs: vec![ShowSong { name: "One".into(), ..ShowSong::default() }, ShowSong { name: "Two".into(), ..ShowSong::default() }],
+        });
+        app.ui.daw.live_index = Some(1);
+        assert_eq!(next_name(&app), None);
+        app.ui.daw.live_index = Some(0);
+        assert_eq!(next_name(&app).as_deref(), Some("Two"));
+        app.ui.daw.live_index = None;
+        assert_eq!(next_name(&app).as_deref(), Some("One"));
     }
 }
