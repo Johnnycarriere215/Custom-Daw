@@ -1,8 +1,11 @@
 # DAW — feature status
 
-Honest status as of **2026-11-20**, after reading the cloned source (SoundCraft 0.20.1, commit
-`85623f2`). "Present" means the code exists and the project's own docs/tests claim it works; it does
-**not** mean it was run here, because nothing can be built on this machine yet (`DEVELOPMENT.md` §2.1).
+Honest status as of **2026-11-20**, on SoundCraft 0.20.1 (`85623f2`) plus the DAW shell built this
+session. "Present" now means the code exists **and** the workspace builds and its tests pass on this
+machine. "(unverified)" still marks upstream features that exist in the code but were not exercised
+by hand here — imported sessions, plugin hosting and audio I/O need hardware nobody drove this
+session. Everything claimed below was checked with `cargo build`, `cargo test` and `ui_shot`
+(`DEVELOPMENT.md` §2).
 
 Legend: **Present** · **Partial** · **Missing** · **Blocked** (cannot be verified here)
 
@@ -10,10 +13,10 @@ Legend: **Present** · **Partial** · **Missing** · **Blocked** (cannot be veri
 
 | Item | Status | Evidence |
 |---|---|---|
-| Workspace builds on this machine | **Blocked** | Smart App Control blocks Cargo build scripts (`os error 4551`) |
-| Test suite runs here | **Blocked** | same |
-| Offscreen UI screenshots (`ui_shot`) | **Blocked** | needs a build |
-| Baseline performance figures | **Missing** | cannot run |
+| Workspace builds on this machine | **Present** | `cargo build -p soundcraft` (Smart App Control is off now) |
+| Test suite runs here | **Present** | `cargo test -p soundcraft-ui-egui`: 659 passed, 0 failed |
+| Offscreen UI screenshots (`ui_shot`) | **Present** | `design/screens/{home,studio,live,studio-mixer}.png`, rendered from the real UI |
+| Baseline performance figures | **Missing** | no audio-device benchmark has been run |
 
 ## Studio mode
 
@@ -31,10 +34,10 @@ Legend: **Present** · **Partial** · **Missing** · **Blocked** (cannot be veri
 | Step sequencer | **Missing** | no step-sequencer view in the code |
 | Audio editor (destructive-style tools) | **Partial** | clip gain/fades/AudioSuite processing; no dedicated sample editor |
 | Undo/redo | **Present** (unverified) | 64-step session snapshots |
-| Logic-style main window | **Missing** | current UI is Pro Tools-shaped; design prototype only |
-| Home screen | **Missing** | design prototype only |
+| Logic-style main window | **Partial** | a DAW bar (Home/Studio/Live), cooler dark palette and our own wording; the Edit/Mix panes themselves are still Pro Tools-shaped |
+| Home screen | **Present** | `daw/home.rs`: new/open project, recent projects, mode switch |
 | Left browser/library | **Missing** | design prototype only |
-| Floating mixer window | **Partial** | Mix can live in a separate native window; no saved-geometry floating window |
+| Floating mixer window | **Present** | `daw/mixer.rs`: resizable window reusing the Mix strips, geometry kept in `ui.daw.mixer_rect` |
 
 ## Mixing and effects
 
@@ -72,11 +75,11 @@ Legend: **Present** · **Partial** · **Missing** · **Blocked** (cannot be veri
 
 | Requested | Status | Notes |
 |---|---|---|
-| Show file and song list | **Missing** | designed in `ARCHITECTURE.md` §2, not implemented |
-| Per-song instrument/MIDI/mix configuration | **Missing** | requires Phase 6 + 8 |
-| Manual switching, quantised to bar/beat | **Missing** | designed |
-| Preload and gapless transition | **Missing** | designed |
-| Live performance layout | **Missing** | design prototype only |
+| Show file and song list | **Present** | `.dawshow` JSON (`daw/showfile.rs`), example in `docs/examples/example.dawshow` |
+| Per-song instrument/MIDI/mix configuration | **Partial** | tempo, mutes and solos are recalled per song by track name; per-song instruments and MIDI routing are not built |
+| Manual switching, quantised to bar/beat | **Partial** | manual only (row click, Next/Previous, `daw.show_next`); no bar/beat quantise window |
+| Preload and gapless transition | **Missing** | a song switch opens its session synchronously |
+| Live performance layout | **Present** | `daw/live.rs`: setlist, now/next, open/add/save show |
 
 ## Plugins and projects
 
@@ -95,11 +98,17 @@ Legend: **Present** · **Partial** · **Missing** · **Blocked** (cannot be veri
 | Item | Status | Where |
 |---|---|---|
 | Repository cloned and audited | **Done** | `ARCHITECTURE.md`, `FEATURE_STATUS.md` |
-| Product name and brand assets | **Done** | `design/brand/` |
-| Design tokens (dark/light/accent/density) | **Done** | `design/brand/tokens.css` |
-| Interactive interface prototype (Home/Studio/Live/Mixer) | **Done, reviewed in a browser** | `design/prototype/index.html` + PNGs |
-| Architecture, development, roadmap, installation, attribution docs | **Done** | repository root |
-| Application code changes | **None** | blocked: the workspace cannot be compiled or tested here |
+| Product name and brand assets | **Done** | `design/brand/`, DAW bar, app menu, window title, About |
+| Design tokens (dark/light/accent/density) | **Done** | `design/brand/tokens.css`, `theme.rs` |
+| Interactive interface prototype (Home/Studio/Live/Mixer) | **Done, reviewed in a browser** | `design/prototype/index.html` |
+| DAW shell: screens, state, command routing | **Done, tested** | `crates/ui-egui/src/daw/mod.rs` |
+| Home screen | **Done, screenshotted** | `daw/home.rs` → `design/screens/home.png` |
+| Studio bar over the Edit/Mix window | **Done, screenshotted** | `daw/chrome.rs` → `design/screens/studio.png` |
+| Floating Mixer with saved geometry | **Done, screenshotted** | `daw/mixer.rs` → `design/screens/studio-mixer.png` |
+| Live mode and `.dawshow` show files | **Done, screenshotted** | `daw/live.rs`, `daw/showfile.rs` → `design/screens/live.png` |
+| Shell commands for the CLI, MCP and control channel | **Done, tested** | `ui.screen`, `ui.daw_start`, `window.mixer_float`, `daw.show_*` |
+| pt-BR catalog entries for every new string | **Done, tested** | `locales/pt-BR/mod.rs` |
+| Devices/buffer selection, MIDI Learn, library, kits, mixdown formats | **Not started** | `docs/daw-roadmap.md` phases 3-7 |
 
 ## Known issues carried over from upstream
 

@@ -82,13 +82,14 @@ impl eframe::App for App {
         // title carries them; elsewhere the egui menu bar already does.
         let title = if self.0.native_menu_bar {
             format!(
-                "{}{} — SoundCraft — {}",
+                "{}{} — {} — {}",
                 self.0.engine.session().name,
                 if self.0.engine.is_dirty() { " *" } else { "" },
+                soundcraft_ui_egui::daw::PRODUCT,
                 if self.0.ui.window == soundcraft_ui_egui::MainWindow::Edit { "Edit" } else { "Mix" }
             )
         } else {
-            format!("{} — SoundCraft", self.0.engine.session().name)
+            format!("{} — {}", self.0.engine.session().name, soundcraft_ui_egui::daw::PRODUCT)
         };
         set_title(ctx, title);
     }
@@ -223,10 +224,13 @@ fn main() -> eframe::Result {
     }
 
     let engine = if demo { soundcraft_engine::demo::demo_engine() } else { Engine::default() };
-    let prefs = load_prefs(&env).unwrap_or_default();
+    let saved_prefs = load_prefs(&env);
+    // A first run opens Home; later runs follow the saved start preference.
+    let first_run = saved_prefs.is_none();
+    let prefs = saved_prefs.unwrap_or_default();
     let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("SoundCraft")
+            .with_title(soundcraft_ui_egui::daw::PRODUCT)
             .with_inner_size(sane_window_size(prefs.window_size))
             .with_maximized(prefs.window_maximized)
             .with_min_inner_size([960.0, 600.0])
@@ -251,7 +255,7 @@ fn main() -> eframe::Result {
         }));
     }
     eframe::run_native(
-        "SoundCraft",
+        soundcraft_ui_egui::daw::PRODUCT,
         options,
         Box::new(move |cc| {
             let player =
@@ -264,6 +268,8 @@ fn main() -> eframe::Result {
             app.preset_dir = env.config_dir.as_ref().map(|d| d.join("Presets"));
             app.extra.ui_scale = prefs.ui_scale;
             app.ui = prefs;
+            let last = if first_run { soundcraft_ui_egui::daw::Screen::Home } else { app.ui.daw.screen };
+            app.ui.daw.screen = app.ui.daw.start.resolve(last);
             if let Some(port) = control_port {
                 let rx = control_server::start(port, cc.egui_ctx.clone());
                 app = app.with_control(rx);

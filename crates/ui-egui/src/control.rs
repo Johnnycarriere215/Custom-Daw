@@ -10,6 +10,8 @@
 //! - `ui.scroll {x,y,dx?,dy?,unit?,steps?,mods?}` (trackpad swipe or wheel), `ui.zoom {x,y,factor,steps?}` (pinch)
 //! - `ui.key {key, cmd?, shift?, alt?, ctrl?}`, `ui.text {text}`
 //! - `ui.screenshot {path?}` (PNG; base64 when no path), `ui.set {...UiState fields}`
+//! - `ui.screen {screen?}`, `ui.daw_start {screen?}`, `window.mixer_float {value?}`,
+//!   `daw.show_open {path}`, `daw.show_song {index}`, `daw.show_next`, `daw.show_prev`
 //! - `app.quit`
 //!
 //! Scripted-input methods reply only after a UI pass applied their events, and later requests wait
@@ -561,6 +563,11 @@ fn handle(app: &mut SoundApp, ctx: &egui::Context, req: &ControlRequest) -> Opti
         }
         "ui.screenshot" => match admit(app, ctx, req) {
             Ok(()) => return None,
+            Err(e) => err(e),
+        },
+        // The DAW shell's own commands: screens, the floating Mixer and the Live setlist.
+        method if crate::daw::COMMANDS.contains(&method) => match app.run(method, p.clone()) {
+            Ok(v) => ok(v),
             Err(e) => err(e),
         },
         "app.quit" => {

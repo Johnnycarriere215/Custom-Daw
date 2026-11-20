@@ -336,11 +336,8 @@ impl SoundApp {
         if !self.native_menu_bar {
             menus::menu_bar(self, ui);
         }
-        // With the Mix window in its own native window, the main window keeps Edit.
-        match if self.ui.mix_separate { MainWindow::Edit } else { self.ui.window } {
-            MainWindow::Edit => edit_window::show(self, ui),
-            MainWindow::Mix => mix_window::show(self, ui),
-        }
+        // The shell draws Home, Live, or the studio's Edit/Mix window (see `crate::daw`).
+        crate::daw::show(self, ui);
         if self.ui.mix_separate {
             mix_window::show_separate(self, &ctx);
         }

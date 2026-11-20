@@ -57,7 +57,10 @@ pub fn open_path(app: &mut SoundApp, path: &std::path::Path) {
         }
     };
     let lower = p.to_ascii_lowercase();
-    let r = if lower.ends_with(".scraft") {
+    let r = if lower.ends_with(".dawshow") {
+        crate::daw::open_show(app, std::path::Path::new(&p));
+        Ok(Value::Null)
+    } else if lower.ends_with(".scraft") {
         run_or_ask(app, "session.open", json!({"path": p}))
     } else if lower.ends_with(".aaf") {
         app.run("window.import_aaf", json!({"path": p}))

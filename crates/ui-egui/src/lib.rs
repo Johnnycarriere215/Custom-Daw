@@ -18,6 +18,7 @@ pub mod appearance;
 pub mod bounce;
 pub mod control;
 pub mod credits;
+pub mod daw;
 pub mod dialogs;
 pub mod docking;
 pub mod edit_window;
@@ -81,6 +82,8 @@ pub struct UiState {
     #[serde(default)]
     pub docking_version: u32,
     pub window: MainWindow,
+    /// The DAW shell: the screen in front, its start preference, and the Live show.
+    pub daw: daw::DawState,
     pub show_tracks_list: bool,
     pub show_clip_list: bool,
     pub show_transport: bool,
@@ -169,6 +172,7 @@ impl Default for UiState {
             mix_docking: docking::mix_default(),
             docking_version: docking::LAYOUT_VERSION,
             window: MainWindow::Edit,
+            daw: daw::DawState::default(),
             show_tracks_list: true,
             show_clip_list: true,
             show_transport: false,

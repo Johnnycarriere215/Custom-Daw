@@ -1,0 +1,37 @@
+{
+  "name": "Night Set — The Foxes",
+  "songs": [
+    {
+      "name": "Cold Open",
+      "session": "sessions/01-cold-open.scraft",
+      "tempo": 96.0,
+      "mute": ["Talkback"],
+      "solo": [],
+      "notes": "count 4, no click in the room"
+    },
+    {
+      "name": "Half Light",
+      "session": "sessions/02-half-light.scraft",
+      "tempo": 104.0,
+      "mute": ["Talkback", "Room Mics"],
+      "solo": [],
+      "notes": "starts on the string pad"
+    },
+    {
+      "name": "Wire & Wood",
+      "session": "sessions/03-wire-and-wood.scraft",
+      "tempo": 122.0,
+      "mute": ["Talkback"],
+      "solo": ["Lead Vox"],
+      "notes": "solo the vocal for the last chorus"
+    },
+    {
+      "name": "Encore: Slow Burn",
+      "session": "sessions/04-slow-burn.scraft",
+      "tempo": 78.0,
+      "mute": ["Talkback", "Click"],
+      "solo": [],
+      "notes": "tempo drops for the encore"
+    }
+  ]
+}

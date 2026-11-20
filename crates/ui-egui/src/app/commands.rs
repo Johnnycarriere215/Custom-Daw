@@ -20,6 +20,11 @@ impl SoundApp {
                 if replacing {
                     // Note indices and gestures belong to the old session's clips (#443).
                     self.document_replaced();
+                    // A project opened (or created) from Home goes straight to the studio. Live
+                    // keeps its screen: a song load opens a session behind the setlist.
+                    if self.ui.daw.screen == crate::daw::Screen::Home {
+                        self.ui.daw.screen = crate::daw::Screen::Studio;
+                    }
                 }
                 if replacing || (id.starts_with("session.save") && !self.engine.is_dirty()) {
                     self.release_autosave(false);
