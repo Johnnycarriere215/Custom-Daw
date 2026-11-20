@@ -87,11 +87,14 @@ fn strip_buttons(app: &mut SoundApp, ui: &mut Ui, track: &Track, head: Rect) {
     let id = track.id;
     let h = head.height();
     let at = |x: f32, y: f32, w: f32, h: f32| Rect::from_min_size(pos2(head.min.x + x, head.min.y + y), vec2(w, h));
-    let strip = rgb(track.color);
-    let ink = shade(strip, -0.8);
+    let t = Tokens::current();
+    // A quiet tint of the track's colour, not a block of it: the strip beside the header and the
+    // track's clips carry the identity.
+    let strip = t.panel_bg2.lerp_to_gamma(rgb(track.color), 0.45);
+    let ink = t.text;
     let round = at(2.0, 2.0, 10.0, 10.0);
     let rresp = ui.interact(round, ui.scope_id().with(("options", id.0)), Sense::click());
-    ui.painter().circle_filled(round.center(), 5.0, shade(strip, if rresp.hovered() { 0.6 } else { 0.45 }));
+    ui.painter().circle_filled(round.center(), 5.0, if rresp.hovered() { strip.lerp_to_gamma(t.text, 0.2) } else { strip });
     arrow(ui.painter(), round.center(), !track.is_folder() || track.folder_open, ink);
     if track.is_folder() {
         if rresp.on_hover_text(crate::localization::text(if track.folder_open { "Close folder" } else { "Open folder" })).clicked() {
@@ -104,7 +107,8 @@ fn strip_buttons(app: &mut SoundApp, ui: &mut Ui, track: &Track, head: Rect) {
         let ar = at(3.0, h - 12.0, 9.0, 9.0);
         let aresp = ui.interact(ar, ui.scope_id().with(("auto_lane", id.0)), Sense::click());
         let showing = AutoParam::parse(&track.view).is_some();
-        ui.painter().rect_filled(ar, 1.5, shade(strip, if aresp.hovered() || showing { 0.6 } else { 0.45 }));
+        let fill = if aresp.hovered() || showing { strip.lerp_to_gamma(t.text, 0.2) } else { strip };
+        ui.painter().rect_filled(ar, 1.5, fill);
         let (a, b) = (ar.min + vec2(2.5, 2.5), ar.max - vec2(2.5, 2.5));
         ui.painter().line_segment([a, b], Stroke::new(1.0, ink));
         ui.painter().circle_filled(a, 1.3, ink);
@@ -130,7 +134,8 @@ fn name_plate(app: &mut SoundApp, ui: &mut Ui, track: &Track, head: Rect, select
     let indent = folder_depth(app.engine.session(), track) as f32 * 10.0;
     let name_r = at(16.0 + indent, 1.5, 97.0 - indent, 15.0);
     if selected {
-        ui.painter().rect_filled(name_r, 2.0, t.name_field_sel);
+        let fill = if crate::theme::is_light() { t.name_field_sel } else { t.accent.gamma_multiply(0.2) };
+        ui.painter().rect_filled(name_r, 3.0, fill);
     }
     let shown_name = if app.engine.session().edit.flag("edit_view.track_number") {
         let n = app.engine.session().track_index(id).map_or(0, |i| i + 1);
@@ -138,7 +143,7 @@ fn name_plate(app: &mut SoundApp, ui: &mut Ui, track: &Track, head: Rect, select
     } else {
         track.name.clone()
     };
-    let name_color = if selected { t.text_dark } else { t.text.lerp_to_gamma(t.text_dim, 0.4) };
+    let name_color = if selected && crate::theme::is_light() { t.text_dark } else { t.text.lerp_to_gamma(t.text_dim, 0.4) };
     let font = bold(12.5);
     let galley = ui.painter().layout_no_wrap(shown_name.clone(), font.clone(), name_color);
     let overflows = galley.size().x > name_r.width() - 3.0;

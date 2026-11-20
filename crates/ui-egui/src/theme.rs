@@ -242,7 +242,7 @@ impl Tokens {
         counter_label: Color32::from_rgb(166, 168, 179),
         accent: Color32::from_rgb(142, 155, 255),
         accent_dark: Color32::from_rgb(66, 74, 140),
-        mode_on: Color32::from_rgb(92, 196, 108),
+        mode_on: Color32::from_rgb(112, 178, 126),
         mode_on_text: Color32::from_rgb(10, 30, 12),
         mode_off_text: Color32::from_rgb(150, 152, 162),
         button: Color32::from_rgb(22, 22, 27),
@@ -254,8 +254,8 @@ impl Tokens {
         ruler_label_bg: Color32::from_rgb(13, 13, 16),
         ruler_text: Color32::from_rgb(196, 198, 208),
         ruler_tick: Color32::from_rgb(100, 100, 112),
-        tempo_ruler: Color32::from_rgb(47, 51, 82),
-        meter_ruler: Color32::from_rgb(41, 46, 74),
+        tempo_ruler: Color32::from_rgb(26, 27, 40),
+        meter_ruler: Color32::from_rgb(28, 26, 41),
         marker_ruler: Color32::from_rgb(24, 24, 29),
         playlist_bg: Color32::from_rgb(12, 12, 15),
         playlist_alt: Color32::from_rgb(16, 16, 20),
@@ -310,7 +310,7 @@ impl Tokens {
         section_label: Color32::from_rgb(168, 170, 180),
         slot_well: Color32::from_rgb(18, 18, 23),
         slot_empty: Color32::from_rgb(16, 16, 20),
-        slot_face: [Color32::from_rgb(60, 60, 70), Color32::from_rgb(46, 46, 55)],
+        slot_face: [Color32::from_rgb(36, 36, 43), Color32::from_rgb(29, 29, 35)],
         slot_bypassed: [Color32::from_rgb(60, 80, 140), Color32::from_rgb(46, 62, 112)],
         slot_mark: Color32::from_rgb(170, 172, 182),
     };
@@ -447,9 +447,17 @@ pub fn track_backgrounds(color: [u8; 3], selected: bool, tint: f32) -> (Color32,
         return if selected { (t.header_selected, t.playlist_alt) } else { (t.panel_bg2, t.playlist_bg) };
     }
     let c = rgb(color);
-    let header = t.panel_bg2.lerp_to_gamma(c, k * 0.55);
-    let header = if selected { crate::widgets::shade(header, 0.1) } else { header };
-    let lane = if selected { t.playlist_alt } else { t.playlist_bg }.lerp_to_gamma(c, k * 0.2);
+    if is_light() {
+        let header = t.panel_bg2.lerp_to_gamma(c, k * 0.55);
+        let header = if selected { crate::widgets::shade(header, 0.1) } else { header };
+        let lane = if selected { t.playlist_alt } else { t.playlist_bg }.lerp_to_gamma(c, k * 0.2);
+        return (header, lane);
+    }
+    // A near-black surface with a whisper of the track's colour: the strip and the clips carry the
+    // identity, so the header stays as quiet as the rest of the shell.
+    let base = if selected { t.header_selected } else { t.panel_bg2 };
+    let header = base.lerp_to_gamma(c, k * 0.1);
+    let lane = if selected { t.playlist_alt } else { t.playlist_bg }.lerp_to_gamma(c, k * 0.05);
     (header, lane)
 }
 
@@ -466,8 +474,11 @@ pub fn clip_colors(rgb: [u8; 3], selected: bool) -> (Color32, Color32, Color32) 
         // A paler body and a waveform in a deep shade of the clip's own colour.
         return if selected { (tint(0.2), bar, shade(0.22)) } else { (tint(0.45), bar, shade(0.32)) };
     }
-    // A dark body and a light waveform in the clip's own colour; selection inverts them.
-    if selected { (shade(0.7), bar, Color32::from_rgb(16, 16, 18)) } else { (shade(0.34), bar, tint(0.35)) }
+    // A near-black body washed with the clip's colour and a pale waveform of it, so a clip reads as
+    // one of the shell's tinted cards; selection lifts the wash and brightens the waveform.
+    let t = Tokens::current();
+    let body = t.playlist_bg.lerp_to_gamma(Color32::from_rgb(r, g, b), if selected { 0.4 } else { 0.22 });
+    (body, bar, if selected { tint(0.62) } else { tint(0.32) })
 }
 
 pub fn rgb(c: [u8; 3]) -> Color32 {

@@ -34,7 +34,7 @@ Legend: **Present** · **Partial** · **Missing** · **Blocked** (cannot be veri
 | Step sequencer | **Missing** | no step-sequencer view in the code |
 | Audio editor (destructive-style tools) | **Partial** | clip gain/fades/AudioSuite processing; no dedicated sample editor |
 | Undo/redo | **Present** (unverified) | 64-step session snapshots |
-| Logic-style main window | **Partial** | a DAW bar (Home/Studio/Live) and the app-shell look of the interface reference (near-black surfaces, hairline borders, one indigo accent); the Edit/Mix panes themselves are still Pro Tools-shaped |
+| Logic-style main window | **Partial** | a DAW bar (Home/Studio/Live) and the app-shell look of the interface reference (near-black surfaces, hairline borders, one indigo accent). The Studio playlist now matches it — dark ruler rows, near-black track headers with a muted colour strip, clips as tinted cards with a pale waveform — but the transport toolbar and the Mix strips keep their older, more colourful look |
 | Home screen | **Present** | `daw/home.rs`: icon rail, session sidebar, hero, six action cards (new/open/import/Studio/Live/Mixer), recent projects |
 | Left browser/library | **Missing** | design prototype only |
 | Floating mixer window | **Present** | `daw/mixer.rs`: resizable window reusing the Mix strips, geometry kept in `ui.daw.mixer_rect` |

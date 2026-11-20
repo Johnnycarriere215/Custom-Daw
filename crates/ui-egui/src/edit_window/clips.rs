@@ -134,7 +134,7 @@ pub(super) fn draw_live_take(app: &SoundApp, painter: &egui::Painter, s: &Sessio
     let r = Rect::from_min_max(pos2(x_of(s, tl, span.start), lane.min.y + 1.0), pos2(x_of(s, tl, span.end), lane.max.y - 1.0));
     let t = Tokens::current();
     let (body, _, wave) = clip_colors([t.rec.r(), t.rec.g(), t.rec.b()], false);
-    painter.rect(r, CornerRadius::same(2), body, Stroke::new(1.0, Color32::from_rgb(10, 10, 10)), StrokeKind::Inside);
+    painter.rect(r, CornerRadius::same(3), body, Stroke::new(1.0, wave.gamma_multiply(0.3)), StrokeKind::Inside);
     if track.view != "blocks" {
         crate::waveform::draw_live(
             crate::waveform::Canvas { painter: &painter.with_clip_rect(r.intersect(lane)), s, tl },
@@ -208,7 +208,8 @@ pub(super) fn draw_clip(cl: &ClipLane<'_>, clip: &Clip, cut: ClipCut, dim: bool)
     }
     let body = if s.edit.flag("view.clip.transparency") { body.gamma_multiply(0.55) } else { body };
     let corners = cut.corners();
-    let outline = Stroke::new(1.0, CLIP_OUTLINE);
+    // A hairline in the clip's own colour, like the shell's cards, instead of a black frame.
+    let outline = Stroke::new(1.0, wave.gamma_multiply(0.3));
     if cut.right {
         // The cut's single line is drawn by the next clip: stroke past our right edge and clip it away.
         painter.rect_filled(r, corners, body);
@@ -431,7 +432,7 @@ fn draw_clip_overlays(cl: &ClipLane<'_>, clip: &Clip, g: &ClipGeom<'_>) {
     }
     if cut.left {
         // The cut's one line, on top of the waveform so it runs the full height.
-        painter.rect_filled(Rect::from_min_size(r.min, vec2(1.0, r.height())), 0.0, CLIP_OUTLINE);
+        painter.rect_filled(Rect::from_min_size(r.min, vec2(1.0, r.height())), 0.0, Color32::from_black_alpha(140));
     }
 }
 
@@ -541,9 +542,6 @@ fn draw_clip_pills(painter: &egui::Painter, lane: Rect, r: Rect, name: Option<&s
         }
     }
 }
-
-/// The 1 pt outline around a clip.
-const CLIP_OUTLINE: Color32 = Color32::from_rgb(10, 10, 10);
 
 /// How a clip meets its neighbours in the playlist. Two clips butted at a cut share ONE 1 pt line, as in
 /// the incumbent: the later clip draws it (its left edge), the earlier one drops its right edge, and both
