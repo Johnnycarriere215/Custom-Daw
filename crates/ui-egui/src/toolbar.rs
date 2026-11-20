@@ -64,8 +64,11 @@ fn edit_mode_tooltip(m: EditMode, locked: bool, cmd: &str, fkey: &str) -> String
 fn draw_mode_cell(p: &egui::Painter, cell: Rect, resp: &egui::Response, t: &Tokens, m: EditMode, state: &ModeCellState, label: &str) {
     let on = state.cur == m || (m == EditMode::Grid && state.cur == EditMode::GridRelative);
     // `on` means `cur == m`, or Grid showing Relative Grid: the active colour is always cur's.
-    key(p, cell, resp, if on { t.edit_mode_on(state.cur) } else { t.mode_off });
-    let fg = if on { t.mode_on_text } else { t.mode_off_text };
+    // The active chip is a dark tint of its mode colour with the colour itself on the label, so the
+    // bar keeps one quiet surface and the state still reads at a glance.
+    let active = t.edit_mode_on(state.cur);
+    key(p, cell, resp, if on { t.mode_off.lerp_to_gamma(active, 0.3) } else { t.mode_off });
+    let fg = if on { active } else { t.mode_off_text };
     if m == EditMode::Grid && state.snap {
         // The Snap to Grid outline wears the Grid colour, so it never reads as the green of Slip.
         let grid = t.edit_mode_on(if state.cur.is_grid() { state.cur } else { EditMode::Grid });
