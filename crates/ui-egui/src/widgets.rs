@@ -57,11 +57,11 @@ pub fn groove(p: &Painter, x: f32, ys: impl Into<egui::Rangef>, top: Color32) {
     p.vline(x + 1.0, ys, Stroke::new(1.0, shade(top, 0.12)));
 }
 
+/// A quiet inset surface: one hairline border, no bevel. The shell's cards are drawn this way, so
+/// the strip sections read as the same material as the rest of the application.
 pub fn inset(p: &Painter, r: Rect, fill: Color32) {
     let t = Tokens::current();
-    p.rect(r, 2.0, fill, Stroke::new(1.0, t.border), StrokeKind::Inside);
-    p.hline(r.min.x + 1.0..=r.max.x - 1.0, r.min.y + 1.5, Stroke::new(1.0, Color32::from_black_alpha(60)));
-    p.hline(r.min.x + 2.0..=r.max.x - 2.0, r.max.y + 0.5, Stroke::new(1.0, t.edge_light));
+    p.rect(r, 3.0, fill, Stroke::new(1.0, t.border), StrokeKind::Inside);
 }
 
 pub fn key_fill(resp: &Response) -> Color32 {
@@ -74,15 +74,11 @@ pub const PRESSED_SHADE: [f32; 2] = [-0.14, 0.02];
 
 /// A key in `fill`, softly lit from above; it sinks while pressed.
 pub fn key(p: &Painter, r: Rect, resp: &Response, fill: Color32) {
+    // Flat, Logic-style keys: one fill, a rounded face and a hairline. No bevel, no glint.
     let face = r.shrink(1.0);
-    if resp.is_pointer_button_down_on() {
-        let [top, bottom] = PRESSED_SHADE;
-        vgradient(p, face, shade(fill, top), shade(fill, bottom));
-    } else {
-        p.rect_filled(face, 0.0, fill);
-        key_light(p, face);
-    }
-    p.rect_stroke(r, 3.0, Stroke::new(1.0, Tokens::current().button_border), StrokeKind::Inside);
+    let fill = if resp.is_pointer_button_down_on() { shade(fill, PRESSED_SHADE[0]) } else { fill };
+    p.rect_filled(face, 5.0, fill);
+    p.rect_stroke(r, 6.0, Stroke::new(1.0, Tokens::current().button_border), StrokeKind::Inside);
 }
 
 /// Light from above over a key face already filled with its colour.
@@ -121,7 +117,6 @@ pub fn icon_button(ui: &mut Ui, size: egui::Vec2, icon: &str, on: bool, tip: &st
     let tip = crate::localization::text(tip);
     let style = button_style(t.accent, t.text, 3);
     let resp = IconButton::new(tip, size, &style).selected(on).single_shape_frame().show(ui, |ui, r, tint| {
-        key_light(ui.painter(), r.shrink(1.0));
         let s = r.height().min(r.width()) * 0.78;
         icons::draw(ui.painter(), Rect::from_center_size(r.center(), vec2(s, s)), icon, tint);
     });

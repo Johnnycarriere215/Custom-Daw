@@ -238,7 +238,8 @@ impl Tokens {
         text_dark: Color32::from_rgb(8, 8, 10),
         header_text: Color32::from_rgb(226, 228, 236),
         counter_bg: Color32::from_rgb(9, 9, 12),
-        counter_text: Color32::from_rgb(169, 180, 255),
+        // Logic's display reads as soft white numerals on black; the indigo is kept for accents only.
+        counter_text: Color32::from_rgb(232, 233, 240),
         counter_label: Color32::from_rgb(166, 168, 179),
         accent: Color32::from_rgb(142, 155, 255),
         accent_dark: Color32::from_rgb(66, 74, 140),

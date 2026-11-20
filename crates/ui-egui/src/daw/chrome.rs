@@ -155,6 +155,20 @@ pub fn pill(ui: &mut Ui, label: &str, active: bool, enabled: bool) -> egui::Resp
     response
 }
 
+/// A quiet, full-width button. Painted here rather than taken from egui's widget so the label is
+/// centred in the whole height: `add_sized` justifies the widget and leaves its text at the top.
+pub fn wide_button(ui: &mut Ui, width: f32, height: f32, label: &str) -> egui::Response {
+    let t = Tokens::current();
+    let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
+    let fill = if response.hovered() { t.button_hi } else { t.button };
+    ui.painter().rect_filled(rect, 8.0, fill);
+    ui.painter().rect_stroke(rect, 8.0, Stroke::new(1.0, t.border), StrokeKind::Inside);
+    let color = if response.hovered() { t.text } else { t.text.lerp_to_gamma(t.text_dim, 0.35) };
+    ui.painter().text(rect.center(), Align2::CENTER_CENTER, label, regular(12.0), color);
+    let _ = ui.ctx().accesskit_node_builder(response.id, |node| node.set_label(label.to_owned()));
+    response
+}
+
 /// A full-width clickable row used by the Home and Live lists.
 pub fn row(ui: &mut Ui, height: f32, selected: bool) -> (Rect, egui::Response) {
     let t = Tokens::current();

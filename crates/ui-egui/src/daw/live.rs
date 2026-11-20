@@ -162,7 +162,8 @@ fn empty(app: &mut SoundApp, ui: &mut Ui) {
         t.text_dim,
     );
     let button = Rect::from_min_size(rect.min + vec2(18.0, 124.0), vec2(118.0, 28.0));
-    if ui.put(button, egui::Button::new(RichText::new(text("Open Show…")).size(12.5))).clicked() {
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(button));
+    if chrome::wide_button(&mut child, button.width(), button.height(), text("Open Show…")).clicked() {
         pick_show(app);
     }
     let hint = pos2(rect.min.x + 148.0, button.center().y);

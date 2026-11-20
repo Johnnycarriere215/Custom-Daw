@@ -130,6 +130,12 @@ pub struct DawState {
     pub prompt: Option<String>,
 }
 
+/// Create one named track through the same command the menus run. The Home screen's quick-add
+/// buttons and the Tracks panel's "+" both use it, so a new track is one tap away in either place.
+pub fn add_track(app: &mut SoundApp, kind: &str, name: &str) {
+    let _ = app.run("track.new", json!({ "kind": kind, "name": name }));
+}
+
 /// Draw the screen in front, then the windows that float over every screen.
 pub fn show(app: &mut SoundApp, ui: &mut egui::Ui) {
     match app.ui.daw.screen {

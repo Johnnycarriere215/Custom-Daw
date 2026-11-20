@@ -3,7 +3,7 @@
 //! Every card is a real action: a session starts, a picker opens, or a screen switches. Nothing on
 //! this screen is decoration over a dead control.
 
-use super::chrome::{Glyph, cell_left, draw_glyph, hairline, row};
+use super::chrome::{Glyph, cell_left, draw_glyph, hairline, row, wide_button};
 use super::{PRODUCT, Screen};
 use crate::SoundApp;
 use crate::localization::text;
@@ -102,17 +102,36 @@ fn sidebar(app: &mut SoundApp, ui: &mut Ui) {
             ui.label(RichText::new(format!("{sample_rate} Hz · {bits}")).font(regular(10.5)).color(t.text_dim));
             ui.add_space(16.0);
             let width = ui.available_width();
-            if ui.add_sized(vec2(width, 30.0), egui::Button::new(RichText::new(text("Open in Studio")).size(12.0))).clicked() {
+            if wide_button(ui, width, 30.0, text("Open in Studio")).clicked() {
                 app.ui.daw.screen = Screen::Studio;
             }
             ui.add_space(8.0);
-            if ui.add_sized(vec2(width, 30.0), egui::Button::new(RichText::new(text("Live Setlist…")).size(12.0))).clicked() {
+            if wide_button(ui, width, 30.0, text("Live Setlist…")).clicked() {
                 app.ui.daw.screen = Screen::Live;
             }
+            quick_add(app, ui, width);
             ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
                 ui.label(RichText::new(text("Local · no account · your machine")).font(regular(10.0)).color(t.text_dim));
             });
         });
+}
+
+/// One-tap track creation, the way a browser DAW starts a project: pick what you are adding and
+/// the track is there, named and ready, with no dialog to fill in.
+fn quick_add(app: &mut SoundApp, ui: &mut Ui, width: f32) {
+    let t = Tokens::current();
+    ui.add_space(18.0);
+    ui.label(RichText::new(text("Add a track")).font(bold(12.5)).color(t.text));
+    ui.add_space(8.0);
+    for (kind, name, label) in
+        [("audio", "Audio", "Audio track"), ("instrument", "Keys", "Instrument"), ("instrument", "Drums", "Drums"), ("audio", "Voice", "Voice")]
+    {
+        if wide_button(ui, width, 28.0, text(label)).clicked() {
+            super::add_track(app, kind, name);
+            app.ui.daw.screen = Screen::Studio;
+        }
+        ui.add_space(6.0);
+    }
 }
 
 /// The workspace: a quiet top row, the hero, then the action cards and recent projects.
@@ -302,11 +321,21 @@ fn initials(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::initials;
+    use crate::Services;
 
     #[test]
     fn a_session_name_becomes_two_initials() {
         assert_eq!(initials("Midnight Groove"), "MG");
         assert_eq!(initials("demo"), "D");
         assert_eq!(initials("  "), "·");
+    }
+
+    #[test]
+    fn a_quick_add_track_arrives_named_and_ready() {
+        let mut app = crate::SoundApp::new(soundcraft_engine::Engine::default(), None, Services::default());
+        crate::daw::add_track(&mut app, "instrument", "Drums");
+        let session = app.engine.session();
+        assert_eq!(session.tracks.len(), 1);
+        assert_eq!(session.tracks[0].name, "Drums");
     }
 }

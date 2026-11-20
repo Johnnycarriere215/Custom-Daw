@@ -4,7 +4,7 @@ use crate::SoundApp;
 use crate::theme::{Tokens, bold, regular, rgb};
 use crate::widgets::{
     PannerEdit, PannerSpeaker, SelectorLabels, db_text, fader, fader_slot, groove, inset, meter, meter_scale, multi_meter, pan_knob, pan_text,
-    raised_key, rec_toggle, selector_box_named, shade, surround_panner, text_toggle, vgradient,
+    raised_key, rec_toggle, selector_box_named, shade, surround_panner, text_toggle,
 };
 use egui::{Align2, Color32, CornerRadius, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use serde_json::json;
@@ -148,16 +148,16 @@ fn short_label(text: &str) -> &str {
 /// Other strips shorten a name only when it doesn't fit with 4 pt to spare on each side.
 fn section_label(ui: &Ui, r: Rect, text: &str, narrow: bool) {
     let p = ui.painter();
-    let color = Tokens::current().section_label;
+    let color = Tokens::current().text_dim;
     let source = text;
     let short = crate::localization::text(short_label(source));
     let text = crate::localization::text(source);
     let label = if narrow { short } else { text };
-    let mut galley = p.layout_no_wrap(label.to_owned(), bold(10.0), color);
+    let mut galley = p.layout_no_wrap(label.to_owned(), bold(9.0), color);
     if galley.size().x > r.width() - 8.0 {
-        galley = p.layout_no_wrap(short.to_owned(), bold(10.0), color);
+        galley = p.layout_no_wrap(short.to_owned(), bold(9.0), color);
     }
-    p.galley(Align2::CENTER_CENTER.anchor_size(pos2(r.center().x, r.min.y + 7.0), galley.size()).min, galley, color);
+    p.galley(Align2::CENTER_CENTER.anchor_size(pos2(r.center().x, r.min.y + 8.0), galley.size()).min, galley, color);
 }
 
 /// Draw one mixer channel strip: preamp, instrument, object, insert and send sections, EQ curve, routing, fader and
@@ -202,7 +202,7 @@ fn strip(app: &mut SoundApp, ui: &mut Ui, id: TrackId, snap: Option<&MeterSnapsh
     }
     let selected = app.engine.session().edit.selected_tracks.contains(&id);
     let bg = if selected { t.strip_selected } else { t.strip_bg };
-    vgradient(ui.painter(), r, shade(bg, 0.06), bg);
+    ui.painter().rect_filled(r, 0.0, bg);
     ui.painter().vline(r.min.x + 0.5, r.y_range(), Stroke::new(1.0, t.edge_light));
     let mut y = r.min.y + 4.0;
     let inner_w = w - 8.0;
@@ -679,11 +679,11 @@ fn name_and_readout(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>) {
     ui.painter().rect(
         nr,
         CornerRadius::same(2),
-        if selected { t.name_field_sel } else { t.name_field },
-        Stroke::new(1.0, Color32::BLACK),
+        if selected { t.accent.gamma_multiply(0.2) } else { t.name_field },
+        Stroke::new(1.0, t.border),
         StrokeKind::Inside,
     );
-    ui.painter().with_clip_rect(nr).text(nr.center(), Align2::CENTER_CENTER, &track.name, bold(12.0), t.text_dark);
+    ui.painter().with_clip_rect(nr).text(nr.center(), Align2::CENTER_CENTER, &track.name, bold(12.0), t.text);
     let nresp = ui.interact(nr, ui.scope_id().with(("strip_name", id.0)), Sense::click());
     if nresp.clicked() {
         crate::edit_window::click_track(app, id, ui.input(|i| i.modifiers), |_, t| !t.hidden && t.kind != TrackKind::Video);
