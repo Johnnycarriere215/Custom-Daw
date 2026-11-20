@@ -14,7 +14,7 @@ Legend: **Present** · **Partial** · **Missing** · **Blocked** (cannot be veri
 | Item | Status | Evidence |
 |---|---|---|
 | Workspace builds on this machine | **Present** | `cargo build -p soundcraft` (Smart App Control is off now) |
-| Test suite runs here | **Present** | `cargo test -p soundcraft-ui-egui`: 659 passed, 0 failed |
+| Test suite runs here | **Present** | `cargo test -p soundcraft-ui-egui`: 661 passed, 0 failed |
 | Offscreen UI screenshots (`ui_shot`) | **Present** | `design/screens/{home,studio,live,studio-mixer}.png`, rendered from the real UI |
 | Baseline performance figures | **Missing** | no audio-device benchmark has been run |
 
@@ -34,8 +34,8 @@ Legend: **Present** · **Partial** · **Missing** · **Blocked** (cannot be veri
 | Step sequencer | **Missing** | no step-sequencer view in the code |
 | Audio editor (destructive-style tools) | **Partial** | clip gain/fades/AudioSuite processing; no dedicated sample editor |
 | Undo/redo | **Present** (unverified) | 64-step session snapshots |
-| Logic-style main window | **Partial** | a DAW bar (Home/Studio/Live), cooler dark palette and our own wording; the Edit/Mix panes themselves are still Pro Tools-shaped |
-| Home screen | **Present** | `daw/home.rs`: new/open project, recent projects, mode switch |
+| Logic-style main window | **Partial** | a DAW bar (Home/Studio/Live) and the app-shell look of the interface reference (near-black surfaces, hairline borders, one indigo accent); the Edit/Mix panes themselves are still Pro Tools-shaped |
+| Home screen | **Present** | `daw/home.rs`: icon rail, session sidebar, hero, six action cards (new/open/import/Studio/Live/Mixer), recent projects |
 | Left browser/library | **Missing** | design prototype only |
 | Floating mixer window | **Present** | `daw/mixer.rs`: resizable window reusing the Mix strips, geometry kept in `ui.daw.mixer_rect` |
 
