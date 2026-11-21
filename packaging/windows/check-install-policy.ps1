@@ -288,6 +288,16 @@ try {
   }
   $installDir = @($registry | Where-Object { $_[0] -eq '-1' -and $_[1] -eq "Software\$($policy.name)" -and $_[2] -eq 'InstallDir' -and $_[3] -eq '[INSTALLFOLDER]' })
   if ($installDir.Count -ne 1) { throw 'A context-sensitive installation-folder record is required.' }
+  # A copy left in the target folder by a portable unzip or an abandoned install is not in the
+  # installer's database, so the versioning rules (or an overriding REINSTALLMODE) can keep it.
+  # Both binaries are removed at install time; RemoveFiles runs before InstallFiles.
+  # InstallMode 1 is "install" in the RemoveFile table; FileName carries "short|long" names.
+  $removals = @(Read-Rows $database 'SELECT `FileName`, `InstallMode` FROM `RemoveFile`' 2)
+  foreach ($name in 'soundcraft.exe', 'soundcraft-cli.exe') {
+    if (@($removals | Where-Object { ($_[0] -split '\|')[-1] -eq $name -and [int]$_[1] -eq 1 }).Count -ne 1) {
+      throw "Stale $name must be removed when installing, so a leftover copy is replaced."
+    }
+  }
   Write-Output "PASS $($policy.name): $cases scope cases, folder preservation, action sequencing and registry contract. No installation performed."
 } finally {
   foreach ($com in @($session, $database, $installer)) {

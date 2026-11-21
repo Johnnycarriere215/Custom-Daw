@@ -16,8 +16,8 @@
 
     <!-- Windows Installer keeps an existing file whose version equals the packaged one, so
          reinstalling this X.Y.Z would leave the previous soundcraft.exe in place. REINSTALLMODE
-         'a' forces every file to be rewritten regardless of version; it only changes the
-         versioning rules, so a first-time install behaves normally.
+         'a' forces every file to be rewritten regardless of version, during an install as well as
+         a reinstall, so a first install that finds a copy on disk replaces it too.
          REINSTALL itself is set by CraftForceReinstall below, and only on a real reinstall: baking
          it into the Property table makes Windows Installer treat a first install as a repair and
          install nothing at all. -->
@@ -55,6 +55,11 @@
         <File Id="SoundcraftNoticeFile" Source="$(var.BinDir)\NOTICE" KeyPath="yes" />
       </Component>
       <Component Id="SoundcraftApp" Guid="091136D7-205E-41A8-9D27-5E231F7CBBD4">
+        <!-- A leftover copy in the target folder (a portable unzip, an abandoned install) is not in
+             the installer's database, so Windows Installer compares it with the packaged file and
+             keeps it when the versions match. RemoveFiles runs before InstallFiles, and Windows
+             Installer restores the file on rollback, so the copy below always lands on a free path. -->
+        <RemoveFile Id="CraftClearStaleAppExe" Name="soundcraft.exe" On="install" />
         <File Id="SoundcraftExe" Source="$(var.BinDir)\soundcraft.exe" KeyPath="yes">
           <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="SoundCraft" Description="SoundCraft digital audio workstation" WorkingDirectory="INSTALLFOLDER" Advertise="yes" Icon="SoundcraftIcon.ico" IconIndex="0" />
         </File>
@@ -95,6 +100,7 @@
       </Component>
 
       <Component Id="SoundcraftCli" Guid="4552049A-C2F0-4AB0-BAE6-A62C3348F4B4">
+        <RemoveFile Id="CraftClearStaleCliExe" Name="soundcraft-cli.exe" On="install" />
         <File Id="SoundcraftCliExe" Source="$(var.BinDir)\soundcraft-cli.exe" KeyPath="yes" />
       </Component>
     </ComponentGroup>

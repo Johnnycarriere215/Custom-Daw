@@ -143,10 +143,13 @@ nor the portable zip needs the Visual C++ redistributable.
   (Win+R `soundcraft`). The MSI version is the numeric `X.Y.Z`; same-version upgrades let release
   candidates replace each other. The upgrade code `EE53D3E5-D0AE-40F9-808D-9417FDEBF61A` is fixed
   forever.
-- **Reinstalling** the same `X.Y.Z` replaces `soundcraft.exe`. Windows Installer keeps a file whose
-  version equals the packaged one, so the package sets `REINSTALLMODE=amus` and, only when the
-  product is already installed, a property action sets `REINSTALL=ALL` before costing. A first
-  install and an uninstall are untouched.
+- **Installing over an existing copy** replaces `soundcraft.exe` and `soundcraft-cli.exe`, whether
+  the product is registered (a reinstall of the same `X.Y.Z`) or not (a first install into a folder
+  still holding a portable unzip or an abandoned copy). Windows Installer keeps a file whose version
+  equals the packaged one, so the package sets `REINSTALLMODE=amus`, removes both binaries at install
+  time before copying them, and, only when the product is already installed, a property action sets
+  `REINSTALL=ALL` before costing. A first install into an empty folder and an uninstall are
+  otherwise untouched.
 - **Signing:** `packaging/windows/sign.ps1` signs both `.exe` files and then the `.msi` with
   `signtool` (SHA-256, RFC 3161 timestamp), using a `.pfx` (`WINDOWS_CERTIFICATE*`) if present,
   otherwise Azure Trusted Signing (all six `AZURE_*`), otherwise nothing (a warning).
