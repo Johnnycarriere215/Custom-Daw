@@ -3,8 +3,8 @@
 use crate::SoundApp;
 use crate::theme::{Tokens, bold, regular, rgb};
 use crate::widgets::{
-    PannerEdit, PannerSpeaker, SelectorLabels, db_text, fader, fader_slot, inset, meter, multi_meter, pan_knob, pan_text, rec_toggle,
-    selector_box_named, surround_panner, text_toggle,
+    PannerEdit, PannerSpeaker, SelectorLabels, db_text, fader, fader_slot, inset, meter, multi_meter, pan_knob, pan_text, plain_selector,
+    rec_toggle, surround_panner, text_toggle,
 };
 use egui::{Align2, Color32, CornerRadius, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use serde_json::json;
@@ -429,21 +429,22 @@ pub(crate) fn has_input_selector(kind: TrackKind) -> bool {
     kind != TrackKind::Master
 }
 
-/// Input (except on master faders), output and automation mode selectors.
+/// Input (except on master faders), output and automation mode, as Logic's plain rows: the value on
+/// the strip with a hairline and a chevron, so the column reads as settings rather than keys.
 fn io_section(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>, mut y: f32) -> f32 {
     let StripCtx { track, id, narrow, x0, inner_w, .. } = *cx;
     let t = Tokens::current();
     if cx.shows("io") {
         let has_input = has_input_selector(track.kind);
-        let sec = Rect::from_min_size(pos2(x0, y), vec2(inner_w, 16.0 + 2.0 * 18.0 + 30.0));
-        inset(ui.painter(), sec, t.strip_section);
-        section_label(ui, sec, "I / O", narrow);
-        let in_r = Rect::from_min_size(pos2(x0 + 2.0, sec.min.y + 15.0), vec2(inner_w - 4.0, 16.0));
-        let out_r = if has_input { Rect::from_min_size(pos2(x0 + 2.0, sec.min.y + 33.0), vec2(inner_w - 4.0, 16.0)) } else { in_r };
+        let rows = if has_input { 3.0 } else { 2.0 };
+        let sec = Rect::from_min_size(pos2(x0, y), vec2(inner_w, 15.0 + rows * 17.0));
+        section_label(ui, sec.with_max_y(sec.min.y + 16.0), "I / O", narrow);
+        let mut row_y = sec.min.y + 15.0;
         if has_input {
+            let in_r = Rect::from_min_size(pos2(x0, row_y), vec2(inner_w, 17.0));
             let mut c = ui.new_child(egui::UiBuilder::new().id_salt(("mix-input", id.0)).max_rect(in_r));
             let input = input_name(app, track);
-            let resp = selector_box_named(
+            let resp = plain_selector(
                 &mut c,
                 in_r.width(),
                 in_r.height(),
@@ -456,10 +457,12 @@ fn io_section(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>, mut y: f32) ->
                 },
             );
             route_popup(app, &resp, id, true);
+            row_y += 17.0;
         }
+        let out_r = Rect::from_min_size(pos2(x0, row_y), vec2(inner_w, 17.0));
         let mut c = ui.new_child(egui::UiBuilder::new().id_salt(("mix-output", id.0)).max_rect(out_r));
         let output = route_name(app, &track.mixer.output);
-        let resp = selector_box_named(
+        let resp = plain_selector(
             &mut c,
             out_r.width(),
             out_r.height(),
@@ -472,9 +475,9 @@ fn io_section(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>, mut y: f32) ->
             },
         );
         route_popup(app, &resp, id, false);
-        // Automation mode.
-        let am_r = Rect::from_min_size(pos2(x0 + 2.0, sec.min.y + 15.0 + 2.0 * 18.0), vec2(inner_w - 4.0, 16.0));
-        ui.painter().text(pos2(am_r.center().x, am_r.min.y - 1.0), Align2::CENTER_BOTTOM, "", regular(9.0), t.text_dim);
+        row_y += 17.0;
+        // Automation mode, in its mode's colour.
+        let am_r = Rect::from_min_size(pos2(x0, row_y), vec2(inner_w, 17.0));
         let mut c = ui.new_child(egui::UiBuilder::new().max_rect(am_r));
         let mode = track.mixer.automation_mode;
         let col = if mode == soundcraft_model::AutomationMode::Read {
@@ -492,7 +495,7 @@ fn io_section(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>, mut y: f32) ->
         } else {
             &full_label
         };
-        let resp = selector_box_named(
+        let resp = plain_selector(
             &mut c,
             am_r.width(),
             am_r.height(),
@@ -512,7 +515,7 @@ fn io_section(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>, mut y: f32) ->
     y
 }
 
-/// The group selector.
+/// The group selector, on its own plain row under the I/O.
 fn group_selector(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>, mut y: f32) -> f32 {
     let StripCtx { track, id, narrow, x0, inner_w, .. } = *cx;
     let t = Tokens::current();
@@ -525,9 +528,9 @@ fn group_selector(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>, mut y: f32
         .iter()
         .find(|g| g.members.contains(&id))
         .map_or(crate::localization::text(no_group).to_string(), |g| g.name.clone());
-    let gr = Rect::from_min_size(pos2(x0 + 2.0, y), vec2(inner_w - 4.0, 16.0));
+    let gr = Rect::from_min_size(pos2(x0, y), vec2(inner_w, 17.0));
     let mut c = ui.new_child(egui::UiBuilder::new().max_rect(gr));
-    let _ = selector_box_named(
+    let _ = plain_selector(
         &mut c,
         gr.width(),
         gr.height(),

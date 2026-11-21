@@ -216,13 +216,43 @@ pub(crate) fn selector_box_named(ui: &mut Ui, width: f32, height: f32, text: &st
     let tr = Rect::from_min_max(pos2(r.max.x - height * 0.8, r.min.y), r.max);
     icons::draw(ui.painter(), tr.shrink(height * 0.15), "triangle_down", t.text_dim);
     let text_rect = Rect::from_min_max(r.min + vec2(3.0, 1.0), pos2(tr.left() - 2.0, r.bottom() - 1.0));
-    let mut job = egui::text::LayoutJob::simple(text.to_owned(), regular((height * 0.62).clamp(8.0, 12.0)), color, text_rect.width().max(1.0));
+    selector_text(ui.painter(), text_rect, text, color, (height * 0.62).clamp(8.0, 12.0), r.shrink(1.0));
+    resp.on_hover_text(tooltip)
+}
+
+/// A selector's value, on one line, elided with an ellipsis when `rect` is too narrow, centred in
+/// `rect` and clipped to `clip`.
+fn selector_text(p: &Painter, rect: Rect, text: &str, color: Color32, size: f32, clip: Rect) {
+    let mut job = egui::text::LayoutJob::simple(text.to_owned(), regular(size), color, rect.width().max(1.0));
     job.wrap.max_rows = 1;
     job.wrap.break_anywhere = true;
     job.wrap.overflow_character = Some('…');
-    let galley = ui.painter().layout_job(job);
-    let pos = text_rect.center() - galley.size() * 0.5;
-    ui.painter().with_clip_rect(r.shrink(1.0)).galley(pos, galley, color);
+    let galley = p.layout_job(job);
+    let pos = rect.center() - galley.size() * 0.5;
+    p.with_clip_rect(clip).galley(pos, galley, color);
+}
+
+/// A Logic-style row in a strip: the value on the strip itself, a hairline under it and a small
+/// chevron at its right edge, with no box around it, so a column of these reads as settings on the
+/// channel rather than as a stack of keys. It is the same control to a screen reader as
+/// [`selector_box_named`]: a combo box named by `labels.name`, showing `labels.value`.
+pub(crate) fn plain_selector(ui: &mut Ui, width: f32, height: f32, text: &str, color: Color32, labels: SelectorLabels<'_>) -> Response {
+    let t = Tokens::current();
+    let SelectorLabels { name, value, tooltip } = labels;
+    let (r, resp) = ui.allocate_exact_size(vec2(width, height), Sense::click());
+    resp.widget_info(|| {
+        let mut info = egui::WidgetInfo::labeled(egui::Role::ComboBox, ui.is_enabled(), name);
+        info.current_text_value = Some(value.to_string());
+        info
+    });
+    // Hover brightens the ink instead of adding a fill, so the row stays part of the strip.
+    let ink = if resp.hovered() { t.text } else { color };
+    let p = ui.painter();
+    p.hline(r.min.x..=r.max.x, r.max.y - 0.5, Stroke::new(1.0, t.border));
+    let chevron = Rect::from_center_size(pos2(r.max.x - 6.0, r.center().y), Vec2::splat(6.0));
+    icons::draw(p, chevron, "triangle_down", if resp.hovered() { t.text } else { t.text_dim });
+    let text_rect = Rect::from_min_max(pos2(r.min.x + 2.0, r.min.y + 1.0), pos2(chevron.left() - 4.0, r.max.y - 1.0));
+    selector_text(p, text_rect, text, ink, (height * 0.6).clamp(8.0, 10.5), r);
     resp.on_hover_text(tooltip)
 }
 
@@ -397,13 +427,14 @@ fn fader_draw(ui: &mut Ui, r: Rect, db: f32, id: egui::Id, name: &str, scale: bo
     let p = ui.painter();
     let slot = fader_slot(r);
     // A strip's fader fills its column with a broad cap whose right edge is a hair from the meter;
-    // a popup's fader stays proportionate over its scale.
-    let cap_w = if scale { (r.width() * 0.42).clamp(18.0, 26.0) } else { (r.width() - 2.0).clamp(18.0, 30.0) };
+    // a popup's fader narrows its cap to leave room for the dB scale beside it.
+    let cap_w = if scale { (r.width() * 0.34).clamp(16.0, 24.0) } else { (r.width() - 2.0).clamp(18.0, 30.0) };
     let cx = slot.center().x;
-    // A wide, rounded groove under the cap: Logic's fader track, not a hairline slot.
-    let groove_w = (cap_w * 0.34).clamp(6.0, 9.0);
+    let cap_left = cx - cap_w * 0.5;
+    // A slim groove under the cap: Logic's fader track reads as a recess, not a bar of its own.
+    let groove_w = (cap_w * 0.26).clamp(5.0, 7.0);
     let groove = Rect::from_center_size(slot.center(), vec2(groove_w, slot.height()));
-    p.rect_filled(groove, groove.width() * 0.5, t.fader_track);
+    p.rect_filled(groove, (groove.width() * 0.5).min(2.5), t.fader_track);
     p.vline(groove.min.x + 0.5, groove.min.y + 1.0..=groove.max.y - 1.0, Stroke::new(1.0, Color32::from_black_alpha(120)));
     p.vline(groove.max.x + 0.5, groove.min.y + 2.0..=groove.max.y - 2.0, Stroke::new(1.0, Color32::from_white_alpha(18)));
     // A single unity notch, so a strip still says where 0 dB is without a column of numbers.
@@ -412,12 +443,14 @@ fn fader_draw(ui: &mut Ui, r: Rect, db: f32, id: egui::Id, name: &str, scale: bo
         p.hline(groove.min.x - 3.0..=groove.max.x + 3.0, y0, Stroke::new(1.0, t.text_dim.gamma_multiply(0.85)));
     }
     if scale {
-        let numbers_x = cx - cap_w * 0.5 - 1.0;
+        // The ticks and numbers sit clear of the cap's band, so the cap never hides the scale it
+        // is moving over: ticks just left of its widest width, then the numbers.
+        let numbers_x = cap_left - 7.0;
         let mut last = f32::NEG_INFINITY;
         for mark in [12.0f32, 6.0, 0.0, -5.0, -10.0, -15.0, -20.0, -30.0, -40.0, -60.0] {
             let y = slot.max.y - slot.height() * soundcraft_model::fader_db_to_pos(mark);
-            p.hline(slot.min.x - 6.0..=slot.min.x - 2.0, y, Stroke::new(1.0, t.text_dim.gamma_multiply(0.7)));
-            if numbers_x - r.min.x >= 10.0 && y - last >= 9.0 {
+            p.hline(cap_left - 5.0..=cap_left - 1.5, y, Stroke::new(1.0, t.text_dim.gamma_multiply(0.7)));
+            if numbers_x - r.min.x >= 9.0 && y - last >= 9.0 {
                 p.text(pos2(numbers_x, y), Align2::RIGHT_CENTER, format!("{}", mark.abs()), regular(8.0), t.text_dim);
                 last = y;
             }
