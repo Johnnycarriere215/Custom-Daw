@@ -151,17 +151,17 @@ fn escape_closes_the_send_window_after_menus_and_typing() {
 }
 
 /// A send fader clicked once takes the arrow keys: 1 dB a press, a tenth with Shift, stopping at +12 dB.
-/// Its Alt-click and double-click resets still work while it holds the focus, and an unfocused fader ignores
-/// the arrows.
+/// Its Alt-click and double-click resets still work while it is armed, and a fader that was never clicked
+/// ignores the arrows.
 #[test]
-fn a_focused_send_fader_takes_the_arrow_keys() {
+fn a_clicked_send_fader_takes_the_arrow_keys() {
     let (mut h, vox) = harness();
     h.get_by_label("Send A level for Vox").click();
     h.run_steps(3);
     let fader = h.get_by_label("Send level").rect();
     h.hover_at(fader.center());
 
-    // Opening the window leaves the fader unfocused, so the arrows do nothing yet.
+    // Opening the window leaves the fader unarmed, so the arrows do nothing yet.
     key(&mut h, egui::Key::ArrowUp, Modifiers::NONE);
     assert_eq!(level(&h, 0), -10.0, "an unfocused fader ignores the arrow keys");
 
@@ -183,7 +183,7 @@ fn a_focused_send_fader_takes_the_arrow_keys() {
     }
     assert_eq!(level(&h, 0), 12.0, "the arrows stop at +12 dB");
 
-    // Alt-click still resets, though the click now gives the fader the focus rather than taking it away.
+    // Alt-click still resets, though the click now arms the fader rather than taking the keyboard away.
     press(&mut h, fader.center(), true, Modifiers::ALT);
     press(&mut h, fader.center(), false, Modifiers::ALT);
     h.event(Event::ModifiersChanged(Modifiers::NONE));
@@ -201,4 +201,26 @@ fn a_focused_send_fader_takes_the_arrow_keys() {
         h.step();
     }
     assert_eq!(level(&h, 0), 0.0, "double-click still resets to 0 dB");
+}
+
+/// Arming a fader must not take the keyboard from the app: Space still starts playback, and the arrows
+/// still nudge the fader afterwards.
+#[test]
+fn space_still_plays_after_clicking_a_fader() {
+    let (mut h, _vox) = harness();
+    h.get_by_label("Send A level for Vox").click();
+    h.run_steps(3);
+    let fader = h.get_by_label("Send level").rect();
+    h.hover_at(fader.center());
+    press(&mut h, fader.center(), true, Modifiers::NONE);
+    press(&mut h, fader.center(), false, Modifiers::NONE);
+    h.run_steps(2);
+    assert!(!h.state().engine.transport.playing);
+
+    h.key_press(egui::Key::Space);
+    h.run_steps(2);
+    assert!(h.state().engine.transport.playing, "Space plays after clicking a fader");
+
+    key(&mut h, egui::Key::ArrowUp, Modifiers::NONE);
+    assert_eq!(level(&h, 0), -9.0, "the fader still takes the arrows while the transport runs");
 }

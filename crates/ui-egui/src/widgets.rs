@@ -424,9 +424,24 @@ fn fader_draw(ui: &mut Ui, r: Rect, db: f32, id: egui::Id, name: &str, scale: bo
     let t = Tokens::current();
     let resp = ui.interact(r, id, Sense::click_and_drag());
     resp.widget_info(|| egui::WidgetInfo::slider(ui.is_enabled(), f64::from(db), name));
-    // A click gives the fader the keyboard focus, so the arrows nudge it after the pointer leaves.
+    // A click arms the fader for the arrow keys without taking egui's focus, so the app's own
+    // shortcuts (Space, Delete, ...) keep working. A click elsewhere, or Escape, disarms it.
+    let armed_key = egui::Id::unique("soundcraft-fader-keyboard");
+    if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        ui.data_mut(|d| d.insert_temp(armed_key, None::<(egui::Id, Rect)>));
+    }
+    let click = ui.input(|i| i.pointer.any_click().then(|| i.pointer.interact_pos()).flatten());
+    let right_click = ui.input(|i| i.pointer.secondary_clicked());
     if resp.clicked() {
-        resp.request_focus();
+        ui.data_mut(|d| d.insert_temp(armed_key, Some((id, r))));
+    } else if right_click {
+        // A context menu takes the arrows, even one opened on the fader itself.
+        ui.data_mut(|d| d.insert_temp(armed_key, None::<(egui::Id, Rect)>));
+    } else if let Some(at) = click
+        && let Some((_, armed)) = ui.data(|d| d.get_temp::<Option<(egui::Id, Rect)>>(armed_key)).flatten()
+        && !armed.contains(at)
+    {
+        ui.data_mut(|d| d.insert_temp(armed_key, None::<(egui::Id, Rect)>));
     }
     let p = ui.painter();
     let slot = fader_slot(r);
@@ -480,12 +495,11 @@ fn fader_draw(ui: &mut Ui, r: Rect, db: f32, id: egui::Id, name: &str, scale: bo
         let np = (pos - dy).clamp(0.0, 1.0);
         return Some(soundcraft_model::fader_pos_to_db(np).clamp(-144.0, 12.0));
     }
-    // A focused fader takes the arrow keys: 1 dB a press, a tenth with Shift. The press is
-    // consumed, so it cannot also reach the Edit window or a list behind the popup.
-    if ui.memory(|m| m.has_focus(id)) {
-        // egui moves the focus on an unmodified arrow key; lock the vertical ones so they reach the fader.
-        ui.memory_mut(|m| m.set_focus_lock_filter(id, egui::EventFilter { vertical_arrows: true, ..Default::default() }));
-        let mods = ui.input(|i| i.modifiers);
+    // An armed fader takes the arrow keys: 1 dB a press, a tenth with Shift. Ctrl, Cmd and Alt
+    // arrows stay the app's (track height, clip gain), as do arrows typed into a readout.
+    let armed = ui.data(|d| d.get_temp::<Option<(egui::Id, Rect)>>(armed_key)).flatten().is_some_and(|(fader, _)| fader == id);
+    let mods = ui.input(|i| i.modifiers);
+    if armed && !mods.command && !mods.alt && !mods.ctrl && !ui.ctx().egui_wants_keyboard_input() {
         let step = if mods.shift { 0.1 } else { 1.0 };
         let mut delta = 0.0;
         ui.input_mut(|i| {
@@ -496,7 +510,11 @@ fn fader_draw(ui: &mut Ui, r: Rect, db: f32, id: egui::Id, name: &str, scale: bo
             }
         });
         if delta != 0.0 {
-            return Some(((db + delta).clamp(-144.0, 12.0) * 10.0).round() / 10.0);
+            let target = ((db + delta).clamp(-144.0, 12.0) * 10.0).round() / 10.0;
+            // At the ends of the travel the arrows are swallowed, not written as a no-op step.
+            if target != db {
+                return Some(target);
+            }
         }
     }
     None
