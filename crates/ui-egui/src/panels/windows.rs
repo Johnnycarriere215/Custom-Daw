@@ -284,7 +284,9 @@ fn midi_keyboard(app: &mut SoundApp, ctx: &egui::Context) {
     let mut open = app.ui.show_midi_keyboard;
     let was_id = egui::Id::unique("midi-keyboard-was-open");
     let was = ctx.data(|d| d.get_temp::<bool>(was_id)).unwrap_or(false);
-    win(ctx, &mut open, "MIDI Keyboard", vec2(680.0, 175.0), |ui| crate::daw::keys_panel(app, ui));
+    // A kit's pads sit under the keys, so its window opens tall enough for both.
+    let height = if crate::daw::pads_active(app) { 320.0 } else { 175.0 };
+    win(ctx, &mut open, "MIDI Keyboard", vec2(680.0, height), |ui| crate::daw::keys_panel(app, ui));
     // Only on the frame it closes: a held note must not ring on, and an idle frame must not put
     // anything into the MIDI feed (that would overwrite the device monitor's last message).
     if was && !open {

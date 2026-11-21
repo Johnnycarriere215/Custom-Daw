@@ -502,6 +502,23 @@ fn drum_kit_notes_sound_and_end() {
     assert!(peak(&out[0]) == 0.0, "unmapped note should be silent");
 }
 
+/// The tabla kit has to reach every pad, and its long bass must outlast the drum it replaces on
+/// the same note. A kit that only renamed the pads would leave them silent or identical.
+#[test]
+fn tabla_kit_plays_hand_drums_on_the_drum_pads() {
+    let energy = |kit: f32, note: u8, secs: usize| {
+        let mut p = prepared("drum_synth");
+        p.set_param("kit", kit);
+        p.note_on(0, note, 120);
+        let out = run(p.as_mut(), &[vec![0.0; 48_000 * secs]]);
+        out[0].iter().map(|x| x * x).sum::<f32>()
+    };
+    for note in [36, 38, 37, 42, 46, 41, 45, 47, 50, 49, 51] {
+        assert!(energy(1.0, note, 1) > 0.0, "tabla pad {note} is silent");
+    }
+    assert!(energy(1.0, 46, 2) > energy(0.0, 46, 2), "the tabla bass on pad 46 should ring longer than the open hat");
+}
+
 #[test]
 fn saturator_adds_harmonics_and_stays_bounded() {
     let mut p = prepared("saturator");

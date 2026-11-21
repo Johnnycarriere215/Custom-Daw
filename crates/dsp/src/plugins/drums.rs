@@ -2,16 +2,27 @@
 //!
 //! 35/36 kick, 37/39 clap, 38/40 snare, 42/44 closed hat (chokes open hat), 46 open hat,
 //! 41/43 floor tom, 45 low tom, 47/48 mid tom, 50 high tom, 49/57 crash, 51/59 ride.
+//!
+//! The `kit` parameter swaps in a **Tabla**: the same eleven notes become hand-drum strokes, the
+//! five lowest being the left hand's tuned bass (Ge, Ke, Tun, Dha, Dhin) and the rest the right
+//! hand's head (Na, Tin, Te, Ta, Ti, Kat). The bass glides and rings, the head is tuned and has
+//! overtones, and the closed strokes are damped. Kits are synthesised, never recordings.
 
 use std::f32::consts::TAU;
 
 use super::synth::{EventKind, EventQueue, MAX_EVENTS};
 use crate::biquad::{Biquad, FilterType};
-use crate::params::{Params, lin, log, param_plumbing};
+use crate::params::{Params, choice, lin, log, param_plumbing};
 use crate::util::{Rng, Smoother, frames_in, ms_to_samples, sane_channels, sane_sr};
 use crate::{Category, ParamInfo, Plugin, PluginInfo, Unit, db_to_gain};
 
-static DRUM_PARAMS: [ParamInfo; 11] = [
+/// The kits the Drum Synth can play.
+const KITS: &[&str] = &["Studio", "Tabla"];
+
+/// The parameter that names the kit; the rest tune and decay it.
+const KIT_PARAM: usize = 11;
+
+static DRUM_PARAMS: [ParamInfo; 12] = [
     lin("level", "Level", -48.0, 6.0, -6.0, Unit::Db),
     lin("kick_tune", "Kick Tune", -12.0, 12.0, 0.0, Unit::Semitones),
     log("kick_decay", "Kick Decay", 50.0, 2000.0, 450.0, Unit::Ms),
@@ -23,6 +34,7 @@ static DRUM_PARAMS: [ParamInfo; 11] = [
     lin("tom_tune", "Tom Tune", -12.0, 12.0, 0.0, Unit::Semitones),
     log("tom_decay", "Tom Decay", 50.0, 2000.0, 500.0, Unit::Ms),
     log("cymbal_decay", "Cymbal Decay", 200.0, 6000.0, 2000.0, Unit::Ms),
+    choice("kit", "Kit", KITS, 0),
 ];
 
 pub static DRUM_INFO: PluginInfo = PluginInfo {
@@ -45,9 +57,15 @@ enum Kind {
     Tom(f32),
     Crash,
     Ride,
+    /// A tabla stroke: fundamental, how far the pitch settles, how long it rings, how much stroke
+    /// noise it has, and whether it is the left hand's bass drum or the right hand's head.
+    Tabla { f: f32, glide: f32, ring: f32, noise: f32, bass: bool },
 }
 
-fn kind_for(note: u8) -> Option<Kind> {
+fn kind_for(note: u8, tabla: bool) -> Option<Kind> {
+    if tabla {
+        return tabla_kind(note);
+    }
     Some(match note {
         35 | 36 => Kind::Kick,
         38 | 40 => Kind::Snare,
@@ -60,6 +78,27 @@ fn kind_for(note: u8) -> Option<Kind> {
         50 => Kind::Tom(196.0),
         49 | 57 => Kind::Crash,
         51 | 59 => Kind::Ride,
+        _ => return None,
+    })
+}
+
+/// The eleven pads as tabla strokes. The bayan (left hand) carries the low tuned basses and the
+/// dayan (right hand) the ringing and damped heads.
+fn tabla_kind(note: u8) -> Option<Kind> {
+    let bass = |f, glide, ring, noise| Kind::Tabla { f, glide, ring, noise, bass: true };
+    let head = |f, glide, ring, noise| Kind::Tabla { f, glide, ring, noise, bass: false };
+    Some(match note {
+        36 => bass(82.0, 0.82, 520.0, 0.25),  // Ge
+        41 => bass(88.0, 0.78, 150.0, 0.55),  // Ke
+        46 => bass(98.0, 0.90, 1200.0, 0.20), // Tun
+        47 => bass(96.0, 0.86, 620.0, 0.45),  // Dha
+        50 => bass(92.0, 0.88, 1400.0, 0.35), // Dhin
+        38 => head(300.0, 1.00, 150.0, 0.50), // Na
+        37 => head(300.0, 1.00, 850.0, 0.30), // Tin
+        42 => head(320.0, 1.00, 60.0, 0.70),  // Te
+        45 => head(380.0, 1.05, 95.0, 0.50),  // Ta
+        49 => head(420.0, 1.00, 220.0, 0.40), // Ti
+        51 => head(470.0, 1.00, 300.0, 0.35), // Kat
         _ => return None,
     })
 }
@@ -178,6 +217,24 @@ fn voice_sample(v: &mut DrumVoice, kind: Kind, sr: f32, clap_gap: usize) -> f32 
             }
             y
         }
+        Kind::Tabla { .. } => {
+            v.pitch_env *= v.pitch_coef;
+            let f = v.f_end + (v.f_start - v.f_end) * v.pitch_env;
+            v.phase += f / sr;
+            v.phase -= v.phase.floor();
+            // The head's tuned overtones die away faster than its body.
+            let mut over = 0.0;
+            for (p, ratio) in v.metal.iter_mut().zip([2.0f32, 3.02, 4.16]) {
+                *p += f * ratio / sr;
+                *p -= p.floor();
+                over += (*p * TAU).sin();
+            }
+            let body = (v.phase * TAU).sin() * v.amp + over * v.amp * 0.22 * v.amp.sqrt();
+            let stroke = v.filt.process_sample(v.rng.bipolar()) * v.noise_amp;
+            v.amp *= v.amp_coef;
+            v.noise_amp *= v.noise_coef;
+            body + stroke
+        }
         Kind::ClosedHat | Kind::OpenHat | Kind::Crash | Kind::Ride => {
             let scale = if matches!(kind, Kind::Crash | Kind::Ride) { 1.0 } else { 1.9 };
             let mut metal = 0.0;
@@ -211,7 +268,8 @@ impl DrumSynth {
     }
 
     fn trigger(&mut self, note: u8, vel: u8) {
-        let Some(kind) = kind_for(note) else { return };
+        let tabla = self.p.v(KIT_PARAM).round() as i32 == 1;
+        let Some(kind) = kind_for(note, tabla) else { return };
         if vel == 0 {
             return;
         }
@@ -284,6 +342,22 @@ impl DrumSynth {
                 dv.filt2 = Biquad::design(FilterType::HighPass, hp, 0.7, 0.0, sr);
                 for (i, m) in dv.metal.iter_mut().enumerate() {
                     *m = i as f32 * 0.13;
+                }
+            }
+            Kind::Tabla { f, glide, ring, noise, bass } => {
+                // The kit's tuning and decay scale the tabla's own body, so the shared controls
+                // stay honest on a hand-drum kit.
+                let (tune, decay, normal) = if bass { (kick_tune, kick_decay, 450.0) } else { (snare_tune, snare_decay, 220.0) };
+                let f = f * tune;
+                dv.f_start = f * 1.3;
+                dv.f_end = f * glide;
+                dv.pitch_coef = decay60(55.0, sr);
+                dv.amp_coef = decay60(ring * (decay / normal).clamp(0.4, 2.5), sr);
+                dv.noise_amp = (noise * (0.5 + snappy)).min(1.0);
+                dv.noise_coef = decay60(22.0, sr);
+                dv.filt = Biquad::design(FilterType::BandPass, 900.0, 0.9, 0.0, sr);
+                for (i, m) in dv.metal.iter_mut().enumerate() {
+                    *m = i as f32 * 0.07;
                 }
             }
             Kind::Tom(base) => {

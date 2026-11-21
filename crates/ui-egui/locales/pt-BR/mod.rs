@@ -2066,6 +2066,32 @@ fn menu_translate(source: &str) -> Option<&'static str> {
         " {n} of the files are used by {users}" => " {n} dos arquivos são usados por {users}",
         " The file stays on disk." => " O arquivo permanece no disco.",
         " The files stay on disk." => " Os arquivos permanecem no disco.",
+        // The MIDI keyboard strip's kits and pads.
+        "Pick a sound or kit" => "Escolha um som ou um kit",
+        "Pick a sound for the keys or a kit for the pads" => "Escolha um som para as teclas ou um kit para os pads",
+        "Drum kits for the pads" => "Kits de bateria para os pads",
+        "My own sample…" => "Minha própria amostra…",
+        "The Sampler plays one audio file across the pads and keys. This replaces the sound on the track." => {
+            "O Sampler toca um arquivo de áudio nos pads e nas teclas. Isso substitui o som da faixa."
+        }
+        "No instrument track to load a sample into." => "Não há faixa de instrumento para carregar uma amostra.",
+        "Sampler ready — choose Load Sample… in its window." => "Sampler pronto — escolha Carregar amostra… na janela dele.",
+        "Pads" => "Pads",
+        "tap a pad to play its drum" => "toque um pad para soar o tambor",
+        "{} is ready — tap the pads in the window, or play your controller." => {
+            "{} está pronto — toque os pads na janela ou use os pads do controlador."
+        }
+        "Kick" => "Bumbo",
+        "Snare" => "Caixa",
+        "Clap" => "Palma",
+        "Closed Hat" => "Chimbal fechado",
+        "Open Hat" => "Chimbal aberto",
+        "Floor Tom" => "Tom de chão",
+        "Low Tom" => "Tom grave",
+        "Mid Tom" => "Tom médio",
+        "High Tom" => "Tom agudo",
+        "Crash" => "Prato crash",
+        "Ride" => "Prato ride",
         _ => return error_translation(source),
     })
 }

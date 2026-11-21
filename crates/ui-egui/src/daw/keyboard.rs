@@ -174,6 +174,214 @@ pub const SOUNDS: &[Sound] = &[
             ("level", -10.0),
         ],
     },
+    Sound {
+        name: "Butter Strings",
+        about: "Slow, silky ensemble that sits under everything",
+        params: &[
+            ("osc1_wave", 0.0),
+            ("osc2_wave", 0.0),
+            ("osc2_detune", 12.0),
+            ("osc_mix", 50.0),
+            ("cutoff", 3200.0),
+            ("resonance", 8.0),
+            ("filter_env_amount", 14.0),
+            ("filter_attack", 600.0),
+            ("filter_decay", 1500.0),
+            ("filter_sustain", 55.0),
+            ("filter_release", 1400.0),
+            ("amp_attack", 450.0),
+            ("amp_decay", 1200.0),
+            ("amp_sustain", 88.0),
+            ("amp_release", 1600.0),
+            ("velocity", 45.0),
+            ("level", -12.0),
+        ],
+    },
+];
+
+/// The plugin every drum kit is made of.
+const KIT: &str = "drum_synth";
+
+/// One drum kit: a name and the Drum Synth settings that make it.
+pub struct Kit {
+    pub name: &'static str,
+    /// What it sounds like, in a few words, for the picker.
+    pub about: &'static str,
+    params: &'static [(&'static str, f32)],
+}
+
+/// The kits the picker offers, from the tightest to the biggest.
+pub const KITS: &[Kit] = &[
+    Kit {
+        name: "Studio Kit",
+        about: "Tight and balanced, a clean starting point",
+        params: &[
+            ("level", -6.0),
+            ("kick_tune", 0.0),
+            ("kick_decay", 320.0),
+            ("snare_tune", 0.0),
+            ("snare_snappy", 70.0),
+            ("snare_decay", 170.0),
+            ("hat_decay", 60.0),
+            ("open_hat_decay", 420.0),
+            ("tom_tune", 0.0),
+            ("tom_decay", 380.0),
+            ("cymbal_decay", 1600.0),
+        ],
+    },
+    Kit {
+        name: "Big Room",
+        about: "Long low kick, wide open hats",
+        params: &[
+            ("level", -6.0),
+            ("kick_tune", -4.0),
+            ("kick_decay", 900.0),
+            ("snare_tune", -2.0),
+            ("snare_snappy", 40.0),
+            ("snare_decay", 260.0),
+            ("hat_decay", 50.0),
+            ("open_hat_decay", 900.0),
+            ("tom_tune", -3.0),
+            ("tom_decay", 700.0),
+            ("cymbal_decay", 2600.0),
+        ],
+    },
+    Kit {
+        name: "Dusty Break",
+        about: "Dry, soft and slightly off, for old-school beats",
+        params: &[
+            ("level", -7.0),
+            ("kick_tune", -2.0),
+            ("kick_decay", 520.0),
+            ("snare_tune", -4.0),
+            ("snare_snappy", 35.0),
+            ("snare_decay", 340.0),
+            ("hat_decay", 110.0),
+            ("open_hat_decay", 1100.0),
+            ("tom_tune", -2.0),
+            ("tom_decay", 620.0),
+            ("cymbal_decay", 2800.0),
+        ],
+    },
+    Kit {
+        name: "Sub Boom",
+        about: "Huge tuned kick, sharp snare, tiny hats",
+        params: &[
+            ("level", -8.0),
+            ("kick_tune", -9.0),
+            ("kick_decay", 1800.0),
+            ("snare_tune", 3.0),
+            ("snare_snappy", 85.0),
+            ("snare_decay", 210.0),
+            ("hat_decay", 35.0),
+            ("open_hat_decay", 260.0),
+            ("tom_tune", -6.0),
+            ("tom_decay", 950.0),
+            ("cymbal_decay", 1500.0),
+        ],
+    },
+    Kit {
+        name: "Electro Kit",
+        about: "Snappy and short, cuts through a busy mix",
+        params: &[
+            ("level", -6.0),
+            ("kick_tune", 2.0),
+            ("kick_decay", 220.0),
+            ("snare_tune", 4.0),
+            ("snare_snappy", 100.0),
+            ("snare_decay", 120.0),
+            ("hat_decay", 30.0),
+            ("open_hat_decay", 200.0),
+            ("tom_tune", 3.0),
+            ("tom_decay", 300.0),
+            ("cymbal_decay", 1100.0),
+        ],
+    },
+    Kit {
+        name: "Tabla",
+        about: "Hand drums: ringing heads over a gliding bass",
+        params: &[
+            ("kit", 1.0),
+            ("level", -6.0),
+            ("kick_tune", 0.0),
+            ("kick_decay", 450.0),
+            ("snare_tune", 0.0),
+            ("snare_snappy", 60.0),
+            ("snare_decay", 220.0),
+            ("hat_decay", 80.0),
+            ("open_hat_decay", 600.0),
+            ("tom_tune", 0.0),
+            ("tom_decay", 500.0),
+            ("cymbal_decay", 2000.0),
+        ],
+    },
+    Kit {
+        name: "Tabla Room",
+        about: "The same strokes with a longer, roomier ring",
+        params: &[
+            ("kit", 1.0),
+            ("level", -7.0),
+            ("kick_tune", -1.0),
+            ("kick_decay", 850.0),
+            ("snare_tune", 1.0),
+            ("snare_snappy", 45.0),
+            ("snare_decay", 420.0),
+            ("hat_decay", 110.0),
+            ("open_hat_decay", 900.0),
+            ("tom_tune", -1.0),
+            ("tom_decay", 800.0),
+            ("cymbal_decay", 3000.0),
+        ],
+    },
+    Kit {
+        name: "Room Kit",
+        about: "Loose and natural, like a kit in a live room",
+        params: &[
+            ("level", -7.0),
+            ("kick_tune", 0.0),
+            ("kick_decay", 600.0),
+            ("snare_tune", 0.0),
+            ("snare_snappy", 80.0),
+            ("snare_decay", 400.0),
+            ("hat_decay", 140.0),
+            ("open_hat_decay", 1600.0),
+            ("tom_tune", 0.0),
+            ("tom_decay", 900.0),
+            ("cymbal_decay", 3400.0),
+        ],
+    },
+];
+
+/// The pads the kit's window shows, in a controller's order: the note each one sends and what it
+/// plays. These are the General MIDI drum notes the Drum Synth is built around.
+pub const PADS: [(u8, &str); 11] = [
+    (36, "Kick"),
+    (38, "Snare"),
+    (37, "Clap"),
+    (42, "Closed Hat"),
+    (46, "Open Hat"),
+    (41, "Floor Tom"),
+    (45, "Low Tom"),
+    (47, "Mid Tom"),
+    (50, "High Tom"),
+    (49, "Crash"),
+    (51, "Ride"),
+];
+
+/// The same pads on the Tabla kit: the left hand's basses first, then the right hand's strokes.
+/// Both lists share their notes and order, so a pad stays where the player learned it.
+pub const TABLA_PADS: [(u8, &str); 11] = [
+    (36, "Ge"),
+    (38, "Na"),
+    (37, "Tin"),
+    (42, "Te"),
+    (46, "Tun"),
+    (41, "Ke"),
+    (45, "Ta"),
+    (47, "Dha"),
+    (50, "Dhin"),
+    (49, "Ti"),
+    (51, "Kat"),
 ];
 
 /// The connected input ports the app is listening to, by name.
@@ -199,9 +407,50 @@ fn current_sound(app: &SoundApp) -> Option<&'static Sound> {
     SOUNDS.iter().find(|s| s.name == track.name)
 }
 
-/// What to call the sound the keys play: the preset's name, or the instrument's short name for a
-/// track that was renamed or loaded with a hosted instrument.
-fn sound_label(app: &SoundApp) -> Option<String> {
+/// Whether `id` plays a drum kit.
+fn plays_kit(app: &SoundApp, id: TrackId) -> bool {
+    app.engine.session().track(id).and_then(|t| t.instrument.as_ref()).is_some_and(|i| i.plugin == KIT)
+}
+
+/// The kit the target track plays, read back from its settings: a drum track that matches a kit's
+/// settings exactly is that kit, so the picker stays right even on a track that was renamed.
+fn current_kit(app: &SoundApp) -> Option<&'static Kit> {
+    let ins = app.engine.session().track(target(app)?)?.instrument.as_ref()?;
+    if ins.plugin != KIT {
+        return None;
+    }
+    let info = soundcraft_dsp::plugin_info(KIT)?;
+    KITS.iter().find(|kit| {
+        kit.params.iter().all(|(id, value)| {
+            let default = info.param(id).map_or(0.0, |p| p.default);
+            (ins.params.get(*id).copied().unwrap_or(default) - value).abs() < 0.01
+        })
+    })
+}
+
+/// Whether the keys window should show pads: the target track plays a drum kit.
+pub fn pads_active(app: &SoundApp) -> bool {
+    target(app).is_some_and(|id| plays_kit(app, id))
+}
+
+/// The pads a track's kit shows: a tabla kit names its strokes instead of a drum kit's voices.
+fn kit_pads(app: &SoundApp, id: TrackId) -> &'static [(u8, &'static str)] {
+    let tabla = app
+        .engine
+        .session()
+        .track(id)
+        .and_then(|t| t.instrument.as_ref())
+        .and_then(|i| i.params.get("kit"))
+        .is_some_and(|kit| kit.round() as i32 == 1);
+    if tabla { &TABLA_PADS } else { &PADS }
+}
+
+/// What to call what the keys play: the kit or sound's name, or the instrument's short name for
+/// a track that was renamed or loaded with a hosted instrument.
+fn pick_label(app: &SoundApp) -> Option<String> {
+    if let Some(kit) = current_kit(app) {
+        return Some(kit.name.to_owned());
+    }
     if let Some(sound) = current_sound(app) {
         return Some(sound.name.to_owned());
     }
@@ -230,32 +479,73 @@ pub fn release_all(app: &SoundApp) {
 /// Make `sound` playable now: reuse the target instrument track or add one, set the sound,
 /// input-monitor it and show the keys.
 pub fn start(app: &mut SoundApp, sound: &'static Sound) {
-    let id = match target(app) {
-        Some(id) => id,
-        None => {
-            if let Err(e) = app.run("track.new", json!({ "kind": "instrument", "name": sound.name })) {
-                app.ui.status = e;
-                return;
-            }
-            let Some(id) = app.engine.session().tracks.iter().rev().find(|t| t.kind == TrackKind::Instrument).map(|t| t.id) else {
-                return;
-            };
-            let _ = app.run("edit.select", json!({ "tracks": [id.0], "exact": true }));
-            id
-        }
-    };
-    let mut params = Map::new();
-    for (k, v) in sound.params {
-        params.insert((*k).to_string(), json!(v));
-    }
-    let params = Value::Object(params);
-    if let Err(e) = app.run("mix.instrument", json!({ "track": id.0, "plugin": "subtractive_synth", "params": params })) {
+    let Some(id) = target(app).or_else(|| new_instrument_track(app, sound.name)) else { return };
+    if let Err(e) = apply_preset(app, id, "subtractive_synth", sound.params) {
         app.ui.status = e;
         return;
     }
+    ready(app, id, format!("{} is ready — play your keyboard, or the keys in the window.", sound.name));
+}
+
+/// Pick a kit for the pads: the drum track already playing one takes it, otherwise a new drum
+/// track is made, so the pads and the keyboard's own sound can be played side by side.
+pub fn start_kit(app: &mut SoundApp, kit: &'static Kit) {
+    let drums = {
+        let s = app.engine.session();
+        let selected = s.edit.selected_tracks.iter().copied().find(|id| plays_kit(app, *id));
+        selected.or_else(|| s.tracks.iter().find(|t| t.kind == TrackKind::Instrument && !t.inactive && plays_kit(app, t.id)).map(|t| t.id))
+    };
+    let Some(id) = drums.or_else(|| new_instrument_track(app, kit.name)) else { return };
+    if let Err(e) = apply_preset(app, id, KIT, kit.params) {
+        app.ui.status = e;
+        return;
+    }
+    ready(app, id, crate::localized_format!("{} is ready — tap the pads in the window, or play your controller.", kit.name));
+}
+
+/// Point the keys at the built-in Sampler, where one audio file plays across the pads and keys.
+/// The file is chosen in the window that opens, so nothing is loaded behind the user's back.
+pub fn use_own_sample(app: &mut SoundApp) {
+    let Some(id) = target(app).or_else(|| new_instrument_track(app, text("Sampler"))) else {
+        app.ui.status = text("No instrument track to load a sample into.").to_owned();
+        return;
+    };
+    if let Err(e) = app.run("mix.instrument", json!({ "track": id.0, "plugin": "sampler" })) {
+        app.ui.status = e;
+        return;
+    }
+    let slot = soundcraft_mix::INSTRUMENT_SLOT;
+    if !app.ui.plugin_windows.contains(&(id, slot)) {
+        app.ui.plugin_windows.push((id, slot));
+    }
+    ready(app, id, text("Sampler ready — choose Load Sample… in its window.").to_owned());
+}
+
+/// Switch input monitoring on for `id`, open the keys and say what is playing.
+fn ready(app: &mut SoundApp, id: TrackId, status: String) {
     let _ = app.run("mix.input_monitor", json!({ "tracks": [id.0], "value": true }));
     app.ui.show_midi_keyboard = true;
-    app.ui.status = format!("{} is ready — play your keyboard, or the keys in the window.", sound.name);
+    app.ui.status = status;
+}
+
+/// Make a new instrument track named `name`, select it and return it.
+fn new_instrument_track(app: &mut SoundApp, name: &str) -> Option<TrackId> {
+    if let Err(e) = app.run("track.new", json!({ "kind": "instrument", "name": name })) {
+        app.ui.status = e;
+        return None;
+    }
+    let id = app.engine.session().tracks.iter().rev().find(|t| t.kind == TrackKind::Instrument)?.id;
+    let _ = app.run("edit.select", json!({ "tracks": [id.0], "exact": true }));
+    Some(id)
+}
+
+/// Load `plugin` on track `id` with `params` as one undoable edit.
+fn apply_preset(app: &mut SoundApp, id: TrackId, plugin: &str, params: &[(&str, f32)]) -> Result<(), String> {
+    let mut map = Map::new();
+    for (k, v) in params {
+        map.insert((*k).to_string(), json!(v));
+    }
+    app.run("mix.instrument", json!({ "track": id.0, "plugin": plugin, "params": Value::Object(map) })).map(|_| ())
 }
 
 /// The strip under the DAW bar. It only appears while a MIDI input is connected, so a laptop
@@ -283,9 +573,9 @@ pub fn strip(app: &mut SoundApp, ui: &mut Ui) {
                         app.ui.show_playback_engine = true;
                     }
                     ui.add_space(6.0);
-                    let sound = sound_label(app);
-                    let label = sound.clone().unwrap_or_else(|| text("Play a sound").to_owned());
-                    let resp = pill(ui, &label, sound.is_some(), true).on_hover_text(text("Pick a sound for the keys"));
+                    let pick = pick_label(app);
+                    let label = pick.clone().unwrap_or_else(|| text("Pick a sound or kit").to_owned());
+                    let resp = pill(ui, &label, pick.is_some(), true).on_hover_text(text("Pick a sound for the keys or a kit for the pads"));
                     egui::Popup::menu(&resp).close_behavior(egui::PopupCloseBehavior::CloseOnClick).show(|ui| {
                         ui.label(RichText::new(text("Keyboard sounds")).font(bold(12.0)));
                         for sound in SOUNDS {
@@ -295,11 +585,27 @@ pub fn strip(app: &mut SoundApp, ui: &mut Ui) {
                             }
                         }
                         ui.separator();
+                        ui.label(RichText::new(text("Drum kits for the pads")).font(bold(12.0)));
+                        for kit in KITS {
+                            if ui.button(kit.name).on_hover_text(kit.about).clicked() {
+                                start_kit(app, kit);
+                                ui.close();
+                            }
+                        }
+                        ui.separator();
                         if let Some(id) = target(app)
                             && ui.button(text("More instruments…")).clicked()
                         {
                             // The Mixer's own picker, so hosted plugins are here too.
                             app.ui.plugin_windows.push((id, soundcraft_mix::INSTRUMENT_SLOT));
+                            ui.close();
+                        }
+                        if ui
+                            .button(text("My own sample…"))
+                            .on_hover_text(text("The Sampler plays one audio file across the pads and keys. This replaces the sound on the track."))
+                            .clicked()
+                        {
+                            use_own_sample(app);
                             ui.close();
                         }
                     });
@@ -411,11 +717,64 @@ pub fn keys_panel(app: &mut SoundApp, ui: &mut Ui) {
         let next = s.tempo.tick_to_samples(s.tempo.samples_to_ticks(at, s.sample_rate) + len, s.sample_rate);
         let _ = app.run("transport.locate", json!({"at": next}));
     }
+    if let Some(id) = target.filter(|id| plays_kit(app, *id)) {
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(text("Pads")).font(bold(11.0)).color(t.text));
+            if let Some(kit) = current_kit(app) {
+                ui.label(RichText::new(kit.name).font(regular(11.0)).color(t.text_dim));
+            }
+            ui.label(RichText::new(text("tap a pad to play its drum")).font(regular(11.0)).color(t.text_dim));
+        });
+        let pads = kit_pads(app, id);
+        pad_grid(app, ui, pads);
+    }
     ui.label(
         RichText::new(text("Click and hold keys to play. With a MIDI clip selected, a click also writes the note at the insertion point."))
             .small()
             .color(t.text_dim),
     );
+}
+
+/// The kit's pads, laid out like a controller's. Tapping one plays the note that controller pad
+/// sends, so what is heard here is what the hardware plays.
+fn pad_grid(app: &mut SoundApp, ui: &mut Ui, pads: &[(u8, &'static str)]) {
+    let t = Tokens::current();
+    let held_id = egui::Id::unique("keys-held-pad");
+    let held: Option<u8> = ui.data(|d| d.get_temp(held_id));
+    let mut want = None;
+    let width = ((ui.available_width() - 18.0) / 4.0).max(60.0);
+    egui::Grid::new("kit-pads").spacing(vec2(6.0, 6.0)).show(ui, |ui| {
+        for (i, (note, name)) in pads.iter().enumerate() {
+            if i > 0 && i % 4 == 0 {
+                ui.end_row();
+            }
+            let (rect, resp) = ui.allocate_exact_size(vec2(width, 38.0), Sense::click_and_drag());
+            let lit = resp.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_down());
+            if lit {
+                want = Some(*note);
+            }
+            ui.painter().rect_filled(rect, 6.0, if lit { t.accent } else { t.toolbar_group });
+            ui.painter().rect_stroke(rect, 6.0, Stroke::new(1.0, if lit { t.accent } else { t.border }), egui::StrokeKind::Inside);
+            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text(name), regular(10.5), if lit { ink_on(t.accent) } else { t.text });
+            let _ = ui.ctx().accesskit_node_builder(resp.id, |node| node.set_label(text(name).to_owned()));
+        }
+    });
+    if want != held {
+        if let Some(note) = held {
+            play(app, note, false);
+        }
+        if let Some(note) = want {
+            play(app, note, true);
+        }
+        ui.data_mut(|d| d.insert_temp(held_id, want));
+    }
+}
+
+/// Readable ink on a filled pad: near-black on a light accent, white on a dark one.
+fn ink_on(fill: Color32) -> Color32 {
+    let luma = 0.299 * f32::from(fill.r()) + 0.587 * f32::from(fill.g()) + 0.114 * f32::from(fill.b());
+    if luma > 150.0 { Color32::from_rgb(16, 22, 30) } else { Color32::WHITE }
 }
 
 #[cfg(test)]
@@ -436,6 +795,65 @@ mod tests {
                 assert!((clamped - value).abs() < 0.01, "{}: {id} = {value} is outside its range", sound.name);
             }
         }
+    }
+
+    /// A kit with a misspelled parameter would load silently as the default, so check every one
+    /// against the drum synth's own parameter table.
+    #[test]
+    fn every_kit_is_a_valid_drum_synth_preset() {
+        let info = soundcraft_dsp::plugin_info(KIT).expect("the built-in drum synth");
+        for kit in KITS {
+            assert!(!kit.name.trim().is_empty(), "a kit needs a name");
+            assert!(!kit.about.trim().is_empty(), "{}: a kit needs a description", kit.name);
+            assert!(!kit.params.is_empty(), "{}: a kit needs settings", kit.name);
+            for (id, value) in kit.params {
+                let param = info.params.iter().find(|p| p.id == *id).unwrap_or_else(|| panic!("{}: `{id}` is not a drum parameter", kit.name));
+                assert!((param.clamp(*value) - value).abs() < 0.01, "{}: {id} = {value} is outside its range", kit.name);
+            }
+        }
+    }
+
+    /// Every pad must send a note the kit actually plays, and no two pads the same one. A tabla
+    /// kit renames the pads but keeps them where the player learned them, so the notes must match.
+    #[test]
+    fn every_pad_plays_a_drum_note_of_its_own() {
+        let mut seen: Vec<u8> = Vec::new();
+        for (note, name) in PADS {
+            assert!(soundcraft_midi::gm_drum_name(note).is_some(), "{name} ({note}) is not a drum note");
+            assert!(!seen.contains(&note), "{name} repeats note {note}");
+            seen.push(note);
+        }
+        assert_eq!(TABLA_PADS.map(|(note, _)| note), PADS.map(|(note, _)| note), "the tabla pads sit where the drum pads do");
+        let mut names: Vec<&str> = TABLA_PADS.iter().map(|(_, name)| *name).collect();
+        let count = names.len();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), count, "two tabla pads share a name");
+    }
+
+    /// Both tabla kits must select the Tabla voices, or the pads would play a drum kit with tabla
+    /// names on them.
+    #[test]
+    fn every_tabla_kit_selects_the_tabla_voices() {
+        for kit in KITS.iter().filter(|kit| kit.name.starts_with("Tabla")) {
+            let tabla = kit.params.iter().find(|(id, _)| *id == "kit").map(|(_, value)| *value);
+            assert_eq!(tabla, Some(1.0), "{} does not select the tabla", kit.name);
+        }
+    }
+
+    /// A kit has to leave the pads playable: a drum track with the kit's settings, monitored, with
+    /// the pads open and the picker reading back the kit.
+    #[test]
+    fn picking_a_kit_makes_a_monitored_drum_track() {
+        let _palette = crate::theme::lock_test_palette();
+        let mut app = SoundApp::new(soundcraft_engine::Engine::default(), None, crate::Services::default());
+        start_kit(&mut app, &KITS[3]);
+        let track = app.engine.session().tracks.iter().find(|t| t.kind == TrackKind::Instrument).expect("an instrument track");
+        let ins = track.instrument.as_ref().expect("a kit");
+        assert_eq!(ins.plugin, KIT);
+        assert!(track.mixer.input_monitor, "pads must be heard without arming record");
+        assert!(app.ui.show_midi_keyboard, "the pads open");
+        assert_eq!(current_kit(&app).map(|k| k.name), Some(KITS[3].name), "the picker reads back the kit it set");
     }
 
     /// The one-click path has to leave something playable: an instrument track, the chosen sound,

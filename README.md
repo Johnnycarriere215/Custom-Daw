@@ -185,11 +185,17 @@ field you click. A new row starts with its count focused and selected; Enter cre
 
 ### MIDI keyboards
 
-Plug a keyboard in. A **MIDI keyboard** strip appears under the DAW bar; click **Play a sound**,
-pick one of the eight keyboard sounds, and it makes (or reuses) an instrument track, loads the
-sound, monitors it and opens the on-screen keys. Play: the keyboard is heard through the track's
+Plug a keyboard in. A **MIDI keyboard** strip appears under the DAW bar; click the picker, choose
+one of the nine keyboard sounds, and it makes (or reuses) an instrument track, loads the sound,
+monitors it and opens the on-screen keys. Play: the keyboard is heard through the track's
 instrument, and a record pass turns what you play into a MIDI clip. The sounds are settings for
 the built-in Subtractive Synth, not recordings.
+
+Pads work the same way: **Drum kits for the pads** in the picker puts one of eight kits on a drum
+track, monitors it and shows a row of pads under the keys. The controller's pads play the usual
+drum notes, and **My own sample…** points the track at the Sampler for a file of your own. Two of
+the kits are hand drums — **Tabla** and **Tabla Room** — with the pads renamed to the basses and
+strokes (Ge, Dha, Dhin, Na, Tin, Te…).
 
 To do it the long way, record-enable an instrument track (its **R** button) and play.
 **Setup › Playback Engine…** lists the MIDI devices with a switch each (**Setup › MIDI › MIDI

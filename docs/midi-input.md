@@ -10,10 +10,13 @@ clock and loop or merge recording are not there yet (see [gaps.md](gaps.md), G-0
 
 ## The quick way
 
-With a keyboard connected, a **MIDI keyboard** strip appears under the DAW bar. **Play a sound**
-makes (or reuses) an instrument track, loads the chosen keyboard sound, switches input monitoring
-on and opens the playable on-screen keys. That is the whole setup for trying a sound: the rest of
-this guide is the manual route, and the place to look when a device is not heard.
+With a keyboard or pad controller connected, a **MIDI keyboard** strip appears under the DAW bar.
+The picker there makes (or reuses) an instrument track, loads the chosen keyboard sound, switches
+input monitoring on and opens the playable on-screen keys. **Drum kits for the pads** in the same
+picker puts a kit on a drum track and adds a row of pads under the keys; the controller's pads
+send the usual drum notes, so they play it as soon as the track is monitored. That is the whole
+setup for trying a sound: the rest of this guide is the manual route, and the place to look when
+a device is not heard.
 
 ## 1. Switch a device on
 

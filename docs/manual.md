@@ -75,24 +75,38 @@ This is the shortest path from "keyboard on the desk" to "sound coming out":
 1. Plug the keyboard in over USB and switch it on.
 2. A **MIDI keyboard** strip appears under the DAW bar, naming the device. SoundCraft opens every
    MIDI input it finds and rescans every two seconds, so there is nothing to configure.
-3. Click **Play a sound** and pick one: Soft Piano, Bright Piano, E-Piano, Clav, Drawbar Organ,
-   Music Box, Warm Pad or Synth Brass.
+3. Click the picker and choose a keyboard sound: Soft Piano, Bright Piano, E-Piano, Clav, Drawbar
+   Organ, Music Box, Warm Pad, Synth Brass or Butter Strings.
 4. The app makes an instrument track named after the sound (or reuses the instrument track you
    have selected), loads the sound, switches **input monitoring** on, and opens the **MIDI
    Keyboard** window.
 5. Play. Your keyboard is heard through the track, and the on-screen keys play too: click and hold
    a key, and use **− / +** for the octave.
 
+**Pads and drum kits.** A pad controller is set up the same way. The same picker has **Drum kits
+for the pads**: Studio Kit, Big Room, Dusty Break, Sub Boom, Electro Kit, Room Kit, Tabla and
+Tabla Room. Choosing one makes a drum track (or reuses the drum track you have selected or already
+have), loads the kit, switches input monitoring on, and adds a row of **pads** under the keys. The
+two tabla kits keep the pads where they are and rename them to hand-drum strokes: the left hand's
+basses **Ge, Ke, Tun, Dha, Dhin** and the right hand's **Na, Tin, Te, Ta, Ti, Kat**. Tap a pad in the window,
+or hit the pads on your controller: they send the usual drum notes (kick on the first pad, snare,
+closed hat, open hat, then the toms, crash and ride), so nothing needs mapping. Because the kit
+goes on its own track, a keyboard sound on another track keeps playing at the same time; the
+picker shows the kit's name whenever the selected track's settings match it.
+
 To record what you play, record-enable the track (**R**) and press record. The take lands as a
 MIDI clip on that track.
 
 **More sounds.** The picker's **More instruments…** opens the track's full instrument list,
-including hosted CLAP, VST3 and Audio Unit instruments. The built-in **Sampler** plays any WAV,
-AIFF, FLAC, MP3 or OGG file across the keyboard, which is how to use your own samples.
+including hosted CLAP, VST3 and Audio Unit instruments. **My own sample…** switches the track to
+the built-in **Sampler** and opens it: click **Load Sample…** there, and that WAV, AIFF, FLAC, MP3
+or OGG file plays across the keys and pads. It is one file pitched across the range, not a whole
+kit of samples.
 
-The eight keyboard sounds are **settings for the built-in Subtractive Synth**, not recordings:
-they are synthesised, as every built-in instrument in SoundCraft is. They are honest starting
-points, not a sampled grand piano.
+The nine keyboard sounds are **settings for the built-in Subtractive Synth** and the eight drum
+kits are **settings for the built-in Drum Synth** (its **Kit** setting chooses the drum kit or the
+tabla), not recordings: they are synthesised, as every built-in instrument in SoundCraft is. They
+are honest starting points, not a sampled grand piano, a sampled kit or a recorded tabla.
 
 **If the strip does not appear, or a key makes no sound:**
 
@@ -183,4 +197,6 @@ the log file named in the README's *Logs* section is what to attach to a report.
   but has not been tried with a device in this repository's test runs.
 - There is no MIDI input on FreeBSD or the web build.
 - Builds are unsigned.
-- The built-in keyboard sounds are synthesised presets, not samples.
+- The built-in keyboard sounds and drum kits are synthesised presets, not samples. The tabla kit
+  is synthesised strokes too, not the recorded Tabla collection in the roadmap. The Sampler plays
+  one file across the whole range.

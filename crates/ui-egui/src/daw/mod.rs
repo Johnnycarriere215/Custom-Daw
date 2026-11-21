@@ -13,7 +13,7 @@ mod showfile;
 
 pub use chrome::HEIGHT as CHROME_HEIGHT;
 pub(crate) use keyboard::release_all as keyboard_release_all;
-pub use keyboard::{SOUNDS, keys_panel};
+pub use keyboard::{SOUNDS, keys_panel, pads_active};
 pub use live::open_show;
 pub use showfile::{Show, ShowSong};
 
