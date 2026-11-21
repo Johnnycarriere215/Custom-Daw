@@ -1623,6 +1623,8 @@ fn menu_translate(source: &str) -> Option<&'static str> {
             "{name} em {track} produziu áudio inválido, então foi desativado até a reprodução parar ou começar novamente."
         }
         "{} pan {}" => "{} pan {}",
+        "{}: {} dB" => "{}: {} dB",
+        "{}: pan {}" => "{}: pan {}",
         "Comments for {}" => "Comentários de {}",
         "{} volume" => "Volume de {}",
         "{name} · Send {letter}" => "{name} · Envio {letter}",

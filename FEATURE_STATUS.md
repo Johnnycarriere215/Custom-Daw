@@ -100,6 +100,11 @@ Legend: **Present** · **Partial** · **Missing** · **Blocked** (cannot be veri
 | Repository cloned and audited | **Done** | `ARCHITECTURE.md`, `FEATURE_STATUS.md` |
 | Product name and brand assets | **Done** | `design/brand/`, DAW bar, app menu, window title, About |
 | Design tokens (dark/light/accent/density) | **Done** | `design/brand/tokens.css`, `theme.rs` |
+| Named palettes: Bright (default), Dark, Light, QWorkspace, Midnight, System | **Done, tested** | `theme.rs` (`Palette`, `Tokens::BRIGHT`/`QWORKSPACE`/`MIDNIGHT`) |
+| MIDI keyboard strip: detect device, one-click keyboard sound, playable on-screen keys | **Done, builds on Windows** | `daw/keyboard.rs`, `panels/windows.rs` |
+| Volume slider and pan knob in tall track headers | **Done, tested** | `edit_window/header.rs` |
+| Original icon family (24-unit grid, rounded strokes) replacing the inherited set | **Done, tested** | `icons.rs`, `daw/chrome.rs` |
+| User manual kept current with each change | **Done** | `docs/manual.md`, `AGENTS.md` |
 | Interactive interface prototype (Home/Studio/Live/Mixer) | **Done, reviewed in a browser** | `design/prototype/index.html` |
 | DAW shell: screens, state, command routing | **Done, tested** | `crates/ui-egui/src/daw/mod.rs` |
 | Home screen | **Done, screenshotted** | `daw/home.rs` → `design/screens/home.png` |

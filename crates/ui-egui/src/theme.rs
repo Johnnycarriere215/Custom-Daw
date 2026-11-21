@@ -1,11 +1,12 @@
-//! Design tokens. Colours were chosen by eye to give a dark, studio-style look; they are ours.
+//! Design tokens and the named palettes that ship with the app. Colours were chosen by eye; they
+//! are ours. Everything painted reads [`Tokens::current`], so a palette changes the whole app.
 
 use egui::{Color32, FontFamily, FontId};
 use soundcraft_model::EditMode;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 
 /// Whether the Light palette is active. Dark is the default (the incumbent is dark-only).
-static LIGHT_THEME: AtomicBool = AtomicBool::new(false);
+static ACTIVE: AtomicU8 = AtomicU8::new(Palette::Bright as u8);
 
 /// Unit tests that change or read the process-wide palette must own it until their assertions
 /// finish. The lock is re-entrant per thread, so a test may hold it and still build apps
@@ -67,24 +68,33 @@ mod palette_lock {
     }
 }
 
-/// The Appearance setting (`ui.theme {mode}`). Dark by default; System and Light are opt-in.
+/// The Appearance setting (`ui.theme {mode}`). Bright is the default: the friendly, high-contrast
+/// studio that opens a blank session. Dark and Light are the original studio palettes, QWorkspace
+/// the slate-and-cyan desktop theme, Midnight the deep-violet one, and System follows the desktop.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ThemeMode {
     System,
+    Dark,
     Light,
     #[default]
-    Dark,
+    Bright,
+    QWorkspace,
+    Midnight,
 }
 
 impl ThemeMode {
-    pub const ALL: [Self; 3] = [Self::Dark, Self::Light, Self::System];
+    /// The picker's order: the default first, then the others, then the desktop-following one.
+    pub const ALL: [Self; 6] = [Self::Bright, Self::Dark, Self::Light, Self::QWorkspace, Self::Midnight, Self::System];
 
     pub const fn label(self) -> &'static str {
         match self {
             Self::System => "System",
-            Self::Light => "Light",
             Self::Dark => "Dark",
+            Self::Light => "Light",
+            Self::Bright => "Bright",
+            Self::QWorkspace => "QWorkspace",
+            Self::Midnight => "Midnight",
         }
     }
 
@@ -92,13 +102,68 @@ impl ThemeMode {
     pub const fn id(self) -> &'static str {
         match self {
             Self::System => "system",
-            Self::Light => "light",
             Self::Dark => "dark",
+            Self::Light => "light",
+            Self::Bright => "bright",
+            Self::QWorkspace => "qworkspace",
+            Self::Midnight => "midnight",
         }
     }
 
     pub fn parse(s: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|m| m.id().eq_ignore_ascii_case(s.trim()))
+    }
+}
+
+/// One complete set of colours. The active one is process-wide, exactly as the palette always was;
+/// `System` resolves to [`Palette::Light`] or [`Palette::Dark`] each frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Palette {
+    Dark = 0,
+    Light = 1,
+    #[default]
+    Bright = 2,
+    QWorkspace = 3,
+    Midnight = 4,
+}
+
+impl Palette {
+    pub const ALL: [Self; 5] = [Self::Bright, Self::Dark, Self::Light, Self::QWorkspace, Self::Midnight];
+
+    /// Whether this palette paints light surfaces and dark ink.
+    pub const fn light(self) -> bool {
+        matches!(self, Self::Light | Self::Bright)
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Dark => "Dark",
+            Self::Light => "Light",
+            Self::Bright => "Bright",
+            Self::QWorkspace => "QWorkspace",
+            Self::Midnight => "Midnight",
+        }
+    }
+
+    pub const fn tokens(self) -> Tokens {
+        match self {
+            Self::Dark => Tokens::DARK,
+            Self::Light => Tokens::LIGHT,
+            Self::Bright => Tokens::BRIGHT,
+            Self::QWorkspace => Tokens::QWORKSPACE,
+            Self::Midnight => Tokens::MIDNIGHT,
+        }
+    }
+
+    fn from_u8(v: u8) -> Self {
+        match v {
+            0 => Self::Dark,
+            1 => Self::Light,
+            3 => Self::QWorkspace,
+            4 => Self::Midnight,
+            _ => Self::Bright,
+        }
     }
 }
 
@@ -408,8 +473,169 @@ impl Tokens {
         slot_mark: Color32::from_rgb(92, 95, 102),
     };
 
+    /// The friendly studio: white cards on a pale grey desk, a teal accent and bright track colours.
+    /// Rounder, higher-contrast and less dense than Light, which keeps the industrial grey.
+    pub const BRIGHT: Tokens = Tokens {
+        window_bg: Color32::from_rgb(236, 239, 244),
+        panel_bg: Color32::from_rgb(255, 255, 255),
+        panel_bg2: Color32::from_rgb(246, 248, 251),
+        toolbar_bg: Color32::from_rgb(255, 255, 255),
+        toolbar_group: Color32::from_rgb(240, 243, 248),
+        border: Color32::from_rgb(214, 220, 229),
+        border_light: Color32::from_rgb(190, 198, 210),
+        text: Color32::from_rgb(24, 32, 42),
+        text_dim: Color32::from_rgb(84, 96, 112),
+        header_text: Color32::from_rgb(20, 28, 38),
+        counter_bg: Color32::from_rgb(244, 247, 251),
+        counter_text: Color32::from_rgb(20, 32, 42),
+        counter_label: Color32::from_rgb(95, 107, 122),
+        accent: Color32::from_rgb(18, 181, 165),
+        accent_dark: Color32::from_rgb(12, 132, 120),
+        mode_on: Color32::from_rgb(18, 181, 165),
+        mode_on_text: Color32::from_rgb(255, 255, 255),
+        mode_off_text: Color32::from_rgb(60, 72, 86),
+        button: Color32::from_rgb(242, 245, 249),
+        button_hi: Color32::from_rgb(230, 236, 243),
+        button_border: Color32::from_rgb(210, 217, 226),
+        name_field: Color32::from_rgb(255, 255, 255),
+        name_field_sel: Color32::from_rgb(230, 246, 243),
+        ruler_bg: Color32::from_rgb(250, 251, 253),
+        ruler_label_bg: Color32::from_rgb(255, 255, 255),
+        ruler_text: Color32::from_rgb(70, 82, 96),
+        ruler_tick: Color32::from_rgb(160, 170, 182),
+        tempo_ruler: Color32::from_rgb(232, 246, 244),
+        meter_ruler: Color32::from_rgb(234, 242, 250),
+        marker_ruler: Color32::from_rgb(244, 247, 251),
+        playlist_bg: Color32::from_rgb(250, 251, 253),
+        playlist_alt: Color32::from_rgb(243, 246, 250),
+        grid_line: Color32::from_rgb(230, 235, 242),
+        bar_line: Color32::from_rgb(205, 212, 222),
+        selection: Color32::from_rgba_premultiplied(18, 181, 165, 60),
+        playhead: Color32::from_rgb(255, 90, 95),
+        insertion: Color32::from_rgb(30, 40, 52),
+        playback: Color32::from_rgb(120, 130, 142),
+        solo: Color32::from_rgb(214, 148, 8),
+        mute: Color32::from_rgb(40, 132, 232),
+        rec: Color32::from_rgb(228, 54, 58),
+        input: Color32::from_rgb(18, 150, 104),
+        meter_green: Color32::from_rgb(28, 186, 118),
+        meter_yellow: Color32::from_rgb(232, 184, 36),
+        meter_red: Color32::from_rgb(232, 66, 70),
+        fader_track: Color32::from_rgb(205, 212, 222),
+        strip_bg: Color32::from_rgb(255, 255, 255),
+        strip_section: Color32::from_rgb(246, 248, 251),
+        slot_bg: Color32::from_rgb(238, 242, 247),
+        automation_line: Color32::from_rgb(30, 40, 52),
+        menu_bar: Color32::from_rgb(255, 255, 255),
+        group_border: Color32::from_rgb(208, 215, 225),
+        row_selected: Color32::from_rgb(214, 240, 236),
+        visible_dot: Color32::from_rgb(90, 102, 116),
+        big_counter_bg: Color32::from_rgb(246, 248, 251),
+        header_selected: Color32::from_rgb(214, 240, 236),
+        strip_selected: Color32::from_rgb(214, 240, 236),
+        marker_text: Color32::from_rgb(24, 32, 42),
+        universe_bg: Color32::from_rgb(238, 242, 247),
+        universe_view: Color32::from_rgb(30, 40, 52),
+        meter_bg: Color32::from_rgb(226, 232, 240),
+        meter_clip_off: Color32::from_rgb(240, 205, 205),
+        knob_bg: Color32::from_rgb(255, 255, 255),
+        knob_ring: Color32::from_rgb(150, 160, 174),
+        knob_pointer: Color32::from_rgb(24, 32, 42),
+        section_label: Color32::from_rgb(90, 102, 116),
+        slot_well: Color32::from_rgb(240, 244, 249),
+        slot_empty: Color32::from_rgb(232, 238, 245),
+        slot_face: [Color32::from_rgb(255, 255, 255), Color32::from_rgb(240, 244, 249)],
+        slot_bypassed: [Color32::from_rgb(206, 236, 232), Color32::from_rgb(188, 226, 221)],
+        ..Self::LIGHT
+    };
+
+    /// Slate and cyan: a dark desktop bar's own colours, carried into the studio.
+    pub const QWORKSPACE: Tokens = Tokens {
+        window_bg: Color32::from_rgb(12, 18, 26),
+        panel_bg: Color32::from_rgb(18, 26, 36),
+        panel_bg2: Color32::from_rgb(24, 34, 46),
+        toolbar_bg: Color32::from_rgb(14, 21, 30),
+        toolbar_group: Color32::from_rgb(26, 37, 50),
+        border: Color32::from_rgb(38, 52, 68),
+        border_light: Color32::from_rgb(58, 76, 96),
+        text: Color32::from_rgb(232, 242, 248),
+        text_dim: Color32::from_rgb(142, 160, 176),
+        header_text: Color32::from_rgb(226, 238, 246),
+        counter_bg: Color32::from_rgb(8, 13, 19),
+        counter_text: Color32::from_rgb(92, 225, 235),
+        counter_label: Color32::from_rgb(130, 150, 168),
+        accent: Color32::from_rgb(52, 209, 222),
+        accent_dark: Color32::from_rgb(18, 120, 132),
+        mode_on: Color32::from_rgb(52, 209, 222),
+        mode_on_text: Color32::from_rgb(6, 22, 26),
+        button: Color32::from_rgb(28, 40, 54),
+        button_hi: Color32::from_rgb(38, 53, 70),
+        button_border: Color32::from_rgb(52, 70, 90),
+        name_field: Color32::from_rgb(24, 34, 46),
+        name_field_sel: Color32::from_rgb(30, 62, 70),
+        ruler_bg: Color32::from_rgb(16, 24, 33),
+        ruler_label_bg: Color32::from_rgb(16, 24, 33),
+        ruler_text: Color32::from_rgb(200, 214, 226),
+        ruler_tick: Color32::from_rgb(96, 116, 136),
+        playlist_bg: Color32::from_rgb(14, 21, 29),
+        playlist_alt: Color32::from_rgb(19, 28, 38),
+        grid_line: Color32::from_rgb(30, 42, 56),
+        bar_line: Color32::from_rgb(46, 62, 80),
+        selection: Color32::from_rgba_premultiplied(52, 209, 222, 70),
+        playhead: Color32::from_rgb(92, 225, 235),
+        meter_green: Color32::from_rgb(56, 214, 150),
+        header_selected: Color32::from_rgb(26, 48, 58),
+        strip_selected: Color32::from_rgb(26, 48, 58),
+        row_selected: Color32::from_rgb(24, 54, 64),
+        knob_bg: Color32::from_rgb(10, 16, 23),
+        knob_ring: Color32::from_rgb(140, 168, 184),
+        slot_well: Color32::from_rgb(20, 30, 41),
+        slot_empty: Color32::from_rgb(32, 45, 60),
+        slot_face: [Color32::from_rgb(44, 61, 78), Color32::from_rgb(34, 48, 63)],
+        ..Self::DARK
+    };
+
+    /// Deep violet and pale gold, for long nights and loud monitors.
+    pub const MIDNIGHT: Tokens = Tokens {
+        window_bg: Color32::from_rgb(17, 15, 28),
+        panel_bg: Color32::from_rgb(23, 20, 38),
+        panel_bg2: Color32::from_rgb(30, 26, 48),
+        toolbar_bg: Color32::from_rgb(20, 17, 33),
+        toolbar_group: Color32::from_rgb(33, 28, 52),
+        border: Color32::from_rgb(48, 42, 72),
+        border_light: Color32::from_rgb(70, 62, 100),
+        text: Color32::from_rgb(236, 232, 248),
+        text_dim: Color32::from_rgb(158, 150, 184),
+        accent: Color32::from_rgb(167, 139, 250),
+        accent_dark: Color32::from_rgb(104, 78, 190),
+        mode_on: Color32::from_rgb(167, 139, 250),
+        mode_on_text: Color32::from_rgb(20, 14, 36),
+        button: Color32::from_rgb(36, 31, 56),
+        button_hi: Color32::from_rgb(48, 41, 74),
+        button_border: Color32::from_rgb(64, 55, 96),
+        name_field: Color32::from_rgb(30, 26, 48),
+        name_field_sel: Color32::from_rgb(48, 40, 78),
+        ruler_bg: Color32::from_rgb(21, 18, 35),
+        ruler_label_bg: Color32::from_rgb(21, 18, 35),
+        ruler_text: Color32::from_rgb(214, 208, 234),
+        ruler_tick: Color32::from_rgb(110, 102, 140),
+        playlist_bg: Color32::from_rgb(19, 17, 32),
+        playlist_alt: Color32::from_rgb(24, 21, 40),
+        grid_line: Color32::from_rgb(40, 35, 60),
+        bar_line: Color32::from_rgb(58, 50, 84),
+        selection: Color32::from_rgba_premultiplied(167, 139, 250, 70),
+        playhead: Color32::from_rgb(190, 168, 255),
+        header_selected: Color32::from_rgb(44, 37, 70),
+        strip_selected: Color32::from_rgb(44, 37, 70),
+        row_selected: Color32::from_rgb(46, 38, 74),
+        slot_well: Color32::from_rgb(26, 22, 42),
+        slot_empty: Color32::from_rgb(40, 34, 60),
+        slot_face: [Color32::from_rgb(52, 44, 78), Color32::from_rgb(40, 34, 62)],
+        ..Self::DARK
+    };
+
     pub fn current() -> Tokens {
-        if is_light() { Self::LIGHT } else { Self::DARK }
+        active_palette().tokens()
     }
 
     /// Fill of the edit-mode key while `mode` is the active one.
@@ -426,19 +652,39 @@ impl Tokens {
     }
 }
 
-/// Whether the Light palette is the active one.
+/// Whether the active palette paints light surfaces.
 pub fn is_light() -> bool {
-    LIGHT_THEME.load(Ordering::Relaxed)
+    active_palette().light()
 }
 
-/// Resolve each frame from the integration's current OS appearance, or on Linux the desktop's own
-/// setting when egui reports none. Unknown uses Dark.
-pub fn wants_light(ctx: &egui::Context, mode: ThemeMode) -> bool {
+/// The palette in force. Set by [`apply`]; everything that paints reads it through [`Tokens::current`].
+pub fn active_palette() -> Palette {
+    Palette::from_u8(ACTIVE.load(Ordering::Relaxed))
+}
+
+/// Resolve the setting to the palette it means right now. `System` asks the integration's current OS
+/// appearance, or on Linux the desktop's own setting when egui reports none; unknown follows the
+/// OS too (egui reports None, which reads as dark).
+pub fn palette_for(ctx: &egui::Context, mode: ThemeMode) -> Palette {
     match mode {
-        ThemeMode::Light => true,
-        ThemeMode::Dark => false,
-        ThemeMode::System => crate::appearance::resolve(ctx.system_theme(), || crate::appearance::desktop_theme(ctx)) == Some(egui::Theme::Light),
+        ThemeMode::Dark => Palette::Dark,
+        ThemeMode::Light => Palette::Light,
+        ThemeMode::Bright => Palette::Bright,
+        ThemeMode::QWorkspace => Palette::QWorkspace,
+        ThemeMode::Midnight => Palette::Midnight,
+        ThemeMode::System => {
+            if crate::appearance::resolve(ctx.system_theme(), || crate::appearance::desktop_theme(ctx)) == Some(egui::Theme::Light) {
+                Palette::Light
+            } else {
+                Palette::Dark
+            }
+        }
     }
+}
+
+/// Whether the setting resolves to light surfaces right now.
+pub fn wants_light(ctx: &egui::Context, mode: ThemeMode) -> bool {
+    palette_for(ctx, mode).light()
 }
 
 /// A track's header and lane backgrounds in the Edit window, tinted with its colour by `tint` (0..1).
@@ -500,11 +746,11 @@ pub fn mono(size: f32) -> FontId {
     FontId::new(size, FontFamily::Monospace)
 }
 
-/// Make `light` (or dark) the active palette and apply its visuals. Call only when it changes.
-pub fn apply(ctx: &egui::Context, light: bool) {
-    LIGHT_THEME.store(light, Ordering::Relaxed);
+/// Make `palette` the active one and apply its visuals. Call only when it changes.
+pub fn apply(ctx: &egui::Context, palette: Palette) {
+    ACTIVE.store(palette as u8, Ordering::Relaxed);
     let t = Tokens::current();
-    let mut v = if light { egui::Visuals::light() } else { egui::Visuals::dark() };
+    let mut v = if palette.light() { egui::Visuals::light() } else { egui::Visuals::dark() };
     v.panel_fill = t.panel_bg;
     v.window_fill = t.panel_bg2;
     v.extreme_bg_color = t.slot_bg;
@@ -568,13 +814,13 @@ mod tests {
     }
 
     #[test]
-    fn dark_is_the_default() {
-        assert_eq!(ThemeMode::default(), ThemeMode::Dark);
-        assert_eq!(UiState::default().theme, ThemeMode::Dark);
+    fn bright_is_the_default() {
+        assert_eq!(ThemeMode::default(), ThemeMode::Bright);
+        assert_eq!(UiState::default().theme, ThemeMode::Bright);
         assert_eq!(UiState::default().language, crate::localization::Language::English);
-        // Prefs saved before the setting existed load as Dark.
+        // Prefs saved before the setting existed load as the default.
         let old: UiState = serde_json::from_value(json!({"show_tracks_list": false})).unwrap();
-        assert_eq!(old.theme, ThemeMode::Dark);
+        assert_eq!(old.theme, ThemeMode::Bright);
         assert_eq!(old.language, crate::localization::Language::English);
         assert!(!old.show_tracks_list);
     }
@@ -600,7 +846,7 @@ mod tests {
     #[test]
     fn theme_command_sets_and_reports_the_mode() {
         let mut app = SoundApp::new(soundcraft_engine::Engine::default(), None, Services::default());
-        assert_eq!(app.run("ui.theme", json!({})), Ok(json!({"mode": "dark"})));
+        assert_eq!(app.run("ui.theme", json!({})), Ok(json!({"mode": "bright"})));
         assert_eq!(app.run("ui.theme", json!({"mode": "light"})), Ok(json!({"mode": "light"})));
         assert_eq!(app.ui.theme, ThemeMode::Light);
         assert!(app.run("ui.theme", json!({"mode": "sepia"})).is_err());
@@ -706,6 +952,38 @@ mod tests {
                 assert_eq!(is_light(), latest == egui::Theme::Light);
                 assert_eq!(ctx.global_style().visuals.dark_mode, latest != egui::Theme::Light);
                 frame(&mut app, &ctx, Some(latest), latest == egui::Theme::Light);
+            }
+        }
+    }
+
+    /// Every palette must be usable, not just pretty: body and dim text readable on the desk, panels
+    /// raised above it, and each palette recognisably its own.
+    #[test]
+    fn every_palette_is_readable_and_distinct() {
+        fn lum(c: Color32) -> f64 {
+            let lin = |v: u8| {
+                let v = f64::from(v) / 255.0;
+                if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+            };
+            0.2126 * lin(c.r()) + 0.7152 * lin(c.g()) + 0.0722 * lin(c.b())
+        }
+        fn contrast(a: Color32, b: Color32) -> f64 {
+            let (a, b) = (lum(a), lum(b));
+            (a.max(b) + 0.05) / (a.min(b) + 0.05)
+        }
+        for p in Palette::ALL {
+            let t = p.tokens();
+            let body = contrast(t.text, t.window_bg);
+            let dim = contrast(t.text_dim, t.window_bg);
+            assert!(body >= 7.0, "{p:?}: body text {body:.2}:1");
+            assert!(dim >= 4.5, "{p:?}: dim text {dim:.2}:1");
+            assert_ne!(t.panel_bg, t.window_bg, "{p:?}: a panel must sit above the desk");
+            assert_eq!(p.light(), lum(t.window_bg) > lum(t.text), "{p:?}: a light palette's desk must be lighter than its ink");
+        }
+        for (i, a) in Palette::ALL.iter().enumerate() {
+            for b in &Palette::ALL[i + 1..] {
+                assert_ne!(a.tokens().window_bg, b.tokens().window_bg, "{a:?} and {b:?} share a desk");
+                assert_ne!(a.tokens().accent, b.tokens().accent, "{a:?} and {b:?} share an accent");
             }
         }
     }

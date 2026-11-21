@@ -6,11 +6,14 @@
 
 mod chrome;
 mod home;
+mod keyboard;
 mod live;
 mod mixer;
 mod showfile;
 
 pub use chrome::HEIGHT as CHROME_HEIGHT;
+pub(crate) use keyboard::release_all as keyboard_release_all;
+pub use keyboard::{SOUNDS, keys_panel};
 pub use live::open_show;
 pub use showfile::{Show, ShowSong};
 
@@ -151,6 +154,7 @@ pub fn show(app: &mut SoundApp, ui: &mut egui::Ui) {
 /// The studio: the DAW bar, then the Edit or Mix window as before.
 fn studio(app: &mut SoundApp, ui: &mut egui::Ui) {
     chrome::bar(app, ui);
+    keyboard::strip(app, ui);
     match if app.ui.mix_separate { MainWindow::Edit } else { app.ui.window } {
         MainWindow::Edit => edit_window::show(app, ui),
         MainWindow::Mix => mix_window::show(app, ui),

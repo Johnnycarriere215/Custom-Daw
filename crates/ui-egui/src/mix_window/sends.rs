@@ -454,7 +454,7 @@ mod tests {
             move |ui, (app, kick): &mut (SoundApp, TrackId)| {
                 if !ready {
                     crate::fonts::install(ui.ctx(), true);
-                    crate::theme::apply(ui.ctx(), false);
+                    crate::theme::apply(ui.ctx(), crate::theme::Palette::Dark);
                     ready = true;
                     return;
                 }
@@ -502,7 +502,7 @@ mod tests {
             move |ui, (app, kick): &mut (SoundApp, TrackId)| {
                 if !ready {
                     crate::fonts::install(ui.ctx(), true);
-                    crate::theme::apply(ui.ctx(), false);
+                    crate::theme::apply(ui.ctx(), crate::theme::Palette::Dark);
                     ready = true;
                     return;
                 }

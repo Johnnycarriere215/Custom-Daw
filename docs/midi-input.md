@@ -8,6 +8,13 @@ played and recorded on Linux only; on macOS and Windows the code builds but has 
 with a device yet. There is no MIDI input on FreeBSD or in the web version. MIDI output, MIDI
 clock and loop or merge recording are not there yet (see [gaps.md](gaps.md), G-02).
 
+## The quick way
+
+With a keyboard connected, a **MIDI keyboard** strip appears under the DAW bar. **Play a sound**
+makes (or reuses) an instrument track, loads the chosen keyboard sound, switches input monitoring
+on and opens the playable on-screen keys. That is the whole setup for trying a sound: the rest of
+this guide is the manual route, and the place to look when a device is not heard.
+
 ## 1. Switch a device on
 
 Plug the device in. SoundCraft opens every MIDI input it finds, and looks for new ones every two

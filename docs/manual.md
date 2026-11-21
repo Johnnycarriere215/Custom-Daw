@@ -1,0 +1,186 @@
+# SoundCraft manual
+
+This is the manual for the desktop app: how to start a session, play a keyboard, record, edit and
+mix. It is meant to be read in order the first time and dipped into afterwards.
+
+> **Keep this file current.** It is part of the repository, and every change that adds, moves,
+> renames or removes a control, shortcut, default or workflow updates the matching section here in
+> the same commit. If a step below does not match the app, that is a bug in the manual.
+
+## 1. First start
+
+Install from the releases page (Windows `.msi` or portable `.zip`, macOS `.dmg`, Linux AppImage,
+`.deb`, `.rpm` or Flatpak). Builds are unsigned: Windows SmartScreen and macOS Gatekeeper will ask
+you to confirm the first launch.
+
+The app reopens the screen you left it on; **Home** is one pill away in the top bar. Three screens sit behind those pills:
+
+| Screen | What it is for |
+|---|---|
+| **Home** | Start or reopen a session, add a track in one tap, see the session you have open. |
+| **Studio** | The arrangement, the transport, the mixer and the editors. This is where you make music. |
+| **Live** | Play a setlist of saved songs, one after another. |
+
+The menu bar above everything holds the full command set (`File`, `Edit`, `Track`, `Clip`,
+`Event`, `AudioSuite`, `Options`, `Setup`, `Window`). Nothing in the friendly screens is the only
+way to do something: every button is also a menu item, a shortcut and a scriptable command.
+
+## 2. Start a session
+
+On **Home**:
+
+- **New Project** starts an empty session at 48 kHz, 24-bit, 120 BPM, 4/4.
+- **Open Project…** loads a session from disk.
+- **Import Audio…** brings audio or MIDI into the session already open.
+- **Add a track** on the left adds an Audio, Instrument, Drums or Voice track and jumps to Studio.
+
+If you close with unsaved changes the app asks first. Autosave runs while you work, and after a
+crash the app offers to recover the last autosave on the next start.
+
+## 3. Studio at a glance
+
+From the top down:
+
+1. **DAW bar** — Home / Studio / Live, the **Mixer** toggle, and the session name with `*` when
+   there are unsaved changes.
+2. **Keys strip** — appears only while a MIDI keyboard is connected (section 4).
+3. **Transport and counters** — play, stop, record, loop, metronome, tempo, meter, the main
+   counter, start/end/length and the edit-mode keys (Shuffle, Spot, Slip, Grid).
+4. **Track headers** and the **timeline**.
+5. **Clips** list on the right, and the **MIDI editor**, **Memory Locations** and **Undo History**
+   tabs at the bottom.
+
+### Track headers
+
+Each header carries, top to bottom:
+
+- A band and strip in the **track's colour**. Double-click the strip to change it.
+- The **name** (double-click to rename, drag to reorder).
+- **R**, **I**, **S**, **M**: record-enable, input monitoring, solo, mute.
+- The **instrument** (instrument tracks) or elastic-audio algorithm (audio tracks).
+- The **track view** (waveform, notes, volume automation…) and the **automation mode**.
+- On a **tall** header, a **volume slider** and a **pan knob** you can drag right there. Drag the
+  bottom edge of a header to make it taller or shorter. Double-click the slider for 0 dB, the knob
+  for centre.
+
+The narrow columns to the right of the header (Inserts, Sends, I/O, Comments) are optional: turn
+them on in **View › Edit Window Views**. With them off you get the simple layout; with them on you
+get the full Pro Tools-style surface. The **I/O** column also shows volume and pan as numbers you
+can click for a fader.
+
+## 4. Plug in a MIDI keyboard
+
+This is the shortest path from "keyboard on the desk" to "sound coming out":
+
+1. Plug the keyboard in over USB and switch it on.
+2. A **MIDI keyboard** strip appears under the DAW bar, naming the device. SoundCraft opens every
+   MIDI input it finds and rescans every two seconds, so there is nothing to configure.
+3. Click **Play a sound** and pick one: Soft Piano, Bright Piano, E-Piano, Clav, Drawbar Organ,
+   Music Box, Warm Pad or Synth Brass.
+4. The app makes an instrument track named after the sound (or reuses the instrument track you
+   have selected), loads the sound, switches **input monitoring** on, and opens the **MIDI
+   Keyboard** window.
+5. Play. Your keyboard is heard through the track, and the on-screen keys play too: click and hold
+   a key, and use **− / +** for the octave.
+
+To record what you play, record-enable the track (**R**) and press record. The take lands as a
+MIDI clip on that track.
+
+**More sounds.** The picker's **More instruments…** opens the track's full instrument list,
+including hosted CLAP, VST3 and Audio Unit instruments. The built-in **Sampler** plays any WAV,
+AIFF, FLAC, MP3 or OGG file across the keyboard, which is how to use your own samples.
+
+The eight keyboard sounds are **settings for the built-in Subtractive Synth**, not recordings:
+they are synthesised, as every built-in instrument in SoundCraft is. They are honest starting
+points, not a sampled grand piano.
+
+**If the strip does not appear, or a key makes no sound:**
+
+- **Set up…** on the strip (or **Setup › Playback Engine…**) lists every MIDI input with a
+  checkbox, its state (*connected*, *off*, *could not be opened*) and a **Test** button that shows
+  the last message received. Press a key: if nothing appears, the device is not reaching the app.
+- On Windows many drivers allow one program at a time. Close other music software, or untick the
+  device here to release it.
+- Check the track's **I** (input monitoring) is lit, and that the track is not muted.
+- A track's input selector (I/O column or Mix window) can restrict it to one device or channel;
+  *All MIDI* listens to everything.
+- There is no MIDI input on FreeBSD or in the web build. Details: [midi-input.md](midi-input.md).
+
+## 5. Add and arrange tracks
+
+- **Track › New Tracks…** (`⌘⇧N` / `Ctrl+Shift+N`) opens the multi-row dialog: each row has its
+  own count, format (mono/stereo/…), type, timebase (samples or ticks) and name.
+- Double-clicking empty space past the last channel strip in the **Mixer** also opens it.
+- Drag clips to move them; drag their edges to trim; drag the corner handles to fade. The tools
+  (Smart, Selector, Grabber, Trim, Pencil, Zoom, Scrubber) change what a drag does.
+- **Edit modes** (Shuffle, Spot, Slip, Grid) decide how a moved clip snaps. Grid is the friendly
+  default for most work.
+
+## 6. Record
+
+1. Choose the input in the track's I/O column (or **Setup › Playback Engine…** for the device).
+2. Click **I** to monitor, **R** to arm.
+3. Press record, play, press stop. Each pass with loop recording makes its own playlist take.
+
+Input monitoring runs through the full channel strip, so you hear the inserts while you play.
+
+## 7. Edit MIDI
+
+Select a MIDI or instrument track and open the **MIDI editor** tab (or **Window › MIDI Editor**).
+Draw notes with the pencil, drag them, change velocity in the lane below. **Step input** writes
+notes from the on-screen keyboard at the insertion point as you click.
+
+Quantize, transpose and real-time properties are in the **Event** menu. Standard MIDI Files import
+and export from **File**.
+
+## 8. Mix
+
+The **Mixer** button in the DAW bar floats the mixer over Studio; **Window › Mix** switches the
+main window to it, and **⌘=** / `Ctrl+=` toggles Edit/Mix. Each strip has inserts, sends, I/O,
+pan, fader, meter, mute, solo, record and automation mode.
+
+- **Sends** feed busses and aux inputs; create one with **Track › New Aux Input** or the send slot.
+- **Groups**: select tracks and **Track › Group** to move their faders together.
+- **Automation**: pick a mode on the track header or strip (Read, Write, Touch, Latch), play, and
+  move a control to write it. The line is drawn on the track in automation view.
+
+## 9. Appearance
+
+**Setup › Preferences… › Display › UI Theme** (or `ui.theme` from the command line) chooses the
+palette. The setting applies to the whole app at once:
+
+| Theme | Look |
+|---|---|
+| **Bright** (default) | White panels on a pale desk, teal accent, colourful tracks. The friendly studio. |
+| **Dark** | The neutral grey studio palette. |
+| **Light** | The industrial light grey studio palette. |
+| **QWorkspace** | Dark slate with cyan accents. |
+| **Midnight** | Deep violet with a pale-violet accent. |
+| **System** | Follows the desktop's light/dark setting. |
+
+Themes are token sets in `crates/ui-egui/src/theme.rs`; every painted surface reads them, so a
+palette changes the whole interface, not just some panels. Adding one is a new `Tokens` constant
+and a `Palette`/`ThemeMode` arm.
+
+## 10. Shortcuts and scripts
+
+- **Setup › Keyboard Shortcuts** lists every shortcut, searchable.
+- **Window › Search** (`⌘⌃S` / `Ctrl+Alt+S`) is a command palette over every command.
+- **Window › Keyboard Shortcuts** is also where the single-key Commands Focus set lives.
+- Everything the UI does is a command: `soundcraft-cli` runs them headlessly, the control channel
+  speaks JSON lines, and the MCP server exposes them to agents. See
+  [control-protocol.md](control-protocol.md) and [midi-input.md](midi-input.md).
+
+## 11. Files and logs
+
+Sessions are single files (or bundles with media). Settings, autosaves, presets and logs live in
+the platform settings directory; **Help › About** shows the version. When something goes wrong,
+the log file named in the README's *Logs* section is what to attach to a report.
+
+## 12. Known limits
+
+- MIDI input has been exercised on Linux; on macOS and Windows it builds and is wired the same way
+  but has not been tried with a device in this repository's test runs.
+- There is no MIDI input on FreeBSD or the web build.
+- Builds are unsigned.
+- The built-in keyboard sounds are synthesised presets, not samples.

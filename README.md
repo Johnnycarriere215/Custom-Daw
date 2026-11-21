@@ -58,6 +58,7 @@
 <p align="center">
   <a href="#what-it-does">What it does</a> ·
   <a href="#getting-started">Getting started</a> ·
+  <a href="docs/manual.md">Manual</a> ·
   <a href="#for-agents-and-scripts">Agents &amp; scripts</a> ·
   <a href="#how-its-built">How it's built</a> ·
   <a href="#status-and-roadmap">Status</a> ·
@@ -164,6 +165,9 @@ The web build:
 cd apps/soundcraft-web && trunk serve --release   # then open http://127.0.0.1:8080
 ```
 
+New to SoundCraft? The [manual](docs/manual.md) walks through the first session, plugging in a
+MIDI keyboard, picking a sound, and the appearance themes.
+
 Useful shortcuts: <kbd>Space</kbd> play/stop, <kbd>⌘</kbd><kbd>=</kbd> Mix/Edit,
 <kbd>F1</kbd>–<kbd>F4</kbd> edit modes, <kbd>F5</kbd>–<kbd>F10</kbd> tools, <kbd>⌘</kbd><kbd>E</kbd>
 separate, <kbd>⌘</kbd><kbd>D</kbd> duplicate, <kbd>Enter</kbd> new marker, <kbd>⌘</kbd><kbd>⇧</kbd><kbd>N</kbd>
@@ -181,8 +185,13 @@ field you click. A new row starts with its count focused and selected; Enter cre
 
 ### MIDI keyboards
 
-Plug a keyboard in, record-enable an instrument track (its **R** button) and play: the keyboard
-is heard through the track's instrument, and a record pass turns what you play into a MIDI clip.
+Plug a keyboard in. A **MIDI keyboard** strip appears under the DAW bar; click **Play a sound**,
+pick one of the eight keyboard sounds, and it makes (or reuses) an instrument track, loads the
+sound, monitors it and opens the on-screen keys. Play: the keyboard is heard through the track's
+instrument, and a record pass turns what you play into a MIDI clip. The sounds are settings for
+the built-in Subtractive Synth, not recordings.
+
+To do it the long way, record-enable an instrument track (its **R** button) and play.
 **Setup › Playback Engine…** lists the MIDI devices with a switch each (**Setup › MIDI › MIDI
 Input Devices…** opens the same window), and a track's input selector chooses a device and a
 channel. Tried on Linux so far; on macOS and Windows it builds but has not been tried with a

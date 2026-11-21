@@ -19,6 +19,11 @@ pub(super) fn track_header(app: &mut SoundApp, ui: &mut Ui, track: &Track, head:
     resize_edge(app, ui, track, head);
     strip_buttons(app, ui, track, head);
     name_plate(app, ui, track, head, selected);
+    // A band of the track's own colour across the top, the way every friendly DAW marks a lane.
+    if head.height() >= 37.0 {
+        ui.painter().rect_filled(Rect::from_min_size(head.min, vec2(head.width(), 3.0)), 0.0, rgb(track.color));
+    }
+    channel_row(app, ui, track, head);
     playlist_menu(app, ui, track, head, head_bg);
     toggle_keys(app, ui, track, head);
     // The detail row of a tall header, then the compact bottom row of selectors.
@@ -256,6 +261,97 @@ fn toggle_keys(app: &mut SoundApp, ui: &mut Ui, track: &Track, head: Rect) {
 /// Shared with the control channel, so a moved row cannot leave a scripted click behind.
 pub(crate) fn header_key_at(index: usize) -> Rect {
     Rect::from_min_size(pos2(14.0 + index as f32 * 15.0, 21.0), vec2(13.0, 13.0))
+}
+
+/// Volume and pan on the header itself, so a track can be balanced without opening the Mix window.
+/// Tall headers only: the rows above already use the space on a short one.
+fn channel_row(app: &mut SoundApp, ui: &mut Ui, track: &Track, head: Rect) {
+    if head.height() < 96.0 || matches!(track.kind, TrackKind::Master | TrackKind::Vca) {
+        return;
+    }
+    let y = head.min.y + head.height() - 40.0;
+    inline_volume(app, ui, track, Rect::from_min_size(pos2(head.min.x + 14.0, y + 1.0), vec2(82.0, 14.0)));
+    inline_pan(app, ui, track, Rect::from_center_size(pos2(head.min.x + 112.0, y + 8.0), vec2(16.0, 16.0)));
+}
+
+/// A horizontal volume slider in the header: drag to set, double-click for 0 dB. One undo step per
+/// drag, and it goes through [`Gesture::Fader`], so Touch and Latch automation write it as the
+/// Mix window's fader does.
+fn inline_volume(app: &mut SoundApp, ui: &mut Ui, track: &Track, r: Rect) {
+    let t = Tokens::current();
+    let id = track.id;
+    let db = track.mixer.volume_db;
+    let resp = ui.interact(r, ui.scope_id().with(("hdr_vol", id.0)), Sense::click_and_drag());
+    resp.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::accesskit::Role::Slider,
+            ui.is_enabled(),
+            format!("Volume for {} ({} dB)", track.name, crate::widgets::db_text(db)),
+        )
+    });
+    let key = format!("hdr-vol:{}", id.0);
+    if resp.drag_started() {
+        app.gesture = Some(Gesture::Fader { track: id, start_db: db });
+    }
+    if resp.double_clicked() {
+        if db.abs() > f32::EPSILON {
+            let _ = app.engine.execute_merged("mix.volume", &json!({"track": id.0, "db": 0.0}), &key);
+        }
+    } else if resp.dragged()
+        && let Some(p) = resp.interact_pointer_pos()
+    {
+        let norm = ((p.x - r.min.x) / r.width()).clamp(0.0, 1.0);
+        let want = -60.0 + norm * 66.0;
+        if (want - db).abs() > 0.05 {
+            let _ = app.engine.execute_merged("mix.volume", &json!({"track": id.0, "db": want}), &key);
+        }
+    }
+    // A slim well with the level filled in the track's colour and a knob at the value.
+    let well = Rect::from_center_size(r.center(), vec2(r.width(), 5.0));
+    ui.painter().rect_filled(well, 2.5, t.fader_track);
+    let norm = ((db + 60.0) / 66.0).clamp(0.0, 1.0);
+    let ink = if resp.hovered() || resp.dragged() { rgb(track.color).lerp_to_gamma(t.text, 0.2) } else { rgb(track.color) };
+    ui.painter().rect_filled(Rect::from_min_size(well.min, vec2(well.width() * norm, well.height())), 2.5, ink);
+    let knob = pos2(well.min.x + well.width() * norm, well.center().y);
+    ui.painter().circle_filled(knob, 5.0, t.panel_bg);
+    ui.painter().circle_stroke(knob, 5.0, Stroke::new(1.5, ink));
+    resp.on_hover_text(crate::localized_format!("{}: {} dB", track.name, crate::widgets::db_text(db)));
+}
+
+/// A pan knob in the header: drag left and right, double-click to centre.
+fn inline_pan(app: &mut SoundApp, ui: &mut Ui, track: &Track, r: Rect) {
+    let t = Tokens::current();
+    let id = track.id;
+    let Some(&pan) = track.mixer.pan.first() else { return };
+    let resp = ui.interact(r, ui.scope_id().with(("hdr_pan", id.0)), Sense::click_and_drag());
+    resp.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::accesskit::Role::Slider,
+            ui.is_enabled(),
+            format!("Pan for {} ({})", track.name, crate::widgets::pan_text(pan)),
+        )
+    });
+    let key = format!("hdr-pan:{}", id.0);
+    if resp.double_clicked() {
+        if pan.abs() > f32::EPSILON {
+            let _ = app.engine.execute_merged("mix.pan", &json!({"track": id.0, "pan": 0.0, "index": 0}), &key);
+        }
+    } else if resp.dragged()
+        && let Some(p) = resp.interact_pointer_pos()
+    {
+        let want = (((p.x - r.min.x) / r.width()) * 2.0 - 1.0).clamp(-1.0, 1.0);
+        if (want - pan).abs() > 0.005 {
+            let _ = app.engine.execute_merged("mix.pan", &json!({"track": id.0, "pan": want, "index": 0}), &key);
+        }
+    }
+    let ink = if resp.hovered() || resp.dragged() { t.text } else { t.text_dim };
+    ui.painter().circle_filled(r.center(), r.width() * 0.5, t.knob_bg);
+    ui.painter().circle_stroke(r.center(), r.width() * 0.5, Stroke::new(1.2, t.knob_ring));
+    // The pointer leans with the pan, from hard left to hard right.
+    let angle = pan.clamp(-1.0, 1.0) * std::f32::consts::FRAC_PI_2 * 0.8;
+    let dir = vec2(angle.sin(), -angle.cos());
+    ui.painter().line_segment([r.center(), r.center() + dir * (r.width() * 0.38)], Stroke::new(1.6, ink));
+    resp.on_hover_text(crate::localized_format!("{}: pan {}", track.name, crate::widgets::pan_text(pan)));
 }
 
 /// The track view selector.

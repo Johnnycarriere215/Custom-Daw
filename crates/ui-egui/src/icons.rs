@@ -1,196 +1,245 @@
-//! Icons drawn procedurally with the egui painter. Original SoundCraft artwork (MIT OR Apache-2.0);
-//! no image files and nothing derived from any other product's icons.
+//! The app's icon set, drawn at run time with the egui painter.
+//!
+//! Every glyph is built on one 24-unit grid with a two-unit stroke and rounded line ends, so the
+//! icons read as one family at any size. They are original artwork (MIT OR Apache-2.0): no image
+//! files, and nothing traced from another product's icons.
 
-use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, pos2, vec2};
+use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 
-fn p(r: Rect, x: f32, y: f32) -> Pos2 {
-    pos2(r.min.x + r.width() * x, r.min.y + r.height() * y)
-}
+/// Draw icon `name` inside `r`, in `color`.
+///
+/// An unknown name draws a plain ring rather than a box: a missing icon should look like a hole in
+/// the toolbar, not like a broken control.
+pub fn draw(painter: &Painter, r: Rect, name: &str, color: Color32) {
+    let side = r.width().min(r.height());
+    if side <= 0.5 {
+        return;
+    }
+    // A square optical box, so a wide or tall rect never stretches the glyph.
+    let frame = Rect::from_center_size(r.center(), vec2(side, side));
+    let u = side / 24.0;
+    let at = |x: f32, y: f32| pos2(frame.min.x + x * u, frame.min.y + y * u);
+    let sw = (2.0 * u).clamp(1.0, 2.6);
+    let stroke = |w: f32| Stroke::new(w, color);
+    // Rounded ends: every stroke gets a cap, which is what makes the set look drawn rather than cut.
+    let line = |a: Pos2, b: Pos2| {
+        painter.line_segment([a, b], stroke(sw));
+        painter.circle_filled(a, sw * 0.5, color);
+        painter.circle_filled(b, sw * 0.5, color);
+    };
+    let path = |pts: &[Pos2]| {
+        for pair in pts.windows(2) {
+            painter.line_segment([pair[0], pair[1]], stroke(sw));
+        }
+        for p in pts {
+            painter.circle_filled(*p, sw * 0.5, color);
+        }
+    };
+    let fill = |pts: Vec<Pos2>| {
+        painter.add(Shape::convex_polygon(pts, color, Stroke::NONE));
+    };
+    let bar = |a: Pos2, b: Pos2, radius: f32| {
+        painter.rect_filled(Rect::from_two_pos(a, b), radius * u, color);
+    };
+    // Strokes stay at least as thick as the straight lines, so a 9-point icon is not a smudge.
+    let width = |w: f32| (w * u).max(sw * 0.8);
+    let ring = |c: Pos2, radius: f32, w: f32| {
+        painter.circle_stroke(c, radius * u, Stroke::new(width(w), color));
+    };
+    let rounded = |a: Pos2, b: Pos2, radius: f32, w: f32| {
+        painter.rect_stroke(Rect::from_two_pos(a, b), radius * u, Stroke::new(width(w), color), StrokeKind::Middle);
+    };
+    let arc = |c: Pos2, radius: f32, from: f32, to: f32| {
+        let n = 14;
+        let pts: Vec<Pos2> = (0..=n)
+            .map(|i| {
+                let a = from + (to - from) * i as f32 / n as f32;
+                pos2(c.x + radius * u * a.cos(), c.y + radius * u * a.sin())
+            })
+            .collect();
+        painter.add(Shape::line(pts, stroke(sw)));
+    };
 
-/// Draw icon `name` inside `r` with colour `c`.
-pub fn draw(painter: &Painter, r: Rect, name: &str, c: Color32) {
-    let s = Stroke::new((r.width() / 14.0).clamp(1.2, 2.4), c);
     match name {
-        "play" => {
-            painter.add(Shape::convex_polygon(vec![p(r, 0.28, 0.18), p(r, 0.82, 0.5), p(r, 0.28, 0.82)], c, Stroke::NONE));
+        // Transport.
+        "play" => fill(vec![at(8.5, 4.8), at(19.6, 12.0), at(8.5, 19.2)]),
+        "pause" => {
+            bar(at(8.0, 5.5), at(10.8, 18.5), 1.0);
+            bar(at(13.2, 5.5), at(16.0, 18.5), 1.0);
         }
-        "stop" => {
-            painter.rect_filled(Rect::from_min_max(p(r, 0.26, 0.26), p(r, 0.74, 0.74)), 1.0, c);
-        }
+        "stop" => bar(at(6.6, 6.6), at(17.4, 17.4), 2.6),
         "record" => {
-            painter.circle_filled(r.center(), r.width() * 0.27, c);
+            painter.circle_filled(at(12.0, 12.0), 5.9 * u, color);
         }
         "rtz" => {
-            painter.rect_filled(Rect::from_min_max(p(r, 0.24, 0.26), p(r, 0.34, 0.74)), 0.0, c);
-            painter.add(Shape::convex_polygon(vec![p(r, 0.76, 0.26), p(r, 0.76, 0.74), p(r, 0.36, 0.5)], c, Stroke::NONE));
+            bar(at(4.4, 5.4), at(7.2, 18.6), 1.0);
+            fill(vec![at(19.2, 5.4), at(19.2, 18.6), at(8.8, 12.0)]);
         }
         "end" => {
-            painter.rect_filled(Rect::from_min_max(p(r, 0.66, 0.26), p(r, 0.76, 0.74)), 0.0, c);
-            painter.add(Shape::convex_polygon(vec![p(r, 0.24, 0.26), p(r, 0.64, 0.5), p(r, 0.24, 0.74)], c, Stroke::NONE));
+            fill(vec![at(4.8, 5.4), at(4.8, 18.6), at(15.2, 12.0)]);
+            bar(at(16.8, 5.4), at(19.6, 18.6), 1.0);
         }
         "rewind" => {
-            for dx in [0.0, 0.26] {
-                painter.add(Shape::convex_polygon(vec![p(r, 0.5 + dx, 0.28), p(r, 0.5 + dx, 0.72), p(r, 0.22 + dx, 0.5)], c, Stroke::NONE));
-            }
+            path(&[at(11.2, 5.8), at(5.4, 12.0), at(11.2, 18.2)]);
+            path(&[at(19.4, 5.8), at(13.6, 12.0), at(19.4, 18.2)]);
         }
         "ffwd" => {
-            for dx in [0.0, 0.26] {
-                painter.add(Shape::convex_polygon(vec![p(r, 0.24 + dx, 0.28), p(r, 0.52 + dx, 0.5), p(r, 0.24 + dx, 0.72)], c, Stroke::NONE));
-            }
+            path(&[at(4.6, 5.8), at(10.4, 12.0), at(4.6, 18.2)]);
+            path(&[at(12.8, 5.8), at(18.6, 12.0), at(12.8, 18.2)]);
         }
         "loop" => {
-            let rr = Rect::from_min_max(p(r, 0.2, 0.3), p(r, 0.8, 0.7));
-            painter.rect_stroke(rr, rr.height() * 0.5, s, egui::StrokeKind::Middle);
-            painter.add(Shape::convex_polygon(vec![p(r, 0.55, 0.2), p(r, 0.68, 0.3), p(r, 0.55, 0.4)], c, Stroke::NONE));
+            rounded(at(3.4, 6.6), at(20.6, 17.4), 4.4, 1.9);
+            // The direction arrow sits inside the loop, so the glyph is one closed shape.
+            fill(vec![at(13.2, 9.4), at(17.8, 12.0), at(13.2, 14.6)]);
         }
+        // Tools.
         "zoom" => {
-            painter.circle_stroke(p(r, 0.42, 0.4), r.width() * 0.2, s);
-            painter.line_segment([p(r, 0.56, 0.55), p(r, 0.8, 0.8)], Stroke::new(s.width * 1.6, c));
+            ring(at(10.4, 10.4), 5.6, 2.0);
+            painter.line_segment([at(14.6, 14.6), at(20.0, 20.0)], stroke(sw * 1.3));
+            painter.circle_filled(at(20.0, 20.0), sw * 0.65, color);
         }
         "zoom_toggle" => {
-            for (x, y, dx, dy) in [(0.18, 0.24, 0.16, 0.14), (0.82, 0.24, -0.16, 0.14), (0.18, 0.76, 0.16, -0.14), (0.82, 0.76, -0.16, -0.14)] {
-                painter.add(Shape::line(vec![p(r, x + dx, y), p(r, x, y), p(r, x, y + dy)], s));
+            for corner in [
+                [(3.6, 9.0), (3.6, 3.6), (9.0, 3.6)],
+                [(15.0, 3.6), (20.4, 3.6), (20.4, 9.0)],
+                [(3.6, 15.0), (3.6, 20.4), (9.0, 20.4)],
+                [(15.0, 20.4), (20.4, 20.4), (20.4, 15.0)],
+            ] {
+                path(&corner.map(|(x, y)| at(x, y)));
             }
-            painter.rect_filled(Rect::from_min_max(p(r, 0.34, 0.41), p(r, 0.66, 0.59)), 1.0, c);
+            bar(at(9.2, 9.6), at(14.8, 14.4), 1.0);
         }
         "trim" => {
-            painter.line_segment([p(r, 0.5, 0.2), p(r, 0.5, 0.8)], s);
-            painter.line_segment([p(r, 0.15, 0.5), p(r, 0.85, 0.5)], s);
-            for (a, b, d) in [(0.15, 0.5, 1.0), (0.85, 0.5, -1.0)] {
-                painter.add(Shape::convex_polygon(vec![p(r, a, b), p(r, a + 0.12 * d, b - 0.1), p(r, a + 0.12 * d, b + 0.1)], c, Stroke::NONE));
-            }
+            path(&[at(3.2, 12.0), at(7.4, 12.0)]);
+            fill(vec![at(7.4, 8.8), at(11.2, 12.0), at(7.4, 15.2)]);
+            path(&[at(20.8, 12.0), at(16.6, 12.0)]);
+            fill(vec![at(16.6, 8.8), at(12.8, 12.0), at(16.6, 15.2)]);
+            bar(at(11.4, 4.6), at(12.6, 19.4), 0.6);
         }
         "selector" => {
-            painter.line_segment([p(r, 0.5, 0.2), p(r, 0.5, 0.8)], s);
-            painter.line_segment([p(r, 0.4, 0.2), p(r, 0.6, 0.2)], s);
-            painter.line_segment([p(r, 0.4, 0.8), p(r, 0.6, 0.8)], s);
-            // Waveform hint on either side.
-            for (i, h) in [0.1, 0.22, 0.14, 0.26, 0.12].iter().enumerate() {
-                let x = 0.12 + i as f32 * 0.06;
-                painter.line_segment([p(r, x, 0.5 - h), p(r, x, 0.5 + h)], Stroke::new(s.width * 0.7, c));
-                let x2 = 0.88 - i as f32 * 0.06;
-                painter.line_segment([p(r, x2, 0.5 - h), p(r, x2, 0.5 + h)], Stroke::new(s.width * 0.7, c));
-            }
+            line(at(12.0, 3.8), at(12.0, 20.2));
+            line(at(9.0, 3.8), at(15.0, 3.8));
+            line(at(9.0, 20.2), at(15.0, 20.2));
         }
         "grabber" => {
-            // A stylised open hand: palm + four fingers + thumb.
-            let palm = Rect::from_min_max(p(r, 0.3, 0.45), p(r, 0.72, 0.82));
-            painter.rect_stroke(palm, 4.0, s, egui::StrokeKind::Middle);
-            for (i, top) in [0.22, 0.16, 0.18, 0.26].iter().enumerate() {
-                let x = 0.34 + i as f32 * 0.11;
-                painter.line_segment([p(r, x, 0.47), p(r, x, *top)], s);
-            }
-            painter.line_segment([p(r, 0.3, 0.62), p(r, 0.18, 0.48)], s);
+            line(at(12.0, 3.6), at(12.0, 20.4));
+            fill(vec![at(9.0, 15.4), at(15.0, 15.4), at(12.0, 20.8)]);
+            fill(vec![at(9.0, 8.6), at(15.0, 8.6), at(12.0, 3.2)]);
+            line(at(3.6, 12.0), at(20.4, 12.0));
+            fill(vec![at(8.6, 9.0), at(8.6, 15.0), at(3.2, 12.0)]);
+            fill(vec![at(15.4, 9.0), at(15.4, 15.0), at(20.8, 12.0)]);
         }
         "scrubber" => {
-            painter.add(Shape::convex_polygon(
-                vec![p(r, 0.18, 0.4), p(r, 0.3, 0.4), p(r, 0.46, 0.24), p(r, 0.46, 0.76), p(r, 0.3, 0.6), p(r, 0.18, 0.6)],
-                c,
-                Stroke::NONE,
-            ));
-            for (k, rad) in [0.14f32, 0.26].iter().enumerate() {
-                let n = 8;
-                let pts: Vec<Pos2> = (0..=n)
-                    .map(|i| {
-                        let a = -0.8 + 1.6 * i as f32 / n as f32;
-                        let cc = p(r, 0.46, 0.5);
-                        pos2(cc.x + a.cos() * r.width() * rad, cc.y + a.sin() * r.height() * rad)
-                    })
-                    .collect();
-                painter.add(Shape::line(pts, Stroke::new(s.width * (1.0 - k as f32 * 0.2), c)));
-            }
+            // A playhead with the sound it drags through: not the monitor's speaker.
+            line(at(13.2, 4.2), at(13.2, 19.8));
+            arc(at(13.2, 12.0), 4.2, 0.62 * std::f32::consts::PI, 1.38 * std::f32::consts::PI);
+            arc(at(13.2, 12.0), 7.2, 0.72 * std::f32::consts::PI, 1.28 * std::f32::consts::PI);
         }
         "pencil" => {
-            painter.line_segment([p(r, 0.25, 0.75), p(r, 0.72, 0.28)], Stroke::new(s.width * 2.2, c));
-            painter.add(Shape::convex_polygon(vec![p(r, 0.18, 0.82), p(r, 0.22, 0.66), p(r, 0.34, 0.78)], c, Stroke::NONE));
+            painter.line_segment([at(5.6, 18.4), at(15.8, 8.2)], stroke(sw * 2.3));
+            fill(vec![at(3.6, 20.4), at(5.0, 16.0), at(8.0, 19.0)]);
+            painter.line_segment([at(15.8, 8.2), at(19.4, 4.6)], stroke(sw * 2.3));
+            painter.line_segment([at(13.6, 5.6), at(18.4, 10.4)], stroke(sw * 1.1));
         }
         "speaker" => {
-            painter.add(Shape::convex_polygon(
-                vec![p(r, 0.2, 0.4), p(r, 0.34, 0.4), p(r, 0.52, 0.22), p(r, 0.52, 0.78), p(r, 0.34, 0.6), p(r, 0.2, 0.6)],
-                c,
-                Stroke::NONE,
-            ));
+            fill(vec![at(4.0, 9.4), at(8.0, 9.4), at(12.6, 4.8), at(12.6, 19.2), at(8.0, 14.6), at(4.0, 14.6)]);
+            arc(at(12.6, 12.0), 3.6, -0.95, 0.95);
         }
         "click" => {
-            painter.add(Shape::convex_polygon(vec![p(r, 0.5, 0.15), p(r, 0.78, 0.85), p(r, 0.22, 0.85)], Color32::TRANSPARENT, s));
-            painter.line_segment([p(r, 0.5, 0.7), p(r, 0.7, 0.25)], s);
+            path(&[at(6.4, 20.0), at(8.8, 5.2), at(15.2, 5.2), at(17.6, 20.0)]);
+            line(at(3.6, 20.0), at(20.4, 20.0));
+            painter.line_segment([at(12.0, 12.4), at(17.0, 6.6)], stroke(sw * 1.1));
+        }
+        // Edit-window marks.
+        "tab_transient" => {
+            line(at(3.2, 12.0), at(8.6, 12.0));
+            fill(vec![at(12.4, 12.0), at(8.8, 8.0), at(8.8, 16.0)]);
+            line(at(13.6, 4.4), at(13.6, 19.6));
+            line(at(17.4, 9.0), at(17.4, 15.0));
+            line(at(20.4, 10.4), at(20.4, 13.6));
+        }
+        "insertion_follows" => {
+            line(at(5.0, 4.0), at(5.0, 20.0));
+            line(at(7.2, 12.0), at(11.6, 12.0));
+            fill(vec![at(20.6, 8.4), at(20.6, 15.6), at(13.6, 12.0)]);
         }
         "link" => {
-            painter.circle_stroke(p(r, 0.38, 0.5), r.width() * 0.16, s);
-            painter.circle_stroke(p(r, 0.62, 0.5), r.width() * 0.16, s);
+            rounded(at(2.8, 8.8), at(13.4, 15.2), 3.2, 2.0);
+            rounded(at(10.6, 8.8), at(21.2, 15.2), 3.2, 2.0);
         }
-        "plus" => {
-            painter.line_segment([p(r, 0.5, 0.25), p(r, 0.5, 0.75)], s);
-            painter.line_segment([p(r, 0.25, 0.5), p(r, 0.75, 0.5)], s);
+        "link_track" => {
+            line(at(3.6, 5.2), at(20.4, 5.2));
+            line(at(3.6, 9.0), at(20.4, 9.0));
+            rounded(at(4.6, 13.0), at(13.0, 19.8), 3.0, 2.0);
+            rounded(at(11.0, 13.0), at(19.4, 19.8), 3.0, 2.0);
         }
-        "minus" => {
-            painter.line_segment([p(r, 0.25, 0.5), p(r, 0.75, 0.5)], s);
+        // Interface.
+        "home" => {
+            path(&[at(3.4, 11.2), at(12.0, 4.0), at(20.6, 11.2)]);
+            path(&[at(6.0, 10.0), at(6.0, 20.0), at(18.0, 20.0), at(18.0, 10.0)]);
         }
-        "triangle_down" => {
-            painter.add(Shape::convex_polygon(vec![p(r, 0.25, 0.35), p(r, 0.75, 0.35), p(r, 0.5, 0.68)], c, Stroke::NONE));
+        "folder" => {
+            rounded(at(3.4, 7.4), at(20.6, 19.4), 2.6, 2.0);
+            path(&[at(3.4, 8.4), at(3.4, 6.2), at(9.4, 6.2), at(11.4, 8.4)]);
         }
-        "note" => {
-            painter.circle_filled(p(r, 0.38, 0.72), r.width() * 0.13, c);
-            painter.line_segment([p(r, 0.5, 0.72), p(r, 0.5, 0.2)], s);
-            painter.line_segment([p(r, 0.5, 0.2), p(r, 0.72, 0.32)], s);
+        "import" => {
+            line(at(12.0, 3.6), at(12.0, 14.2));
+            fill(vec![at(8.4, 10.6), at(15.6, 10.6), at(12.0, 15.4)]);
+            path(&[at(4.0, 15.4), at(4.0, 20.0), at(20.0, 20.0), at(20.0, 15.4)]);
         }
-        "gear" => {
-            painter.circle_stroke(r.center(), r.width() * 0.2, s);
-            for i in 0..8 {
-                let a = i as f32 * std::f32::consts::TAU / 8.0;
-                let c0 = r.center() + vec2(a.cos(), a.sin()) * r.width() * 0.22;
-                let c1 = r.center() + vec2(a.cos(), a.sin()) * r.width() * 0.34;
-                painter.line_segment([c0, c1], Stroke::new(s.width * 1.4, c));
+        "sliders" => {
+            for (y, knob) in [(6.4, 15.2), (12.0, 9.0), (17.6, 17.0)] {
+                line(at(3.6, y), at(20.4, y));
+                painter.circle_filled(at(knob, y), 2.0 * u, color);
             }
         }
-        "close" => {
-            // A code-drawn close cross: no bundled UI font has U+2715 in every family.
-            painter.line_segment([p(r, 0.3, 0.3), p(r, 0.7, 0.7)], s);
-            painter.line_segment([p(r, 0.7, 0.3), p(r, 0.3, 0.7)], s);
+        "plus" => {
+            line(at(12.0, 4.8), at(12.0, 19.2));
+            line(at(4.8, 12.0), at(19.2, 12.0));
+        }
+        "minus" => line(at(4.8, 12.0), at(19.2, 12.0)),
+        "triangle_down" => path(&[at(7.8, 9.8), at(12.0, 14.6), at(16.2, 9.8)]),
+        "note" => {
+            painter.circle_filled(at(8.0, 17.6), 3.0 * u, color);
+            painter.line_segment([at(10.8, 17.6), at(10.8, 5.4)], stroke(sw));
+            painter.circle_filled(at(10.8, 5.4), sw * 0.5, color);
+            path(&[at(10.8, 5.4), at(15.8, 7.2), at(16.6, 11.0)]);
+        }
+        "gear" => {
+            ring(at(12.0, 12.0), 6.0, 2.0);
+            painter.circle_filled(at(12.0, 12.0), 2.1 * u, color);
+            for i in 0..8 {
+                let a = i as f32 * std::f32::consts::TAU / 8.0;
+                let (s, c) = (a.sin(), a.cos());
+                painter.line_segment(
+                    [
+                        pos2(at(12.0, 12.0).x + s * 7.2 * u, at(12.0, 12.0).y - c * 7.2 * u),
+                        pos2(at(12.0, 12.0).x + s * 9.6 * u, at(12.0, 12.0).y - c * 9.6 * u),
+                    ],
+                    stroke(sw * 1.1),
+                );
+            }
         }
         "lock" => {
-            painter.rect_filled(Rect::from_min_max(p(r, 0.22, 0.46), p(r, 0.78, 0.88)), r.width() * 0.08, c);
-            let (x, y, w) = (r.center().x, r.min.y + r.height() * 0.46, r.width() * 0.19);
-            let arc: Vec<Pos2> =
-                (0..=12).map(|i| std::f32::consts::PI * i as f32 / 12.0).map(|a| pos2(x - w * a.cos(), y - w * 1.4 * a.sin())).collect();
-            painter.add(Shape::line(arc, s));
+            bar(at(5.0, 10.6), at(19.0, 20.8), 2.6);
+            arc(at(12.0, 10.6), 4.8, std::f32::consts::PI, std::f32::consts::TAU);
+        }
+        "close" => {
+            line(at(6.0, 6.0), at(18.0, 18.0));
+            line(at(18.0, 6.0), at(6.0, 18.0));
         }
         "wave" => {
-            let n = 24;
+            let n = 28;
             let pts: Vec<Pos2> = (0..=n)
                 .map(|i| {
                     let t = i as f32 / n as f32;
-                    pos2(
-                        r.min.x + r.width() * (0.12 + 0.76 * t),
-                        r.center().y - (t * 18.0).sin() * r.height() * 0.28 * (1.0 - (t - 0.5).abs() * 1.6).max(0.1),
-                    )
+                    // Clamped: the sine at t = 1 is a hair below zero, whose root is NaN.
+                    let taper = (std::f32::consts::PI * t).sin().max(0.0).sqrt();
+                    pos2(frame.min.x + (3.0 + 18.0 * t) * u, at(12.0, 12.0).y - (t * std::f32::consts::TAU * 1.5).sin() * 5.0 * u * taper)
                 })
                 .collect();
-            painter.add(Shape::line(pts, s));
+            painter.add(Shape::line(pts, stroke(sw * 0.95)));
         }
-        "tab_transient" => {
-            painter.line_segment([p(r, 0.08, 0.5), p(r, 0.3, 0.5)], s);
-            painter.add(Shape::convex_polygon(vec![p(r, 0.42, 0.5), p(r, 0.28, 0.36), p(r, 0.28, 0.64)], c, Stroke::NONE));
-            painter.line_segment([p(r, 0.5, 0.16), p(r, 0.5, 0.84)], s);
-            for (x, h) in [(0.64, 0.32), (0.78, 0.2), (0.92, 0.1)] {
-                painter.line_segment([p(r, x, 0.5 - h), p(r, x, 0.5 + h)], s);
-            }
-        }
-        "link_track" => {
-            // A link chain below two track rows, so the track link reads apart from the timeline link's plain chain.
-            painter.line_segment([p(r, 0.12, 0.18), p(r, 0.88, 0.18)], s);
-            painter.line_segment([p(r, 0.12, 0.32), p(r, 0.88, 0.32)], s);
-            painter.circle_stroke(p(r, 0.38, 0.72), r.width() * 0.16, s);
-            painter.circle_stroke(p(r, 0.62, 0.72), r.width() * 0.16, s);
-        }
-        "insertion_follows" => {
-            // The insertion line, a lead, and the playhead arrow it follows.
-            painter.line_segment([p(r, 0.3, 0.14), p(r, 0.3, 0.86)], s);
-            painter.line_segment([p(r, 0.42, 0.5), p(r, 0.62, 0.5)], s);
-            painter.add(Shape::convex_polygon(vec![p(r, 0.84, 0.5), p(r, 0.64, 0.34), p(r, 0.64, 0.66)], c, Stroke::NONE));
-        }
-        _ => {
-            painter.rect_stroke(r.shrink(r.width() * 0.25), 1.0, s, egui::StrokeKind::Middle);
-        }
+        _ => ring(at(12.0, 12.0), 7.0, 2.0),
     }
 }

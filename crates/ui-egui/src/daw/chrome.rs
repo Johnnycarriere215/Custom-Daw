@@ -4,7 +4,7 @@ use super::{PRODUCT, Screen};
 use crate::SoundApp;
 use crate::localization::text;
 use crate::theme::{Tokens, bold, regular};
-use egui::{Align, Align2, Color32, FontId, Layout, Rect, RichText, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
+use egui::{Align, Align2, Color32, FontId, Layout, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
 pub const HEIGHT: f32 = 38.0;
 
@@ -70,56 +70,22 @@ pub fn mark(painter: &egui::Painter, rect: Rect) {
     }
 }
 
-/// One stroke glyph, sized to `rect`.
+/// One glyph from the app's icon set, sized to `rect`.
 pub fn draw_glyph(painter: &egui::Painter, rect: Rect, glyph: Glyph, color: Color32) {
-    let stroke = Stroke::new(1.3, color);
-    let (w, h) = (rect.width(), rect.height());
-    let c = rect.center();
-    match glyph {
-        Glyph::House => {
-            painter.add(Shape::line(vec![pos2(rect.min.x, c.y - h * 0.08), pos2(c.x, rect.min.y), pos2(rect.max.x, c.y - h * 0.08)], stroke));
-            painter.line_segment([pos2(rect.min.x + w * 0.16, c.y - h * 0.02), pos2(rect.min.x + w * 0.16, rect.max.y)], stroke);
-            painter.line_segment([pos2(rect.max.x - w * 0.16, c.y - h * 0.02), pos2(rect.max.x - w * 0.16, rect.max.y)], stroke);
-            painter.line_segment([pos2(rect.min.x + w * 0.16, rect.max.y), pos2(rect.max.x - w * 0.16, rect.max.y)], stroke);
-        }
-        Glyph::Wave => {
-            for (index, height) in [0.42_f32, 0.86, 0.62, 0.34].into_iter().enumerate() {
-                let x = rect.min.x + w * (0.12 + 0.25 * index as f32);
-                let half = h * height / 2.0;
-                painter.line_segment([pos2(x, c.y - half), pos2(x, c.y + half)], Stroke::new(1.6, color));
-            }
-        }
-        Glyph::Play => {
-            let points =
-                vec![pos2(rect.min.x + w * 0.22, rect.min.y + h * 0.08), pos2(rect.max.x, c.y), pos2(rect.min.x + w * 0.22, rect.max.y - h * 0.08)];
-            painter.add(Shape::convex_polygon(points, color, Stroke::NONE));
-        }
-        Glyph::Plus => {
-            painter.line_segment([pos2(rect.min.x + w * 0.15, c.y), pos2(rect.max.x - w * 0.15, c.y)], stroke);
-            painter.line_segment([pos2(c.x, rect.min.y + h * 0.15), pos2(c.x, rect.max.y - h * 0.15)], stroke);
-        }
-        Glyph::Folder => {
-            let body = Rect::from_min_max(pos2(rect.min.x, rect.min.y + h * 0.24), pos2(rect.max.x, rect.max.y));
-            painter.rect_stroke(body, 2.0, stroke, StrokeKind::Middle);
-            painter.line_segment([pos2(rect.min.x + w * 0.08, rect.min.y + h * 0.24), pos2(rect.min.x + w * 0.42, rect.min.y + h * 0.24)], stroke);
-            painter.line_segment([pos2(rect.min.x + w * 0.42, rect.min.y + h * 0.24), pos2(rect.min.x + w * 0.5, rect.min.y + h * 0.08)], stroke);
-        }
-        Glyph::Import => {
-            painter.line_segment([pos2(c.x, rect.min.y), pos2(c.x, rect.max.y - h * 0.36)], stroke);
-            painter.line_segment([pos2(c.x, rect.max.y - h * 0.36), pos2(c.x - w * 0.2, rect.max.y - h * 0.58)], stroke);
-            painter.line_segment([pos2(c.x, rect.max.y - h * 0.36), pos2(c.x + w * 0.2, rect.max.y - h * 0.58)], stroke);
-            painter.line_segment([pos2(rect.min.x, rect.max.y), pos2(rect.max.x, rect.max.y)], stroke);
-            painter.line_segment([pos2(rect.min.x, rect.max.y), pos2(rect.min.x, rect.max.y - h * 0.22)], stroke);
-            painter.line_segment([pos2(rect.max.x, rect.max.y), pos2(rect.max.x, rect.max.y - h * 0.22)], stroke);
-        }
-        Glyph::Sliders => {
-            for (level, knob) in [(0.28_f32, 0.68_f32), (0.5, 0.34), (0.72, 0.58)] {
-                let y = rect.min.y + h * level;
-                painter.line_segment([pos2(rect.min.x, y), pos2(rect.max.x, y)], Stroke::new(1.2, color));
-                painter.circle_filled(pos2(rect.min.x + w * knob, y), 1.8, color);
-            }
-        }
-    }
+    crate::icons::draw(
+        painter,
+        rect,
+        match glyph {
+            Glyph::House => "home",
+            Glyph::Wave => "wave",
+            Glyph::Play => "play",
+            Glyph::Plus => "plus",
+            Glyph::Folder => "folder",
+            Glyph::Import => "import",
+            Glyph::Sliders => "sliders",
+        },
+        color,
+    );
 }
 
 /// A quiet pill, as the reference's navigation uses: transparent until hovered, a hairline surface
@@ -132,8 +98,9 @@ pub fn pill(ui: &mut Ui, label: &str, active: bool, enabled: bool) -> egui::Resp
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let (rect, response) = ui.allocate_exact_size(vec2(measured.x + 22.0, 24.0), sense);
     let hovered = enabled && response.hovered();
+    // The selected pill carries a tint of the accent, so the active screen reads on a white bar.
     let fill = if active {
-        t.panel_bg2
+        t.row_selected
     } else if hovered {
         t.button
     } else {

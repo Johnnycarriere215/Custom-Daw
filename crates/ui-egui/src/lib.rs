@@ -153,7 +153,8 @@ pub struct UiState {
     pub configurations: Vec<(String, Value)>,
     /// Interface language (`ui.language`).
     pub language: localization::Language,
-    /// Appearance (`ui.theme`): dark by default, light or follow the system on request.
+    /// Appearance (`ui.theme`): Bright by default, with Dark, Light, QWorkspace, Midnight or
+    /// follow-the-system on request.
     pub theme: theme::ThemeMode,
     /// The main window's size (logical points) and maximized state, and the interface scale, as
     /// the desktop app last saw them; it restores them at launch.
@@ -227,7 +228,7 @@ impl Default for UiState {
             workspace_dir: String::new(),
             configurations: Vec::new(),
             language: localization::Language::default(),
-            theme: theme::ThemeMode::Dark,
+            theme: theme::ThemeMode::default(),
             window_size: [1600.0, 1000.0],
             window_maximized: false,
             ui_scale: 1.0,
@@ -428,7 +429,7 @@ pub struct SoundApp {
     /// Whether the system fonts are loaded next to the bundled ones; set before the first frame.
     system_fonts: bool,
     /// The palette last applied to the context (light?), so visuals are set only on a change.
-    theme_applied: Option<bool>,
+    theme_applied: Option<theme::Palette>,
     /// Last panel host context, used to cancel renderer-owned gestures on explicit replacement.
     pub(crate) docking_context: Option<egui::Context>,
     /// Transport simulation when there is no player (tests, offscreen renders).

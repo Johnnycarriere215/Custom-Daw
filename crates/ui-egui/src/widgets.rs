@@ -1025,7 +1025,7 @@ mod selector_visual_regressions {
                 move |ui, regions: &mut serde_json::Map<String, serde_json::Value>| {
                     if !ready {
                         crate::fonts::install(ui.ctx(), true);
-                        crate::theme::apply(ui.ctx(), false);
+                        crate::theme::apply(ui.ctx(), crate::theme::Palette::Dark);
                         ready = true;
                         return;
                     }
@@ -1078,7 +1078,7 @@ mod selector_visual_regressions {
                 for scale in [1.0, 1.5, 2.0] {
                     let ctx = egui::Context::default();
                     crate::fonts::install(&ctx, true);
-                    crate::theme::apply(&ctx, false);
+                    crate::theme::apply(&ctx, crate::theme::Palette::Dark);
                     let mut app = mixer_app(narrow, mode);
                     let mut output = ctx.run_ui(scaled_input(vec2(320.0, 640.0), scale), |ui| crate::mix_window::show(&mut app, ui));
                     output.textures_delta.clear();
@@ -1127,7 +1127,7 @@ mod selector_visual_regressions {
                             move |ui, app: &mut crate::SoundApp| {
                                 if !ready {
                                     crate::fonts::install(ui.ctx(), true);
-                                    crate::theme::apply(ui.ctx(), false);
+                                    crate::theme::apply(ui.ctx(), crate::theme::Palette::Dark);
                                     ready = true;
                                     return;
                                 }
@@ -1173,7 +1173,7 @@ mod selector_visual_regressions {
                 for scale in [1.0, 1.5, 2.0] {
                     let ctx = egui::Context::default();
                     crate::fonts::install(&ctx, true);
-                    crate::theme::apply(&ctx, false);
+                    crate::theme::apply(&ctx, crate::theme::Palette::Dark);
                     let mut rect = Rect::NOTHING;
                     let mut output = ctx.run_ui(scaled_input(vec2(320.0, 120.0), scale), |ui| {
                         rect = selector_box(ui, width, 16.0, label, Tokens::current().text).rect;
