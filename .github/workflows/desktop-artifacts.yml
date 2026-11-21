@@ -1,8 +1,7 @@
 name: Desktop artifacts
 
-# Builds the macOS and Linux apps on their own runners (they can't be cross-built from Windows) and
-# attaches them to an existing release. The Windows artifacts come from
-# packaging/windows/package.ps1; the signed pipeline for tagged releases is Release (release.yml).
+# Builds the Windows, macOS and Linux apps on their own runners and attaches them to an existing
+# release. The signed pipeline for tagged releases is Release (release.yml).
 on:
   workflow_dispatch:
     inputs:
@@ -19,6 +18,30 @@ env:
   GH_TOKEN: ${{ github.token }}
 
 jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      # package.ps1 builds with -C target-feature=+crt-static and sets SOUNDCRAFT_REQUIRE_WINRES,
+      # so the MSI and the portable zip need no Visual C++ redistributable.
+      - name: WiX
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          "$env:USERPROFILE\.dotnet\tools" | Out-File -FilePath $env:GITHUB_PATH -Append
+
+      - name: Build the MSI and portable zip
+        run: pwsh packaging/windows/package.ps1 -Arch x64
+
+      - name: Show the artifacts
+        run: Get-ChildItem dist/release/soundcraft-*-windows-* | Format-Table Name, Length
+
+      - name: Attach to the release
+        run: gh release upload $env:TAG (Get-ChildItem dist/release/soundcraft-*-windows-*).FullName --clobber
+
   linux:
     runs-on: ubuntu-22.04
     steps:
@@ -76,7 +99,7 @@ jobs:
   checksums:
     # Runs even when a platform job failed or was cancelled: the file must describe what is actually
     # published, so re-running this workflow can never leave SHA256SUMS.txt pointing at old bytes.
-    needs: [linux, macos]
+    needs: [windows, linux, macos]
     if: always()
     runs-on: ubuntu-22.04
     steps:

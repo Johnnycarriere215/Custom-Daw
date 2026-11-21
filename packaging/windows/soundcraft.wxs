@@ -14,6 +14,24 @@
     <Property Id="ARPURLUPDATEINFO" Value="https://getartcraft.com/apps/soundcraft" />
     <Property Id="ARPHELPLINK" Value="https://discord.gg/artcraft" />
 
+    <!-- Windows Installer keeps an existing file whose version equals the packaged one, so
+         reinstalling this X.Y.Z would leave the previous soundcraft.exe in place. REINSTALLMODE
+         'a' forces every file to be rewritten regardless of version; it only changes the
+         versioning rules, so a first-time install behaves normally.
+         REINSTALL itself is set by CraftForceReinstall below, and only on a real reinstall: baking
+         it into the Property table makes Windows Installer treat a first install as a repair and
+         install nothing at all. -->
+    <Property Id="REINSTALLMODE" Value="amus" />
+    <CustomAction Id="CraftForceReinstallMode" Property="REINSTALLMODE" Value="amus" />
+    <CustomAction Id="CraftForceReinstall" Property="REINSTALL" Value="ALL" />
+    <InstallExecuteSequence>
+      <!-- Reinstalling this MSI over an existing copy must replace the binaries even though their
+           file version has not changed. Only a real reinstall is forced: a first install and an
+           uninstall are left alone. Sequencing lives inside Package; outside it WiX drops it. -->
+      <Custom Action="CraftForceReinstallMode" Before="CostInitialize" Condition="Installed AND NOT REMOVE" />
+      <Custom Action="CraftForceReinstall" After="CraftForceReinstallMode" Condition="Installed AND NOT REMOVE" />
+    </InstallExecuteSequence>
+
     <StandardDirectory Id="ProgramFiles6432Folder">
       <Directory Id="CraftSuiteFolder" Name="ArtCraft">
         <Directory Id="INSTALLFOLDER" Name="SoundCraft" />

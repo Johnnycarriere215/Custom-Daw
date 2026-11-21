@@ -44,11 +44,11 @@ web build and are checked, the signing jobs are refused, and no release is draft
 
 `packaging/windows/package.ps1 -Arch x64` builds the Windows MSI and portable zip on a Windows
 machine (`dotnet tool install -g wix --version 5.0.2` first); without signing secrets the result
-is unsigned. macOS and Linux artifacts can't be cross-built from Windows, so
-`.github/workflows/desktop-artifacts.yml` (*Actions → Desktop artifacts*) builds them on
-`macos-15` and `ubuntu-22.04` and attaches them to an existing tag. Run it after the Windows
-assets are uploaded. Its last job rewrites `SHA256SUMS.txt` from whatever is published, so
-re-running the workflow can never leave the checksums pointing at replaced assets.
+is unsigned. `.github/workflows/desktop-artifacts.yml` (*Actions → Desktop artifacts*) rebuilds
+all three platforms in one dispatch — Windows on `windows-latest`, macOS on `macos-15`, Linux on
+`ubuntu-22.04` — and attaches them to an existing tag. Its last job rewrites `SHA256SUMS.txt`
+from whatever is published, so re-running the workflow can never leave the checksums pointing at
+replaced assets.
 
 A macOS job is cancelled about a second after queueing, with no steps and no log, when its
 runner label no longer exists: GitHub retired the `macos-14` image on 2026-11-02 and terminates
@@ -143,6 +143,10 @@ nor the portable zip needs the Visual C++ redistributable.
   (Win+R `soundcraft`). The MSI version is the numeric `X.Y.Z`; same-version upgrades let release
   candidates replace each other. The upgrade code `EE53D3E5-D0AE-40F9-808D-9417FDEBF61A` is fixed
   forever.
+- **Reinstalling** the same `X.Y.Z` replaces `soundcraft.exe`. Windows Installer keeps a file whose
+  version equals the packaged one, so the package sets `REINSTALLMODE=amus` and, only when the
+  product is already installed, a property action sets `REINSTALL=ALL` before costing. A first
+  install and an uninstall are untouched.
 - **Signing:** `packaging/windows/sign.ps1` signs both `.exe` files and then the `.msi` with
   `signtool` (SHA-256, RFC 3161 timestamp), using a `.pfx` (`WINDOWS_CERTIFICATE*`) if present,
   otherwise Azure Trusted Signing (all six `AZURE_*`), otherwise nothing (a warning).
