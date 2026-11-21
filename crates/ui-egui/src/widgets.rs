@@ -445,11 +445,11 @@ fn fader_draw(ui: &mut Ui, r: Rect, db: f32, id: egui::Id, name: &str, scale: bo
     if scale {
         // The ticks and numbers sit clear of the cap's band, so the cap never hides the scale it
         // is moving over: ticks just left of its widest width, then the numbers.
-        let numbers_x = cap_left - 7.0;
+        let numbers_x = cap_left - 7.5;
         let mut last = f32::NEG_INFINITY;
         for mark in [12.0f32, 6.0, 0.0, -5.0, -10.0, -15.0, -20.0, -30.0, -40.0, -60.0] {
             let y = slot.max.y - slot.height() * soundcraft_model::fader_db_to_pos(mark);
-            p.hline(cap_left - 5.0..=cap_left - 1.5, y, Stroke::new(1.0, t.text_dim.gamma_multiply(0.7)));
+            p.hline(cap_left - 4.0..=cap_left - 1.0, y, Stroke::new(1.0, t.text_dim.gamma_multiply(0.7)));
             if numbers_x - r.min.x >= 9.0 && y - last >= 9.0 {
                 p.text(pos2(numbers_x, y), Align2::RIGHT_CENTER, format!("{}", mark.abs()), regular(8.0), t.text_dim);
                 last = y;
