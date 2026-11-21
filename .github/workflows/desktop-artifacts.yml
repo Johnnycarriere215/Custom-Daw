@@ -80,13 +80,14 @@ jobs:
     if: always()
     runs-on: ubuntu-22.04
     steps:
+      # No checkout here, so gh gets the repository from -R instead of the working tree.
       - name: Rebuild SHA256SUMS.txt from the published assets
         run: |
           mkdir sums && cd sums
-          gh release download "$TAG" --clobber
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" --clobber
           rm -f SHA256SUMS.txt
           sha256sum soundcraft-* | sort -k2 > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Publish the checksums
-        run: gh release upload "$TAG" sums/SHA256SUMS.txt --clobber
+        run: gh release upload "$TAG" sums/SHA256SUMS.txt -R "$GITHUB_REPOSITORY" --clobber
