@@ -46,12 +46,14 @@ web build and are checked, the signing jobs are refused, and no release is draft
 machine (`dotnet tool install -g wix --version 5.0.2` first); without signing secrets the result
 is unsigned. macOS and Linux artifacts can't be cross-built from Windows, so
 `.github/workflows/desktop-artifacts.yml` (*Actions → Desktop artifacts*) builds them on
-`macos-14` and `ubuntu-22.04` and attaches them to an existing tag. Run it after the Windows
-assets are uploaded.
+`macos-15` and `ubuntu-22.04` and attaches them to an existing tag. Run it after the Windows
+assets are uploaded. Its last job rewrites `SHA256SUMS.txt` from whatever is published, so
+re-running the workflow can never leave the checksums pointing at replaced assets.
 
-macOS runners are only available to public repositories on the Free plan: for a private
-repository the macOS job is cancelled before it starts. Make the repository public, use a paid
-plan, or run `packaging/macos/package.sh` on a Mac.
+A macOS job is cancelled about a second after queueing, with no steps and no log, when its
+runner label no longer exists: GitHub retired the `macos-14` image on 2026-11-02 and terminates
+workflows that still ask for it. Check [`actions/runner-images`](https://github.com/actions/runner-images)
+before changing the label; `macos-15` and `macos-latest` (macos-26) are the current arm64 images.
 
 ## What gets built
 

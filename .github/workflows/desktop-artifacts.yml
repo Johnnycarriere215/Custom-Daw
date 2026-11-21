@@ -46,7 +46,10 @@ jobs:
         run: gh release upload "$TAG" dist/release/soundcraft-*-linux-* --clobber
 
   macos:
-    runs-on: macos-14
+    # GitHub retired the macos-14 image on 2026-11-02; a job on a retired label is cancelled before
+    # it is assigned a runner, with no steps and no log. macos-15 is the current GA arm64 image.
+    # Check https://github.com/actions/runner-images before moving this label.
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
 
@@ -61,11 +64,29 @@ jobs:
         run: packaging/macos/package.sh --arch universal
 
       - name: Show the artifacts
-        run: ls -l dist/release && shasum -a 256 dist/release/soundcraft-0.20.1-macos-universal.dmg dist/release/soundcraft-cli-0.20.1-macos-universal.zip
+        run: ls -l dist/release && shasum -a 256 dist/release/soundcraft-*-macos-universal.*
 
       - name: Attach to the release
         run: |
           gh release upload "$TAG" \
-            dist/release/soundcraft-0.20.1-macos-universal.dmg \
-            dist/release/soundcraft-cli-0.20.1-macos-universal.zip \
+            dist/release/soundcraft-*-macos-universal.dmg \
+            dist/release/soundcraft-cli-*-macos-universal.zip \
             --clobber
+
+  checksums:
+    # Runs even when a platform job failed or was cancelled: the file must describe what is actually
+    # published, so re-running this workflow can never leave SHA256SUMS.txt pointing at old bytes.
+    needs: [linux, macos]
+    if: always()
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Rebuild SHA256SUMS.txt from the published assets
+        run: |
+          mkdir sums && cd sums
+          gh release download "$TAG" --clobber
+          rm -f SHA256SUMS.txt
+          sha256sum soundcraft-* | sort -k2 > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish the checksums
+        run: gh release upload "$TAG" sums/SHA256SUMS.txt --clobber
