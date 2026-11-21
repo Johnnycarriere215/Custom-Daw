@@ -2349,7 +2349,7 @@ fn alt_click_on_a_marker_deletes_it() {
 }
 
 #[test]
-fn short_track_name_is_centered_and_long_name_is_left_aligned() {
+fn track_names_sit_at_the_left_of_their_plate_and_long_ones_are_cut_to_it() {
     let mut h = harness(2);
     let s = h.state().engine.session_arc();
     let first = s.tracks[0].id.0;
@@ -2366,14 +2366,18 @@ fn short_track_name_is_centered_and_long_name_is_left_aligned() {
         _ => None,
     });
     let long_text = h.output().shapes.iter().find_map(|s| match &s.shape {
-        Shape::Text(t) if t.galley.text() == "A Very Long Track Name That Exceeds Header Width" && s.clip_rect.intersects(r1) => Some(t.pos),
+        Shape::Text(t) if t.galley.text() == "A Very Long Track Name That Exceeds Header Width" && s.clip_rect.intersects(r1) => {
+            Some((t.pos, s.clip_rect))
+        }
         _ => None,
     });
 
-    let (first_pos, first_size) = first_text.expect("short track name should be rendered in edit header");
-    let long_pos = long_text.expect("long track name should be rendered in edit header");
+    let (first_pos, _) = first_text.expect("short track name should be rendered in edit header");
+    let (long_pos, long_clip) = long_text.expect("long track name should be rendered in edit header");
 
-    assert_eq!(long_pos.x, r1.min.x + 17.5);
-    let first_center_x = first_pos.x + first_size.x * 0.5;
-    assert!((first_center_x - (r0.min.x + 64.5)).abs() <= 0.1, "short name should be centered (center was at {first_center_x})");
+    // Logic sets every track name at the left of its plate: a short one does not jump to the middle.
+    assert_eq!(long_pos.x, r1.min.x + 23.0);
+    assert_eq!(first_pos.x, r0.min.x + 23.0);
+    // A name too long for the header is cut at the plate, never over the playlist button or the lane.
+    assert!(long_clip.max.x <= r1.min.x + 113.0, "the long name runs past its plate to {}", long_clip.max.x);
 }

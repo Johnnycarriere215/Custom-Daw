@@ -335,7 +335,7 @@ fn eq_section(ui: &mut Ui, cx: &StripCtx<'_>, mut y: f32) -> f32 {
     let t = Tokens::current();
     if cx.shows("eq_curve") {
         let sec = Rect::from_min_size(pos2(x0, y), vec2(inner_w, 40.0));
-        ui.painter().rect_filled(sec, 2.0, Color32::from_rgb(14, 18, 22));
+        ui.painter().rect_filled(sec, 2.0, t.counter_bg);
         let eq = track.mixer.inserts.iter().flatten().find(|i| i.plugin == "eq_7band" || i.plugin == "eq_1band");
         if let Some(ins) = eq {
             let n = 40;
@@ -355,10 +355,7 @@ fn eq_section(ui: &mut Ui, cx: &StripCtx<'_>, mut y: f32) -> f32 {
                 .collect();
             ui.painter().add(egui::Shape::line(pts, Stroke::new(1.5, t.counter_text)));
         } else {
-            ui.painter().line_segment(
-                [pos2(sec.min.x + 2.0, sec.center().y), pos2(sec.max.x - 2.0, sec.center().y)],
-                Stroke::new(1.0, Color32::from_rgb(60, 70, 80)),
-            );
+            ui.painter().line_segment([pos2(sec.min.x + 2.0, sec.center().y), pos2(sec.max.x - 2.0, sec.center().y)], Stroke::new(1.0, t.border));
         }
         y = sec.max.y + 4.0;
     }

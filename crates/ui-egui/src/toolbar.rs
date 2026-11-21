@@ -67,8 +67,12 @@ fn draw_mode_cell(p: &egui::Painter, cell: Rect, resp: &egui::Response, t: &Toke
     // The active chip is a dark tint of its mode colour with the colour itself on the label, so the
     // bar keeps one quiet surface and the state still reads at a glance.
     let active = t.edit_mode_on(state.cur);
-    key(p, cell, resp, if on { t.mode_off.lerp_to_gamma(active, 0.3) } else { t.mode_off });
-    let fg = if on { active } else { t.mode_off_text };
+    key(p, cell, resp, if on { t.mode_off.lerp_to_gamma(active, 0.22) } else { t.mode_off });
+    if on {
+        // A hairline in the mode's own colour: the active cell reads at a glance without shouting.
+        p.rect_stroke(cell.shrink(0.75), 3.0, Stroke::new(1.5, active), StrokeKind::Inside);
+    }
+    let fg = if on { active.lerp_to_gamma(t.text, 0.3) } else { t.mode_off_text };
     if m == EditMode::Grid && state.snap {
         // The Snap to Grid outline wears the Grid colour, so it never reads as the green of Slip.
         let grid = t.edit_mode_on(if state.cur.is_grid() { state.cur } else { EditMode::Grid });

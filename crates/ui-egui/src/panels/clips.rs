@@ -59,7 +59,14 @@ pub fn clip_list(app: &mut SoundApp, ui: &mut Ui) {
                 .iter()
                 .filter_map(|row| match *row {
                     ClipRow::Source(i) => s.sources.get(i).map(|src| {
-                        (src.id.0, format!("{} ({}ch)", src.name, src.channels), true, [150, 150, 150], s.edit.selected_sources.contains(&src.id))
+                        let dim = Tokens::current().text_dim;
+                        (
+                            src.id.0,
+                            format!("{} ({}ch)", src.name, src.channels),
+                            true,
+                            [dim.r(), dim.g(), dim.b()],
+                            s.edit.selected_sources.contains(&src.id),
+                        )
                     }),
                     ClipRow::Clip { track, clip } => {
                         let tr = s.tracks.get(track)?;

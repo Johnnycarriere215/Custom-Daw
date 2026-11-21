@@ -298,7 +298,7 @@ impl Tokens {
         row_selected: Color32::from_rgb(28, 62, 112),
         visible_dot: Color32::from_rgb(206, 206, 212),
         big_counter_bg: Color32::from_rgb(14, 14, 16),
-        header_selected: Color32::from_rgb(42, 60, 92),
+        header_selected: Color32::from_rgb(45, 55, 74),
         strip_selected: Color32::from_rgb(46, 54, 68),
         marker_text: Color32::from_rgb(240, 241, 246),
         playlist_lane: Color32::from_rgb(10, 10, 13),
@@ -466,21 +466,22 @@ pub fn track_backgrounds(color: [u8; 3], selected: bool, tint: f32) -> (Color32,
 /// Track colours tinted for clip bodies.
 pub fn clip_colors(rgb: [u8; 3], selected: bool) -> (Color32, Color32, Color32) {
     let [r, g, b] = rgb;
+    let c = Color32::from_rgb(r, g, b);
     let shade = |k: f32| Color32::from_rgb((f32::from(r) * k) as u8, (f32::from(g) * k) as u8, (f32::from(b) * k) as u8);
     let tint = |k: f32| {
         let t = |c: u8| (f32::from(c) + (255.0 - f32::from(c)) * k) as u8;
         Color32::from_rgb(t(r), t(g), t(b))
     };
-    let bar = shade(0.9);
+    let bar = tint(0.4);
     if is_light() {
-        // A paler body and a waveform in a deep shade of the clip's own colour.
-        return if selected { (tint(0.2), bar, shade(0.22)) } else { (tint(0.45), bar, shade(0.32)) };
+        // Logic's light regions: a pale wash of the track's colour with dark ink on top.
+        return if selected { (tint(0.5), bar, shade(0.24)) } else { (tint(0.68), bar, shade(0.32)) };
     }
-    // A near-black body washed with the clip's colour and a pale waveform of it, so a clip reads as
-    // one of the shell's tinted cards; selection lifts the wash and brightens the waveform.
+    // Logic's dark regions are the track's colour itself, held at a mid lightness so the light region
+    // name and waveform read on every hue; selection deepens the colour and brightens the ink.
     let t = Tokens::current();
-    let body = t.playlist_bg.lerp_to_gamma(Color32::from_rgb(r, g, b), if selected { 0.4 } else { 0.22 });
-    (body, bar, if selected { tint(0.62) } else { tint(0.32) })
+    let body = c.lerp_to_gamma(t.playlist_bg, if selected { 0.12 } else { 0.3 });
+    (body, bar, t.text.lerp_to_gamma(c, if selected { 0.08 } else { 0.24 }))
 }
 
 pub fn rgb(c: [u8; 3]) -> Color32 {

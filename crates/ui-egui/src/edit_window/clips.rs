@@ -204,7 +204,7 @@ pub(super) fn draw_clip(cl: &ClipLane<'_>, clip: &Clip, cut: ClipCut, dim: bool)
     let (mut body, _, mut wave) = clip_colors(color, selected);
     if clip.muted || dim {
         body = body.gamma_multiply(0.45);
-        wave = Color32::from_rgb(70, 70, 70);
+        wave = Tokens::current().text_dim.gamma_multiply(0.55);
     }
     let body = if s.edit.flag("view.clip.transparency") { body.gamma_multiply(0.55) } else { body };
     let corners = cut.corners();
@@ -269,7 +269,7 @@ fn draw_clip_content(cl: &ClipLane<'_>, clip: &Clip, g: &ClipGeom<'_>) {
                     Align2::CENTER_CENTER,
                     crate::localization::text("media offline"),
                     regular(10.0),
-                    Color32::from_rgb(220, 120, 120),
+                    Tokens::current().rec,
                 );
             }
         }
@@ -290,16 +290,18 @@ fn draw_clip_content(cl: &ClipLane<'_>, clip: &Clip, g: &ClipGeom<'_>) {
                 }
                 let y = body_r.max.y - 3.0 - (f32::from(n.pitch.saturating_sub(lo)) / span) * (body_r.height() - 6.0);
                 let nh = ((body_r.height() - 6.0) / span).clamp(1.5, 6.0);
-                let vcol = if crate::theme::is_light() {
-                    Color32::from_rgb(20, 20 + n.velocity, 40)
+                let light = crate::theme::is_light();
+                // Notes are the region's ink at their velocity; a selected region lifts them to white
+                // (to black on the light palette's pale bodies).
+                let vcol = if light { wave.gamma_multiply(0.85) } else { wave.gamma_multiply(0.5 + f32::from(n.velocity) / 254.0) };
+                let vcol = if !selected {
+                    vcol
+                } else if light {
+                    Tokens::current().text_dark
                 } else {
-                    wave.gamma_multiply(0.5 + f32::from(n.velocity) / 254.0)
+                    Color32::WHITE
                 };
-                p.rect_filled(
-                    Rect::from_min_max(pos2(nx0, y - nh * 0.5), pos2(nx1, y + nh * 0.5)),
-                    1.0,
-                    if selected { Color32::from_rgb(16, 16, 16) } else { vcol },
-                );
+                p.rect_filled(Rect::from_min_max(pos2(nx0, y - nh * 0.5), pos2(nx1, y + nh * 0.5)), 1.0, vcol);
             }
         }
     }
@@ -317,7 +319,7 @@ fn draw_crossfade_tail(cl: &ClipLane<'_>, g: &ClipGeom<'_>) {
     {
         let xf = Rect::from_min_max(pos2(x0, body_r.min.y), pos2(x_of(s, tl, prev.end()).min(x1), body_r.max.y)).intersect(vis);
         let tail = if prev.muted || dim {
-            Color32::from_rgb(70, 70, 70)
+            Tokens::current().text_dim.gamma_multiply(0.55)
         } else {
             clip_colors(prev.color.unwrap_or(track.color), false).2.gamma_multiply(0.6)
         };
@@ -389,7 +391,7 @@ fn draw_clip_overlays(cl: &ClipLane<'_>, clip: &Clip, g: &ClipGeom<'_>) {
     let ClipLane { painter, s, track, sorted, tl, lane, .. } = *cl;
     let ClipGeom { r, cut, .. } = *g;
     // Optional clip overlays (View › Clip).
-    let ov = Color32::from_rgb(16, 16, 16);
+    let ov = if crate::theme::is_light() { Tokens::current().text_dark } else { Tokens::current().text.gamma_multiply(0.85) };
     if s.edit.flag("view.clip.sync_point") && clip.sync_point > 0 {
         let x = x_of(s, tl, clip.start + clip.sync_point);
         painter.add(Shape::convex_polygon(
@@ -406,7 +408,7 @@ fn draw_clip_overlays(cl: &ClipLane<'_>, clip: &Clip, g: &ClipGeom<'_>) {
         painter.with_clip_rect(r.intersect(lane)).text(pos2(r.min.x.max(lane.min.x) + 4.0, r.max.y - 7.0), Align2::LEFT_CENTER, tt, regular(9.0), ov);
     }
     if s.edit.flag("view.clip.effects_status") && s.edit.values.keys().any(|k| k.starts_with(&format!("clip_fx.{}.", clip.id.0))) {
-        painter.text(pos2(r.max.x - 6.0, r.max.y - 7.0), Align2::RIGHT_CENTER, "FX", bold(9.0), Color32::from_rgb(250, 230, 120));
+        painter.text(pos2(r.max.x - 6.0, r.max.y - 7.0), Align2::RIGHT_CENTER, "FX", bold(9.0), Tokens::current().solo);
     }
     if s.edit.flag("view.clip.overlap_shadows") {
         // Shade where a later clip covers this one (crossfades and layered edits). Only clips that
@@ -494,8 +496,9 @@ pub(super) const PILL_HEIGHT: f32 = 14.0;
 pub(super) const PILL_PAD: f32 = 3.0;
 /// The narrowest name pill worth drawing: its padding plus about one letter.
 pub(super) const PILL_MIN_WIDTH: f32 = 12.0;
-/// Half-transparent black behind white text, readable on the light and the dark clip bodies alike.
-pub(super) const PILL_BG: Color32 = Color32::from_black_alpha(125);
+/// A whisper of black behind the name, so it reads on the light and the dark clip bodies alike
+/// without turning into a badge on top of the region.
+pub(super) const PILL_BG: Color32 = Color32::from_black_alpha(80);
 
 /// Width of the name pill: the text plus its padding, capped to the `room` the clip leaves it (the text is then
 /// cut cleanly at the pill's edge, with no ellipsis). `None` when there is no room for anything useful.

@@ -72,10 +72,11 @@ fn header_keys_freeze_silence_and_show_automation() {
     let (mut h, kick_id, row) = harness("Kick", "medium", "view.edit_io");
     let at = |x: f32, y: f32| pos2(row[0] + x, row[1] + y);
 
-    click(&mut h, at(23.5, 65.5));
+    // Freeze and voice share the detail row under the keys: freeze at 29..42, voice at 44..70.
+    click(&mut h, at(35.5, 47.5));
     assert!(kick(&h).frozen);
 
-    click(&mut h, at(46.5, 65.5));
+    click(&mut h, at(52.5, 47.5));
     let off = h.get_by_label("off").rect().center();
     click(&mut h, off);
     assert!(kick(&h).inactive);

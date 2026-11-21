@@ -7,8 +7,8 @@ pub const COLUMN_W: f32 = 112.0;
 /// Insert, send and instrument columns: Pro Tools' narrow stacks of slots.
 const PLUGIN_COLUMN_W: f32 = 75.0;
 
-/// The track colour strip at the left of each track header.
-pub(super) const STRIP_W: f32 = 14.0;
+/// The track colour bar at the left of each track header: Logic's thin identity line.
+pub(super) const STRIP_W: f32 = 8.0;
 
 /// The row under the rulers that holds the column titles, when any column is shown.
 pub(super) const COLUMN_TITLES_H: f32 = 16.0;

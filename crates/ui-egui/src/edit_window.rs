@@ -38,6 +38,8 @@ use drag::drive_drag;
 #[cfg(test)]
 use drag::fade_drag_range;
 #[cfg(test)]
+pub(crate) use header::header_key_at;
+#[cfg(test)]
 use header::{header_column, header_selector};
 pub use input::{CLIP_FADER_TRAVEL, clip_gain_icon};
 #[cfg(test)]
