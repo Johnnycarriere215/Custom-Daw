@@ -1,4 +1,4 @@
-use egui::{Color32, FullOutput, Shape, epaint::TextShape, vec2};
+use egui::{Color32, FullOutput, Rect, Shape, epaint::TextShape, vec2};
 use egui_kittest::Harness;
 use serde_json::json;
 use soundcraft_ui_egui::{
@@ -104,7 +104,7 @@ fn the_meter_is_bonded_to_the_faders_edge_and_spans_its_travel() {
             .filter(|m| m.min.x > cap.max.x && m.min.x - cap.max.x < 10.0)
             .min_by(|a, b| (a.min.x - cap.max.x).total_cmp(&(b.min.x - cap.max.x)))
             .unwrap_or_else(|| panic!("no meter beside the fader cap at {cap:?}"));
-        assert!(meter.min.x - cap.max.x <= 4.0, "the meter floats {:.1} pt off the fader cap", meter.min.x - cap.max.x);
+        assert!(meter.min.x - cap.max.x <= 4.5, "the meter floats {:.1} pt off the fader cap", meter.min.x - cap.max.x);
         // The cap's centre is the travel's end, so the meter runs from above the cap down to it.
         assert!(meter.min.y < cap.min.y && meter.max.y >= cap.center().y - 0.5, "the meter must span the fader's travel: {meter:?} vs {cap:?}");
     }
@@ -124,4 +124,48 @@ fn narrow_strips_show_ticks_without_numbers() {
     }
     let numbers = texts(harness.output(), |t| t.galley.job.sections[0].format.font_id.size == 8.0 && SCALE.contains(&t.galley.job.text.as_str()));
     assert_eq!(numbers.count(), 0);
+}
+
+/// A Mix harness whose only strip is one fresh instrument, so its patch text ("SubSynth") can be
+/// counted without another strip or the demo session painting the same name.
+fn one_instrument_strip(sections: &[&str]) -> Harness<'static, SoundApp> {
+    let mut app = SoundApp::new(soundcraft_engine::demo::demo_engine(), None, Services::default());
+    for track in &mut app.engine.session_mut().tracks {
+        track.hidden = true;
+    }
+    app.run("track.new", json!({"kind": "instrument", "name": "Keys"})).unwrap();
+    app.run("window.mix", json!({})).unwrap();
+    app.run("view.mix_section", json!({"section": "minimal"})).unwrap();
+    for section in sections {
+        app.run("view.mix_section", json!({"section": section})).unwrap();
+    }
+    let mut harness = Harness::builder().with_size(vec2(1600.0, 1000.0)).build_ui_state(
+        |ui, app: &mut SoundApp| {
+            app.logic(ui.ctx());
+            app.ui(ui);
+        },
+        app,
+    );
+    for _ in 0..4 {
+        harness.step();
+    }
+    harness
+}
+
+#[test]
+fn a_strip_prints_its_patch_once() {
+    // A strip names its instrument once: in the INSTRUMENT slot when that section is shown, and
+    // under the track name when it is not. Never both.
+    let _palette = PALETTE.lock().unwrap_or_else(|e| e.into_inner());
+    let patches = |harness: &Harness<'static, SoundApp>| -> Vec<Rect> {
+        texts(harness.output(), |t| t.galley.job.text == "SubSynth").map(|t| t.visual_bounding_rect()).collect()
+    };
+    let with_slot = patches(&one_instrument_strip(&["instruments"]));
+    assert_eq!(with_slot.len(), 1, "the patch should be printed once, in its slot: {with_slot:?}");
+    let without_slot = patches(&one_instrument_strip(&[]));
+    assert_eq!(without_slot.len(), 1, "with no instrument slot the patch belongs under the name: {without_slot:?}");
+    assert!(
+        without_slot[0].center().y < with_slot[0].center().y,
+        "the single patch should move up to the name plate: {without_slot:?} vs {with_slot:?}"
+    );
 }

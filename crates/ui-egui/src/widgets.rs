@@ -372,8 +372,8 @@ pub fn clip_gain_to_pos(db: f32) -> f32 {
 
 const FADER_CAP_H: f32 = 40.0;
 
-/// The travel of a [`fader`] drawn in `r`: its cap's centre runs from the bottom (-inf) to the
-/// top (+12 dB).
+/// The travel of a fader (`fader` or `strip_fader`) drawn in `r`: its cap's centre runs from the
+/// bottom (-inf) to the top (+12 dB).
 pub fn fader_slot(r: Rect) -> Rect {
     Rect::from_center_size(r.center(), vec2(4.0, r.height() - FADER_CAP_H))
 }
@@ -396,13 +396,13 @@ fn fader_draw(ui: &mut Ui, r: Rect, db: f32, id: egui::Id, name: &str, scale: bo
     resp.widget_info(|| egui::WidgetInfo::slider(ui.is_enabled(), f64::from(db), name));
     let p = ui.painter();
     let slot = fader_slot(r);
-    // A strip's fader fills its column with a broad cap and hugs the meter to its right; a popup's
-    // fader stays proportionate over its scale.
+    // A strip's fader fills its column with a broad cap whose right edge is a hair from the meter;
+    // a popup's fader stays proportionate over its scale.
     let cap_w = if scale { (r.width() * 0.42).clamp(18.0, 26.0) } else { (r.width() - 2.0).clamp(18.0, 30.0) };
-    let cx = if scale { slot.center().x } else { r.max.x - cap_w * 0.5 - 1.0 };
+    let cx = slot.center().x;
     // A wide, rounded groove under the cap: Logic's fader track, not a hairline slot.
     let groove_w = (cap_w * 0.34).clamp(6.0, 9.0);
-    let groove = Rect::from_center_size(pos2(cx, slot.center().y), vec2(groove_w, slot.height()));
+    let groove = Rect::from_center_size(slot.center(), vec2(groove_w, slot.height()));
     p.rect_filled(groove, groove.width() * 0.5, t.fader_track);
     p.vline(groove.min.x + 0.5, groove.min.y + 1.0..=groove.max.y - 1.0, Stroke::new(1.0, Color32::from_black_alpha(120)));
     p.vline(groove.max.x + 0.5, groove.min.y + 2.0..=groove.max.y - 2.0, Stroke::new(1.0, Color32::from_white_alpha(18)));
@@ -412,7 +412,7 @@ fn fader_draw(ui: &mut Ui, r: Rect, db: f32, id: egui::Id, name: &str, scale: bo
         p.hline(groove.min.x - 3.0..=groove.max.x + 3.0, y0, Stroke::new(1.0, t.text_dim.gamma_multiply(0.85)));
     }
     if scale {
-        let numbers_x = slot.center().x - cap_w * 0.5 - 1.0;
+        let numbers_x = cx - cap_w * 0.5 - 1.0;
         let mut last = f32::NEG_INFINITY;
         for mark in [12.0f32, 6.0, 0.0, -5.0, -10.0, -15.0, -20.0, -30.0, -40.0, -60.0] {
             let y = slot.max.y - slot.height() * soundcraft_model::fader_db_to_pos(mark);

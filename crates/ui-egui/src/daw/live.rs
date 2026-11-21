@@ -124,7 +124,7 @@ fn setlist(app: &mut SoundApp, ui: &mut Ui) {
                 } else {
                     cell_left(&paint, rect, 22.0, &format!("{:02}", index + 1), regular(11.5), t.text_dim);
                 }
-                cell_left(&paint, rect, 50.0, &song.name, bold(14.0), if selected { t.text } else { t.text });
+                cell_left(&paint, rect, 50.0, &song.name, bold(14.0), t.text);
                 let session = Path::new(&song.session).file_name().map_or_else(|| song.session.clone(), |n| n.to_string_lossy().to_string());
                 let tempo = song.tempo.map_or_else(|| text("session tempo").to_owned(), |bpm| format!("{bpm:.0} BPM"));
                 cell_right(&paint, rect, 14.0, &format!("{session}  ·  {tempo}"), regular(11.0), t.text_dim);
