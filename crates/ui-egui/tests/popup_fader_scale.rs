@@ -1,8 +1,9 @@
 //! A popup fader's dB scale stays beside the cap, never under it: the ticks and numbers sit to the
 //! left of the cap's widest edge, so moving the fader cannot hide the marks it slides over.
 
-use egui::{FullOutput, Pos2, Rect, Shape, vec2};
+use egui::{Event, FullOutput, Pos2, Rect, Shape, vec2};
 use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
 use serde_json::json;
 use soundcraft_ui_egui::{
     Services, SoundApp,
@@ -19,6 +20,8 @@ static PALETTE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 enum Popup {
     Send,
     Output,
+    /// The Edit window's volume readout, which opens the same scaled fader.
+    EditVolume,
 }
 
 /// A demo session with every strip hidden, so the only fader painted is the open popup's, its cap
@@ -26,21 +29,39 @@ enum Popup {
 fn popup(which: Popup, mode: ThemeMode) -> Harness<'static, SoundApp> {
     let mut app = SoundApp::new(soundcraft_engine::demo::demo_engine(), None, Services::default());
     let bus = app.engine.session().busses.first().map(|b| b.name.clone()).expect("the demo has a bus");
-    let id = app.engine.session().tracks.iter().find(|t| t.kind.has_playlist()).map(|t| t.id).expect("a track");
+    let (id, name) = app
+        .engine
+        .session()
+        .tracks
+        .iter()
+        .find(|t| t.kind.has_playlist())
+        .map(|t| (t.id, t.name.clone()))
+        .expect("a track");
+    // Every strip hidden, so the only fader painted is the one the test is looking at. The Edit
+    // window's popup needs its own track's header on screen, so that one track stays visible and
+    // the others go: no header, no strip, no second cap.
+    let edit = matches!(which, Popup::EditVolume);
     for track in &mut app.engine.session_mut().tracks {
-        track.hidden = true;
+        track.hidden = !(edit && track.id == id);
     }
-    app.run("window.mix", json!({})).unwrap();
     app.run("ui.theme", json!({"mode": mode.id()})).unwrap();
     app.run("mix.volume", json!({"track": id.0, "db": 0.0})).unwrap();
     match which {
         Popup::Send => {
+            app.run("window.mix", json!({})).unwrap();
             // The demo's track may already send from this slot; the level is what matters here.
             let _ = app.run("mix.send", json!({"track": id.0, "slot": 0, "bus": bus}));
             app.run("mix.send_level", json!({"track": id.0, "slot": 0, "db": 0.0})).unwrap();
             app.ui.send_window = Some((id, 0));
         }
-        Popup::Output => app.ui.output_window = Some(id),
+        Popup::Output => {
+            app.run("window.mix", json!({})).unwrap();
+            app.ui.output_window = Some(id);
+        }
+        Popup::EditVolume => {
+            app.run("view.edit_io", json!({})).unwrap();
+            app.run("track.height", json!({"tracks": [name], "height": "medium"})).unwrap();
+        }
     }
     let mut harness = Harness::builder().with_size(vec2(1600.0, 1000.0)).build_ui_state(
         |ui, app: &mut SoundApp| {
@@ -52,8 +73,29 @@ fn popup(which: Popup, mode: ThemeMode) -> Harness<'static, SoundApp> {
     for _ in 0..4 {
         harness.step();
     }
+    if edit {
+        // The readout is a button named after its track and its value; the click opens the fader.
+        let at = harness.get_by_label(READOUT).rect().center();
+        harness.input_mut().events.push(Event::PointerMoved(at));
+        for pressed in [true, false] {
+            harness.input_mut().events.push(Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            });
+            harness.step();
+        }
+        for _ in 0..3 {
+            harness.step();
+        }
+        assert!(egui::Popup::is_any_open(&harness.ctx), "the volume readout's click did not open its fader");
+    }
     harness
 }
+
+/// The Edit window's volume readout, named after its track and its value.
+const READOUT: &str = "Kick volume 0.0";
 
 /// The popup's cap, its scale ticks and its numbers, checked against each other.
 fn scale_clears_the_cap(output: &FullOutput) {
@@ -143,5 +185,14 @@ fn an_output_popups_scale_stays_clear_of_its_cap_in_both_palettes() {
     let _palette = PALETTE.lock().unwrap_or_else(|e| e.into_inner());
     for mode in [ThemeMode::Dark, ThemeMode::Light] {
         scale_clears_the_cap(popup(Popup::Output, mode).output());
+    }
+}
+
+/// The Edit window's volume popup draws the same scaled fader as the send and output windows.
+#[test]
+fn the_edit_windows_volume_popups_scale_stays_clear_of_its_cap_in_both_palettes() {
+    let _palette = PALETTE.lock().unwrap_or_else(|e| e.into_inner());
+    for mode in [ThemeMode::Dark, ThemeMode::Light] {
+        scale_clears_the_cap(popup(Popup::EditVolume, mode).output());
     }
 }
