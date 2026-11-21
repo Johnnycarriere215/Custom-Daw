@@ -40,6 +40,19 @@ jobs (macOS, Windows) and the draft-release job use the `release` environment, w
 `release` branch can use. On any other branch the run is a dry run: Linux, Flatpak, FreeBSD and
 web build and are checked, the signing jobs are refused, and no release is drafted.
 
+## Building the desktop apps by hand
+
+`packaging/windows/package.ps1 -Arch x64` builds the Windows MSI and portable zip on a Windows
+machine (`dotnet tool install -g wix --version 5.0.2` first); without signing secrets the result
+is unsigned. macOS and Linux artifacts can't be cross-built from Windows, so
+`.github/workflows/desktop-artifacts.yml` (*Actions → Desktop artifacts*) builds them on
+`macos-14` and `ubuntu-22.04` and attaches them to an existing tag. Run it after the Windows
+assets are uploaded.
+
+macOS runners are only available to public repositories on the Free plan: for a private
+repository the macOS job is cancelled before it starts. Make the repository public, use a paid
+plan, or run `packaging/macos/package.sh` on a Mac.
+
 ## What gets built
 
 | Platform | Artifacts | Built on |
