@@ -408,8 +408,8 @@ pub fn fader_slot(r: Rect) -> Rect {
     Rect::from_center_size(r.center(), vec2(4.0, r.height() - FADER_CAP_H))
 }
 
-/// A fader: returns the new dB value when dragged. `db` in -144..12. `name` is its accessible
-/// name; it must be unique enough that a label query picks one strip's control.
+/// A fader: returns the new dB value when dragged, or nudged with the arrow keys once clicked.
+/// `db` in -144..12. `name` is its accessible name, unique enough for a label query to pick one control.
 pub fn fader(ui: &mut Ui, r: Rect, db: f32, id: egui::Id, name: &str) -> Option<f32> {
     fader_draw(ui, r, db, id, name, true)
 }
@@ -424,6 +424,10 @@ fn fader_draw(ui: &mut Ui, r: Rect, db: f32, id: egui::Id, name: &str, scale: bo
     let t = Tokens::current();
     let resp = ui.interact(r, id, Sense::click_and_drag());
     resp.widget_info(|| egui::WidgetInfo::slider(ui.is_enabled(), f64::from(db), name));
+    // A click gives the fader the keyboard focus, so the arrows nudge it after the pointer leaves.
+    if resp.clicked() {
+        resp.request_focus();
+    }
     let p = ui.painter();
     let slot = fader_slot(r);
     // A strip's fader fills its column with a broad cap whose right edge is a hair from the meter;
@@ -475,6 +479,25 @@ fn fader_draw(ui: &mut Ui, r: Rect, db: f32, id: egui::Id, name: &str, scale: bo
         let dy = resp.drag_delta().y / slot.height() * if fine { 0.1 } else { 1.0 };
         let np = (pos - dy).clamp(0.0, 1.0);
         return Some(soundcraft_model::fader_pos_to_db(np).clamp(-144.0, 12.0));
+    }
+    // A focused fader takes the arrow keys: 1 dB a press, a tenth with Shift. The press is
+    // consumed, so it cannot also reach the Edit window or a list behind the popup.
+    if ui.memory(|m| m.has_focus(id)) {
+        // egui moves the focus on an unmodified arrow key; lock the vertical ones so they reach the fader.
+        ui.memory_mut(|m| m.set_focus_lock_filter(id, egui::EventFilter { vertical_arrows: true, ..Default::default() }));
+        let mods = ui.input(|i| i.modifiers);
+        let step = if mods.shift { 0.1 } else { 1.0 };
+        let mut delta = 0.0;
+        ui.input_mut(|i| {
+            for (key, sign) in [(egui::Key::ArrowUp, 1.0), (egui::Key::ArrowDown, -1.0)] {
+                if i.consume_key(mods, key) {
+                    delta += sign * step;
+                }
+            }
+        });
+        if delta != 0.0 {
+            return Some(((db + delta).clamp(-144.0, 12.0) * 10.0).round() / 10.0);
+        }
     }
     None
 }

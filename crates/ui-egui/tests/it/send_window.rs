@@ -39,6 +39,14 @@ fn press(h: &mut Harness<SoundApp>, at: Pos2, pressed: bool, modifiers: Modifier
     h.step();
 }
 
+fn key(h: &mut Harness<SoundApp>, key: egui::Key, modifiers: Modifiers) {
+    h.event(Event::ModifiersChanged(modifiers));
+    h.event(Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers });
+    h.step();
+    h.event(Event::Key { key, physical_key: None, pressed: false, repeat: false, modifiers });
+    h.step();
+}
+
 /// A send's level opens its window; Alt-click resets the fader to 0 dB, dragging reaches −∞, and clicking the
 /// same send again closes the window.
 #[test]
@@ -140,4 +148,57 @@ fn escape_closes_the_send_window_after_menus_and_typing() {
     h.run_steps(3);
     assert_eq!(h.state().ui.send_window, None);
     assert_eq!(level(&h, 0), -10.0);
+}
+
+/// A send fader clicked once takes the arrow keys: 1 dB a press, a tenth with Shift, stopping at +12 dB.
+/// Its Alt-click and double-click resets still work while it holds the focus, and an unfocused fader ignores
+/// the arrows.
+#[test]
+fn a_focused_send_fader_takes_the_arrow_keys() {
+    let (mut h, vox) = harness();
+    h.get_by_label("Send A level for Vox").click();
+    h.run_steps(3);
+    let fader = h.get_by_label("Send level").rect();
+    h.hover_at(fader.center());
+
+    // Opening the window leaves the fader unfocused, so the arrows do nothing yet.
+    key(&mut h, egui::Key::ArrowUp, Modifiers::NONE);
+    assert_eq!(level(&h, 0), -10.0, "an unfocused fader ignores the arrow keys");
+
+    press(&mut h, fader.center(), true, Modifiers::NONE);
+    press(&mut h, fader.center(), false, Modifiers::NONE);
+    h.run_steps(2);
+    key(&mut h, egui::Key::ArrowUp, Modifiers::NONE);
+    assert_eq!(level(&h, 0), -9.0, "Up steps the fader 1 dB");
+    key(&mut h, egui::Key::ArrowUp, Modifiers::NONE);
+    assert_eq!(level(&h, 0), -8.0);
+    key(&mut h, egui::Key::ArrowDown, Modifiers::NONE);
+    assert_eq!(level(&h, 0), -9.0);
+    key(&mut h, egui::Key::ArrowUp, Modifiers::SHIFT);
+    assert_eq!(level(&h, 0), -8.9, "Shift+Up steps a tenth of a dB");
+    key(&mut h, egui::Key::ArrowDown, Modifiers::SHIFT);
+    assert_eq!(level(&h, 0), -9.0);
+    for _ in 0..30 {
+        key(&mut h, egui::Key::ArrowUp, Modifiers::NONE);
+    }
+    assert_eq!(level(&h, 0), 12.0, "the arrows stop at +12 dB");
+
+    // Alt-click still resets, though the click now gives the fader the focus rather than taking it away.
+    press(&mut h, fader.center(), true, Modifiers::ALT);
+    press(&mut h, fader.center(), false, Modifiers::ALT);
+    h.event(Event::ModifiersChanged(Modifiers::NONE));
+    h.run_steps(2);
+    assert_eq!(level(&h, 0), 0.0, "Alt-click still resets to 0 dB");
+
+    // So does a double-click. Let egui's click count lapse first, or these read as a triple-click.
+    h.state_mut().engine.execute("mix.send_level", &json!({"track": vox.0, "slot": 0, "db": -6.0})).unwrap();
+    h.run_steps(2);
+    assert_eq!(level(&h, 0), -6.0);
+    h.run_steps(40);
+    for pressed in [true, false, true, false] {
+        h.event(Event::PointerMoved(fader.center()));
+        h.event(Event::PointerButton { pos: fader.center(), button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
+        h.step();
+    }
+    assert_eq!(level(&h, 0), 0.0, "double-click still resets to 0 dB");
 }
