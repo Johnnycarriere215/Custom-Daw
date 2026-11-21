@@ -21,7 +21,8 @@ pub(crate) fn send_slot(app: &mut SoundApp, ui: &mut Ui, track: &Track, slot: us
     route_resp.widget_info(|| {
         egui::WidgetInfo::labeled(egui::Role::Button, true, crate::localized_format!("Send {} for {}", (b'A' + slot as u8) as char, track.name))
     });
-    let mark = if compact { Mark::Arrow } else { Mark::Letter((b'a' + slot as u8) as char) };
+    // No letter in front of a send: the bus it feeds names it, as in Logic.
+    let mark = if compact { Mark::Arrow } else { Mark::Dot };
     match &snd {
         Some(s) => {
             let name = route_name(app, &s.target);

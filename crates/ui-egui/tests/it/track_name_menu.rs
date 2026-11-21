@@ -35,7 +35,8 @@ fn right_click_on_a_track_name_opens_the_track_menu() {
     h.state_mut().ui.window = MainWindow::Mix;
     h.run_steps(4);
     assert!(h.query_by_label("Make Inactive").is_none());
-    let strip = h.get_by_label_contains("Record enable").rect();
-    right_click(&mut h, pos2(strip.center().x, 900.0 - 17.0));
+    // The strip's name plate is at the top now, so ask for it by name instead of guessing a y.
+    let plate = h.get_by_label_contains("Track name for Voice").rect();
+    right_click(&mut h, plate.center());
     assert!(h.query_by_label("Make Inactive").is_some(), "the Mix strip's name plate");
 }

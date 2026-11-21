@@ -310,10 +310,10 @@ impl Tokens {
         knob_ring: Color32::from_rgb(150, 152, 166),
         knob_pointer: Color32::from_rgb(244, 245, 248),
         section_label: Color32::from_rgb(168, 170, 180),
-        slot_well: Color32::from_rgb(18, 18, 23),
-        slot_empty: Color32::from_rgb(16, 16, 20),
-        slot_face: [Color32::from_rgb(36, 36, 43), Color32::from_rgb(29, 29, 35)],
-        slot_bypassed: [Color32::from_rgb(60, 80, 140), Color32::from_rgb(46, 62, 112)],
+        slot_well: Color32::from_rgb(36, 36, 40),
+        slot_empty: Color32::from_rgb(48, 48, 53),
+        slot_face: [Color32::from_rgb(62, 62, 68), Color32::from_rgb(52, 52, 58)],
+        slot_bypassed: [Color32::from_rgb(58, 72, 116), Color32::from_rgb(48, 58, 96)],
         slot_mark: Color32::from_rgb(170, 172, 182),
     };
 

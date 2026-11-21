@@ -17,25 +17,28 @@ struct Slot {
 // Read the face and foreground emitted by the real Mix drawing path, rather than
 // testing a palette token that a custom-painted control might never use.
 fn slot(output: &FullOutput, label: &str) -> Slot {
-    let text = output
-        .shapes
-        .iter()
-        .find_map(|shape| match &shape.shape {
-            Shape::Text(text) if text.galley.job.text == label => Some(text),
-            _ => None,
-        })
-        .unwrap_or_else(|| panic!("missing painted label {label}"));
-    let center = text.visual_bounding_rect().center();
-    // A used slot is a raised key: a rim, then a face shaded from top to bottom.
-    let face = output
+    // The strip's name plate names the patch too, so take the label that sits on a slot face: a
+    // used slot is a rim and a face shaded from top to bottom.
+    let mesh_under = |center| {
+        output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                Shape::Mesh(mesh) if mesh.calc_bounds().contains(center) => Some(mesh),
+                _ => None,
+            })
+            .min_by(|a, b| a.calc_bounds().area().total_cmp(&b.calc_bounds().area()))
+    };
+    let (text, face) = output
         .shapes
         .iter()
         .filter_map(|shape| match &shape.shape {
-            Shape::Mesh(mesh) if mesh.calc_bounds().contains(center) => Some(mesh),
+            Shape::Text(text) if text.galley.job.text == label => Some(text),
             _ => None,
         })
-        .min_by(|a, b| a.calc_bounds().area().total_cmp(&b.calc_bounds().area()))
+        .find_map(|text| mesh_under(text.visual_bounding_rect().center()).map(|face| (text, face)))
         .unwrap_or_else(|| panic!("missing painted slot for {label}"));
+    let center = text.visual_bounding_rect().center();
     let opaque = || face.vertices.iter().filter(|v| v.color.a() == 255);
     let top = opaque().min_by(|a, b| a.pos.y.total_cmp(&b.pos.y)).unwrap_or_else(|| panic!("{label}: face has no opaque vertices"));
     let bottom = opaque().max_by(|a, b| a.pos.y.total_cmp(&b.pos.y)).unwrap_or(top);

@@ -3,8 +3,8 @@
 use crate::SoundApp;
 use crate::theme::{Tokens, bold, regular, rgb};
 use crate::widgets::{
-    PannerEdit, PannerSpeaker, SelectorLabels, db_text, fader, fader_slot, groove, inset, meter, meter_scale, multi_meter, pan_knob, pan_text,
-    raised_key, rec_toggle, selector_box_named, shade, surround_panner, text_toggle,
+    PannerEdit, PannerSpeaker, SelectorLabels, db_text, fader, fader_slot, inset, meter, meter_scale, multi_meter, pan_knob, pan_text, rec_toggle,
+    selector_box_named, surround_panner, text_toggle,
 };
 use egui::{Align2, Color32, CornerRadius, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use serde_json::json;
@@ -130,13 +130,9 @@ fn channel_levels(ui: &Ui, key: (&str, u64), peaks: &[f32], n: usize) -> Vec<f32
     lv
 }
 
-/// Pro Tools' names for sections in narrow strips, and in any strip too narrow for the full ones.
+/// Shorter names for sections in narrow strips, and in any strip too narrow for the full ones.
 fn short_label(text: &str) -> &str {
     match text {
-        "INSERTS A-E" => "I A-E",
-        "INSERTS F-J" => "I F-J",
-        "SENDS A-E" => "S A-E",
-        "SENDS F-J" => "S F-J",
         "INSTRUMENT" => "INST",
         _ => text,
     }
@@ -160,10 +156,8 @@ fn section_label(ui: &Ui, r: Rect, text: &str, narrow: bool) {
     p.galley(Align2::CENTER_CENTER.anchor_size(pos2(r.center().x, r.min.y + 8.0), galley.size()).min, galley, color);
 }
 
-/// Draw one mixer channel strip: preamp, instrument, object, insert and send sections, EQ curve, routing, fader and
-/// meters, with its interactions.
-/// The height of the strip's footer: volume readout and name plate.
-const STRIP_FOOT_H: f32 = 64.0;
+/// The height of the strip's footer: the volume readout under the fader.
+const STRIP_FOOT_H: f32 = 26.0;
 
 /// One mixer strip's geometry and settings, shared by its sections.
 struct StripCtx<'a> {
@@ -204,12 +198,13 @@ fn strip(app: &mut SoundApp, ui: &mut Ui, id: TrackId, snap: Option<&MeterSnapsh
     let bg = if selected { t.strip_selected } else { t.strip_bg };
     ui.painter().rect_filled(r, 0.0, bg);
     ui.painter().vline(r.min.x + 0.5, r.y_range(), Stroke::new(1.0, t.edge_light));
-    let mut y = r.min.y + 4.0;
     let inner_w = w - 8.0;
     let x0 = r.min.x + 4.0;
     let views = app.ui.mix_views.clone();
     let all = views.iter().any(|x| x == "all");
     let cx = StripCtx { track, id, r, w, x0, inner_w, narrow, selected, views, all };
+    // Logic's order: the name plate on top, then the chain down to the fader.
+    let mut y = name_section(app, ui, &cx);
     // Preamp, instrument and object rows keep their height on every strip so sections line up;
     // their controls only appear on tracks with an input.
     y = preamp_section(app, ui, &cx, y);
@@ -223,7 +218,48 @@ fn strip(app: &mut SoundApp, ui: &mut Ui, id: TrackId, snap: Option<&MeterSnapsh
     y = pan_section(app, ui, &cx, y);
     y = toggle_rows(app, ui, &cx, y);
     fader_and_meter(app, ui, &cx, y, snap);
-    name_and_readout(app, ui, &cx);
+    volume_readout(app, ui, &cx);
+}
+
+/// The track's name plate at the top of the strip, over the colour bar, with its patch (or its
+/// kind) under it: Logic's strip header. Clicking selects the track, double-clicking renames it.
+fn name_section(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>) -> f32 {
+    let StripCtx { track, id, r, w, x0, inner_w, selected, .. } = *cx;
+    let t = Tokens::current();
+    let bar = Rect::from_min_size(pos2(r.min.x, r.min.y), vec2(w, 3.0));
+    ui.painter().rect_filled(bar, 0.0, rgb(track.color));
+    let nr = Rect::from_min_size(pos2(x0, bar.max.y + 3.0), vec2(inner_w, 18.0));
+    let fill = if selected { t.name_field.lerp_to_gamma(t.accent, 0.35) } else { t.name_field };
+    ui.painter().rect(nr, CornerRadius::same(3), fill, Stroke::new(1.0, t.border), StrokeKind::Inside);
+    ui.painter().with_clip_rect(nr.shrink(2.0)).text(nr.center(), Align2::CENTER_CENTER, &track.name, bold(11.5), t.text);
+    let nresp = ui.interact(nr, ui.scope_id().with(("strip_name", id.0)), Sense::click());
+    nresp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), crate::localized_format!("Track name for {}", track.name)));
+    if nresp.double_clicked() {
+        app.dialogs.open_rename_track(id, &track.name);
+    } else if nresp.clicked() {
+        crate::edit_window::click_track(app, id, ui.input(|i| i.modifiers), |_, t| !t.hidden && t.kind != TrackKind::Video);
+    }
+    nresp.context_menu(|ui| crate::edit_window::track_context_menu(app, ui, id));
+    // The patch the channel plays, as Logic puts it under the name, else the kind of channel it is.
+    let patch = track.instrument.as_ref().and_then(|i| plugin_info(&i.plugin)).map(|p| p.short_name.to_string());
+    let sub = patch.unwrap_or_else(|| crate::localization::text(kind_label(track.kind)).to_string());
+    let sub_r = Rect::from_min_max(nr.min, pos2(nr.max.x, nr.max.y + 18.0));
+    ui.painter().with_clip_rect(sub_r).text(pos2(nr.center().x, nr.max.y + 7.0), Align2::CENTER_CENTER, sub, bold(9.0), t.text_dim);
+    nr.max.y + 15.0
+}
+
+/// The name of a track kind, as a strip and the Edit window label it.
+fn kind_label(kind: TrackKind) -> &'static str {
+    match kind {
+        TrackKind::Audio => "audio",
+        TrackKind::Aux => "aux",
+        TrackKind::Master => "master",
+        TrackKind::Midi => "midi",
+        TrackKind::Instrument => "inst",
+        TrackKind::Vca => "vca",
+        TrackKind::Folder => "folder",
+        TrackKind::Video => "video",
+    }
 }
 
 /// Input gain stage ahead of the inserts (the track's trim).
@@ -300,28 +336,31 @@ fn object_section(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>, mut y: f32
     y
 }
 
-/// The insert and send sections.
+/// The insert and send stacks: one section each, five slots (ten when the second bank is shown),
+/// stacked as Logic stacks them rather than as a lettered row per slot.
 fn slot_sections(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>, mut y: f32) -> f32 {
     let StripCtx { track, narrow, x0, inner_w, .. } = *cx;
     let t = Tokens::current();
-    for (key, title, off, is_send) in [
-        ("inserts_ae", "INSERTS A-E", 0usize, false),
-        ("inserts_fj", "INSERTS F-J", 5, false),
-        ("sends_ae", "SENDS A-E", 0, true),
-        ("sends_fj", "SENDS F-J", 5, true),
-    ] {
-        if !cx.shows(key) {
+    for (title, first, second, is_send) in [("INSERTS", "inserts_ae", "inserts_fj", false), ("SENDS", "sends_ae", "sends_fj", true)] {
+        let mut slots: Vec<usize> = Vec::new();
+        if cx.shows(first) {
+            slots.extend(0..5);
+        }
+        if cx.shows(second) {
+            slots.extend(5..10);
+        }
+        if slots.is_empty() {
             continue;
         }
-        let sec = Rect::from_min_size(pos2(x0, y), vec2(inner_w, 16.0 + 5.0 * 17.0));
+        let sec = Rect::from_min_size(pos2(x0, y), vec2(inner_w, 16.0 + slots.len() as f32 * 17.0));
         inset(ui.painter(), sec, t.strip_section);
         section_label(ui, sec, title, narrow);
-        for k in 0..5 {
-            let sr = Rect::from_min_size(pos2(x0 + 2.0, sec.min.y + 15.0 + k as f32 * 17.0), vec2(inner_w - 4.0, 15.0));
+        for (row, slot) in slots.iter().enumerate() {
+            let sr = Rect::from_min_size(pos2(x0 + 2.0, sec.min.y + 15.0 + row as f32 * 17.0), vec2(inner_w - 4.0, 15.0));
             if is_send {
-                send_slot(app, ui, track, off + k, sr);
+                send_slot(app, ui, track, *slot, sr);
             } else {
-                insert_slot(app, ui, track, off + k, sr);
+                insert_slot(app, ui, track, *slot, sr);
             }
         }
         y = sec.max.y + 4.0;
@@ -639,12 +678,11 @@ fn fader_and_meter(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>, y: f32, s
     }
 }
 
-/// Volume readout, kind label and name plate.
-fn name_and_readout(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>) {
-    let StripCtx { track, id, x0, inner_w, r, w, selected, .. } = *cx;
+/// The volume readout under the fader.
+fn volume_readout(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>) {
+    let StripCtx { track, id, x0, inner_w, r, w, .. } = *cx;
     let t = Tokens::current();
-    // Volume readout and name.
-    let vr = Rect::from_min_size(pos2(x0 + 4.0, r.max.y - STRIP_FOOT_H + 4.0), vec2(inner_w - 8.0, 15.0));
+    let vr = Rect::from_min_size(pos2(x0 + 4.0, r.max.y - 21.0), vec2(inner_w - 8.0, 16.0));
     inset(ui.painter(), vr, t.counter_bg);
     let (_, entered) = editable_readout(
         ui,
@@ -661,34 +699,6 @@ fn name_and_readout(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>) {
     if let Some(db) = entered {
         let _ = app.engine.execute_merged("mix.volume", &json!({"track": id.0, "db": db}), &format!("fader:{}", id.0));
     }
-    let kind = match track.kind {
-        TrackKind::Audio => "audio",
-        TrackKind::Aux => "aux",
-        TrackKind::Master => "master",
-        TrackKind::Midi => "midi",
-        TrackKind::Instrument => "inst",
-        TrackKind::Vca => "vca",
-        TrackKind::Folder => "folder",
-        TrackKind::Video => "video",
-    };
-    ui.painter().text(pos2(vr.center().x, vr.max.y + 9.0), Align2::CENTER_CENTER, crate::localization::text(kind), regular(9.5), t.text_dim);
-    let nr = Rect::from_min_size(pos2(x0, r.max.y - 26.0), vec2(inner_w, 18.0));
-    ui.painter().rect(
-        nr,
-        CornerRadius::same(2),
-        if selected { t.accent.gamma_multiply(0.2) } else { t.name_field },
-        Stroke::new(1.0, t.border),
-        StrokeKind::Inside,
-    );
-    ui.painter().with_clip_rect(nr).text(nr.center(), Align2::CENTER_CENTER, &track.name, bold(12.0), t.text);
-    let nresp = ui.interact(nr, ui.scope_id().with(("strip_name", id.0)), Sense::click());
-    if nresp.clicked() {
-        crate::edit_window::click_track(app, id, ui.input(|i| i.modifiers), |_, t| !t.hidden && t.kind != TrackKind::Video);
-    }
-    if nresp.double_clicked() {
-        app.dialogs.open_rename_track(id, &track.name);
-    }
-    nresp.context_menu(|ui| crate::edit_window::track_context_menu(app, ui, id));
     if app.ui.mix_views.iter().any(|v| v == "color") {
         ui.painter().rect_filled(Rect::from_min_size(pos2(r.min.x, r.max.y - 5.0), vec2(w, 5.0)), 0.0, rgb(track.color));
     }

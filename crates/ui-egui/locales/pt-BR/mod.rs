@@ -847,6 +847,7 @@ fn menu_translate(source: &str) -> Option<&'static str> {
         "Views" => "Visualizações",
         "Automation mode for {}" => "Modo de automação da faixa {}",
         "Track view for {}" => "Visualização da faixa {}",
+        "Track name for {}" => "Nome da faixa {}",
         "BYPASSED" => "IGNORADO",
         "OBJECT" => "OBJETO",
         "Disable" => "Desativar",
