@@ -307,7 +307,9 @@ pub fn meter(ui: &Ui, r: Rect, level: f32, hold: f32, clip: bool) {
     let (amber, red) = (meter_pos(-12.0), meter_pos(-3.0));
     let zones = [(0.0, amber, t.meter_green), (amber, red, t.meter_yellow), (red, 1.0, t.meter_red)];
     let lit = level_pos(level);
-    let unlit = if t.meter_bg.intensity() > 0.5 { 0.08 } else { 0.18 };
+    // Unlit zones stay close to the meter's own dark, so a quiet channel reads as a dark bar and
+    // only the level itself carries colour.
+    let unlit = if t.meter_bg.intensity() > 0.5 { 0.06 } else { 0.09 };
     let mut mesh = Mesh::default();
     for (lo, hi, color) in zones {
         let top = lit.clamp(lo, hi);
@@ -379,39 +381,59 @@ pub fn fader_slot(r: Rect) -> Rect {
 /// A fader: returns the new dB value when dragged. `db` in -144..12. `name` is its accessible
 /// name; it must be unique enough that a label query picks one strip's control.
 pub fn fader(ui: &mut Ui, r: Rect, db: f32, id: egui::Id, name: &str) -> Option<f32> {
+    fader_draw(ui, r, db, id, name, true)
+}
+
+/// A channel strip's fader: Logic's wide cap in a rounded groove, with no dB scale beside it — the
+/// strip's meter sits there instead, bonded to the fader's edge.
+pub fn strip_fader(ui: &mut Ui, r: Rect, db: f32, id: egui::Id, name: &str) -> Option<f32> {
+    fader_draw(ui, r, db, id, name, false)
+}
+
+fn fader_draw(ui: &mut Ui, r: Rect, db: f32, id: egui::Id, name: &str, scale: bool) -> Option<f32> {
     let t = Tokens::current();
     let resp = ui.interact(r, id, Sense::click_and_drag());
     resp.widget_info(|| egui::WidgetInfo::slider(ui.is_enabled(), f64::from(db), name));
     let p = ui.painter();
     let slot = fader_slot(r);
-    let cap_w = (r.width() * 0.4).clamp(16.0, 18.0);
-    p.rect_filled(slot, 2.0, t.fader_track);
-    p.vline(slot.min.x + 0.5, slot.min.y + 1.0..=slot.max.y - 1.0, Stroke::new(1.0, Color32::from_black_alpha(120)));
-    p.vline(slot.max.x + 0.5, slot.min.y + 2.0..=slot.max.y - 2.0, Stroke::new(1.0, Color32::from_white_alpha(18)));
-    let numbers_x = slot.center().x - cap_w * 0.5 - 1.0;
-    let mut last = f32::NEG_INFINITY;
-    for mark in [12.0f32, 6.0, 0.0, -5.0, -10.0, -15.0, -20.0, -30.0, -40.0, -60.0] {
-        let y = slot.max.y - slot.height() * soundcraft_model::fader_db_to_pos(mark);
-        p.hline(slot.min.x - 6.0..=slot.min.x - 2.0, y, Stroke::new(1.0, t.text_dim.gamma_multiply(0.7)));
-        if numbers_x - r.min.x >= 10.0 && y - last >= 9.0 {
-            p.text(pos2(numbers_x, y), Align2::RIGHT_CENTER, format!("{}", mark.abs()), regular(8.0), t.text_dim);
-            last = y;
+    // A strip's fader fills its column with a broad cap and hugs the meter to its right; a popup's
+    // fader stays proportionate over its scale.
+    let cap_w = if scale { (r.width() * 0.42).clamp(18.0, 26.0) } else { (r.width() - 2.0).clamp(18.0, 30.0) };
+    let cx = if scale { slot.center().x } else { r.max.x - cap_w * 0.5 - 1.0 };
+    // A wide, rounded groove under the cap: Logic's fader track, not a hairline slot.
+    let groove_w = (cap_w * 0.34).clamp(6.0, 9.0);
+    let groove = Rect::from_center_size(pos2(cx, slot.center().y), vec2(groove_w, slot.height()));
+    p.rect_filled(groove, groove.width() * 0.5, t.fader_track);
+    p.vline(groove.min.x + 0.5, groove.min.y + 1.0..=groove.max.y - 1.0, Stroke::new(1.0, Color32::from_black_alpha(120)));
+    p.vline(groove.max.x + 0.5, groove.min.y + 2.0..=groove.max.y - 2.0, Stroke::new(1.0, Color32::from_white_alpha(18)));
+    // A single unity notch, so a strip still says where 0 dB is without a column of numbers.
+    if !scale {
+        let y0 = slot.max.y - slot.height() * soundcraft_model::fader_db_to_pos(0.0);
+        p.hline(groove.min.x - 3.0..=groove.max.x + 3.0, y0, Stroke::new(1.0, t.text_dim.gamma_multiply(0.85)));
+    }
+    if scale {
+        let numbers_x = slot.center().x - cap_w * 0.5 - 1.0;
+        let mut last = f32::NEG_INFINITY;
+        for mark in [12.0f32, 6.0, 0.0, -5.0, -10.0, -15.0, -20.0, -30.0, -40.0, -60.0] {
+            let y = slot.max.y - slot.height() * soundcraft_model::fader_db_to_pos(mark);
+            p.hline(slot.min.x - 6.0..=slot.min.x - 2.0, y, Stroke::new(1.0, t.text_dim.gamma_multiply(0.7)));
+            if numbers_x - r.min.x >= 10.0 && y - last >= 9.0 {
+                p.text(pos2(numbers_x, y), Align2::RIGHT_CENTER, format!("{}", mark.abs()), regular(8.0), t.text_dim);
+                last = y;
+            }
         }
     }
     let pos = soundcraft_model::fader_db_to_pos(db);
     let y = slot.max.y - slot.height() * pos;
-    let cap = Rect::from_center_size(pos2(slot.center().x, y), vec2(cap_w, FADER_CAP_H));
-    p.rect_filled(cap.translate(vec2(0.0, 2.0)).expand(1.0), 4.0, Color32::from_black_alpha(80));
+    let cap = Rect::from_center_size(pos2(cx, y), vec2(cap_w, FADER_CAP_H));
+    p.rect_filled(cap.translate(vec2(0.0, 2.0)).expand(1.0), 5.0, Color32::from_black_alpha(80));
     let g = Color32::from_gray;
-    p.rect_filled(cap, 3.0, g(34));
+    // Logic's cap: one soft light face over a hairline, a fine dark centre line, no two-tone split.
+    p.rect(cap, 5.0, g(148), Stroke::new(1.0, g(36)), StrokeKind::Inside);
     let face = cap.shrink(1.0);
-    rounded_vgradient(p, face, 2.0, g(236), g(104));
-    vgradient(p, Rect::from_x_y_ranges(face.x_range(), y + 1.0..=face.max.y - 2.0), g(214), g(150));
-    p.hline(face.min.x + 2.0..=face.max.x - 2.0, face.min.y + 1.5, Stroke::new(1.0, Color32::from_white_alpha(110)));
-    p.hline(face.x_range(), y, Stroke::new(2.0, g(30)));
-    for (x, dx) in [(cap.min.x, 2.5), (cap.max.x, -2.5)] {
-        p.add(egui::Shape::convex_polygon(vec![pos2(x, y - 3.0), pos2(x + dx, y), pos2(x, y + 3.0)], g(34), Stroke::NONE));
-    }
+    rounded_vgradient(p, face, 4.0, g(228), g(182));
+    p.hline(face.min.x + 3.0..=face.max.x - 3.0, y, Stroke::new(2.0, g(48)));
+    p.hline(face.min.x + 3.0..=face.max.x - 3.0, face.min.y + 1.5, Stroke::new(1.0, Color32::from_white_alpha(95)));
     if resp.double_clicked() || (resp.clicked() && ui.input(|i| i.modifiers.alt)) {
         return Some(0.0);
     }

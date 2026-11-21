@@ -3,7 +3,7 @@
 use crate::SoundApp;
 use crate::theme::{Tokens, bold, regular, rgb};
 use crate::widgets::{
-    PannerEdit, PannerSpeaker, SelectorLabels, db_text, fader, fader_slot, inset, meter, meter_scale, multi_meter, pan_knob, pan_text, rec_toggle,
+    PannerEdit, PannerSpeaker, SelectorLabels, db_text, fader, fader_slot, inset, meter, multi_meter, pan_knob, pan_text, rec_toggle,
     selector_box_named, surround_panner, text_toggle,
 };
 use egui::{Align2, Color32, CornerRadius, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
@@ -240,8 +240,10 @@ fn name_section(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>) -> f32 {
         crate::edit_window::click_track(app, id, ui.input(|i| i.modifiers), |_, t| !t.hidden && t.kind != TrackKind::Video);
     }
     nresp.context_menu(|ui| crate::edit_window::track_context_menu(app, ui, id));
-    // The patch the channel plays, as Logic puts it under the name, else the kind of channel it is.
-    let patch = track.instrument.as_ref().and_then(|i| plugin_info(&i.plugin)).map(|p| p.short_name.to_string());
+    // The patch under the name, as Logic puts it — unless the strip already shows the instrument
+    // slot, where the same name would read twice. Then the kind says what the channel is.
+    let patch =
+        if cx.shows("instruments") { None } else { track.instrument.as_ref().and_then(|i| plugin_info(&i.plugin)).map(|p| p.short_name.to_string()) };
     let sub = patch.unwrap_or_else(|| crate::localization::text(kind_label(track.kind)).to_string());
     let sub_r = Rect::from_min_max(nr.min, pos2(nr.max.x, nr.max.y + 18.0));
     ui.painter().with_clip_rect(sub_r).text(pos2(nr.center().x, nr.max.y + 7.0), Align2::CENTER_CENTER, sub, bold(9.0), t.text_dim);
@@ -641,22 +643,27 @@ fn toggle_rows(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>, mut y: f32) -
 
 /// The fader and its meter.
 fn fader_and_meter(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>, y: f32, snap: Option<&MeterSnapshot>) {
-    let StripCtx { track, id, narrow, x0, inner_w, r, .. } = *cx;
+    let StripCtx { track, id, x0, inner_w, r, .. } = *cx;
     let t = Tokens::current();
-    // Fader + meter.
+    // Fader and meter, as one block: the fader fills its column and the meter is bonded to its
+    // right edge, with no dB scale between them.
     let fh = (r.max.y - STRIP_FOOT_H - y).max(120.0);
     let wide_meter = (if track.kind == TrackKind::Master { app.engine.session().main_format() } else { track.format }).channels() > 2;
-    let fr = Rect::from_min_size(pos2(x0, y), vec2(inner_w * if wide_meter { 0.45 } else { 0.6 }, fh));
-    if let Some(db) = fader(ui, fr, track.mixer.volume_db, ui.scope_id().with(("fader", id.0)), &format!("{} level", track.name)) {
+    let meter_w = if wide_meter { (inner_w * 0.45).max(18.0) } else { 12.0 };
+    // The fader and meter are one centred block, not a fader stranded beside the strip's edge.
+    let fader_w = (inner_w - meter_w - 2.0).min(34.0);
+    let block_x = x0 + (inner_w - (fader_w + 2.0 + meter_w)) * 0.5;
+    let fr = Rect::from_min_size(pos2(block_x, y), vec2(fader_w, fh));
+    if let Some(db) =
+        crate::widgets::strip_fader(ui, fr, track.mixer.volume_db, ui.scope_id().with(("fader", id.0)), &format!("{} level", track.name))
+    {
         app.gesture = Some(crate::Gesture::Fader { track: id, start_db: track.mixer.volume_db });
         let _ = app.engine.execute_merged("mix.volume", &json!({"track": id.0, "db": db}), &format!("fader:{}", id.0));
     }
     let md = app.meters.get(&id).copied().unwrap_or_default();
     let slot = fader_slot(fr);
-    let mr = Rect::from_min_max(pos2(fr.max.x + 4.0, slot.min.y - 5.0), pos2(x0 + inner_w - 2.0, slot.max.y + if wide_meter { 17.0 } else { 1.0 }));
-    if !narrow && !wide_meter {
-        meter_scale(ui.painter(), mr, mr.min.x - 1.0);
-    }
+    let mr =
+        Rect::from_min_max(pos2(fr.max.x + 2.0, fr.min.y + 2.0), pos2(fr.max.x + 2.0 + meter_w, slot.max.y + if wide_meter { 17.0 } else { 0.0 }));
     let strip_fmt = if track.kind == TrackKind::Master { app.engine.session().main_format() } else { track.format };
     let all_chans = strip_fmt.channels().min(soundcraft_mix::MAX_CHANNELS);
     let chans = if track.kind == TrackKind::Master { 2 } else { track.channels().min(2) };
@@ -674,7 +681,8 @@ fn fader_and_meter(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>, y: f32, s
         meter(ui, mr, md.level[0], md.hold[0], md.clip);
     }
     if md.gr > 0.1 {
-        ui.painter().text(pos2(mr.center().x, mr.min.y - 3.0), Align2::CENTER_BOTTOM, format!("-{:.0}", md.gr), regular(8.0), t.meter_yellow);
+        // Gain reduction sits under the meter, clear of the pan and key rows above it.
+        ui.painter().text(pos2(mr.center().x, mr.max.y + 9.0), Align2::CENTER_CENTER, format!("-{:.0}", md.gr), regular(8.0), t.meter_yellow);
     }
 }
 

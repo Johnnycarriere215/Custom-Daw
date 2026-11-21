@@ -14,7 +14,7 @@ static PALETTE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 fn mix(mode: ThemeMode) -> Harness<'static, SoundApp> {
     let mut app = SoundApp::new(soundcraft_engine::demo::demo_engine(), None, Services::default());
     app.engine.session_mut().edit.selected_tracks.clear();
-    // Fader caps at the bottom, clear of the scale.
+    // Fader caps at the bottom of their travel, where a strip's blocks are easiest to compare.
     for track in &mut app.engine.session_mut().tracks {
         track.mixer.volume_db = -144.0;
     }
@@ -40,39 +40,15 @@ fn texts<'a>(output: &'a FullOutput, keep: impl Fn(&TextShape) -> bool + 'a) -> 
     })
 }
 
-fn contrast(a: Color32, b: Color32) -> f64 {
-    let luminance = |color: Color32| {
-        let linear = |channel: u8| {
-            let s = f64::from(channel) / 255.0;
-            if s <= 0.04045 { s / 12.92 } else { ((s + 0.055) / 1.055).powf(2.4) }
-        };
-        0.2126 * linear(color.r()) + 0.7152 * linear(color.g()) + 0.0722 * linear(color.b())
-    };
-    let (a, b) = (luminance(a), luminance(b));
-    (a.max(b) + 0.05) / (a.min(b) + 0.05)
-}
-
 #[test]
-fn fader_scale_numbers_are_readable_and_clear_of_their_ticks() {
+fn strips_carry_no_db_scale_beside_the_fader() {
+    // Logic puts the value in the strip's readout and the meter beside the fader; a column of dB
+    // numbers between them was the Pro Tools reading this replaced.
     let _palette = PALETTE.lock().unwrap_or_else(|e| e.into_inner());
-    for (mode, palette) in [(ThemeMode::Dark, Tokens::DARK), (ThemeMode::Light, Tokens::LIGHT)] {
+    for mode in [ThemeMode::Dark, ThemeMode::Light] {
         let harness = mix(mode);
-        let output = harness.output();
-        let numbers: Vec<_> =
-            texts(output, |t| t.galley.job.sections[0].format.font_id.size == 8.0 && SCALE.contains(&t.galley.job.text.as_str())).collect();
-        assert!(numbers.len() >= SCALE.len() * 2, "{mode:?}: found {} scale numbers", numbers.len());
-        for number in numbers {
-            let color = number.override_text_color.unwrap_or(number.galley.job.sections[0].format.color);
-            let ratio = contrast(color, palette.strip_bg);
-            assert!(ratio >= 4.5, "{mode:?}: scale number {:?} contrast {ratio:.2}:1", number.galley.job.text);
-            let glyphs = number.visual_bounding_rect();
-            for shape in &output.shapes {
-                if let Shape::LineSegment { points: [a, b], .. } = &shape.shape {
-                    let crosses = a.y == b.y && glyphs.y_range().contains(a.y) && a.x.min(b.x) < glyphs.max.x && a.x.max(b.x) > glyphs.min.x;
-                    assert!(!crosses, "{mode:?}: a tick runs through {:?}", number.galley.job.text);
-                }
-            }
-        }
+        let numbers = texts(harness.output(), |t| t.galley.job.sections[0].format.font_id.size == 8.0 && SCALE.contains(&t.galley.job.text.as_str()));
+        assert_eq!(numbers.count(), 0, "{mode:?}: the fader scale is still painted in the strips");
     }
 }
 
@@ -87,17 +63,54 @@ fn stereo_strips_line_up_with_mono_strips() {
 }
 
 #[test]
-fn the_meter_starts_level_with_the_top_of_the_faders_travel() {
+fn the_meter_is_bonded_to_the_faders_edge_and_spans_its_travel() {
     let _palette = PALETTE.lock().unwrap_or_else(|e| e.into_inner());
     let harness = mix(ThemeMode::Dark);
-    let numbers: Vec<_> = texts(harness.output(), |t| t.galley.job.sections[0].format.font_id.size == 8.0)
-        .map(|t| (t.galley.job.text.as_str(), t.galley.rect.translate(t.pos.to_vec2())))
+    let palette = Tokens::DARK;
+    let rects = |fill: Color32| -> Vec<egui::Rect> {
+        harness
+            .output()
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                Shape::Rect(r) if r.fill == fill => Some(r.rect),
+                _ => None,
+            })
+            .collect()
+    };
+    let grooves = rects(palette.fader_track);
+    let meters: Vec<_> = rects(palette.meter_bg).into_iter().filter(|r| r.height() > 60.0).collect();
+    // The cap's face is the one 40 pt mesh in the strip; its right edge is what the eye bonds to the meter.
+    let caps: Vec<_> = harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|s| match &s.shape {
+            // The cap's face is the only ~38 pt tall mesh in a strip.
+            Shape::Mesh(mesh) if (mesh.calc_bounds().height() - 38.0).abs() < 2.5 => Some(mesh.calc_bounds()),
+            _ => None,
+        })
         .collect();
-    let fader_tops: Vec<_> = numbers.iter().filter(|(text, _)| *text == "12").map(|(_, r)| *r).collect();
-    assert!(fader_tops.len() >= 6, "found {} fader scales", fader_tops.len());
-    for top in fader_tops {
-        let meter_top = numbers.iter().find(|(text, r)| *text == "0" && r.min.x > top.max.x + 16.0 && r.min.x < top.max.x + 60.0);
-        assert!(meter_top.is_some_and(|(_, r)| (r.center().y - top.center().y).abs() < 0.5), "meter scale beside {top:?}: {meter_top:?}");
+    assert!(
+        grooves.len() >= 6 && meters.len() >= 6 && caps.len() >= 6,
+        "found {} grooves, {} meters, {} caps",
+        grooves.len(),
+        meters.len(),
+        caps.len()
+    );
+    for cap in caps {
+        let meter = meters
+            .iter()
+            .filter(|m| m.min.x > cap.max.x && m.min.x - cap.max.x < 10.0)
+            .min_by(|a, b| (a.min.x - cap.max.x).total_cmp(&(b.min.x - cap.max.x)))
+            .unwrap_or_else(|| panic!("no meter beside the fader cap at {cap:?}"));
+        assert!(meter.min.x - cap.max.x <= 4.0, "the meter floats {:.1} pt off the fader cap", meter.min.x - cap.max.x);
+        // The cap's centre is the travel's end, so the meter runs from above the cap down to it.
+        assert!(meter.min.y < cap.min.y && meter.max.y >= cap.center().y - 0.5, "the meter must span the fader's travel: {meter:?} vs {cap:?}");
+    }
+    for groove in grooves {
+        let meter = meters.iter().filter(|m| m.min.x > groove.max.x).min_by(|a, b| a.min.x.total_cmp(&b.min.x)).expect("a meter in the strip");
+        assert!(meter.min.y < groove.min.y && meter.max.y >= groove.max.y - 0.5, "the meter spans the groove: {meter:?} vs {groove:?}");
     }
 }
 
