@@ -1,0 +1,71 @@
+name: Desktop artifacts
+
+# Builds the macOS and Linux apps on their own runners (they can't be cross-built from Windows) and
+# attaches them to an existing release. The Windows artifacts come from
+# packaging/windows/package.ps1; the signed pipeline for tagged releases is Release (release.yml).
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to attach the artifacts to"
+        required: true
+        default: "v0.20.1"
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ inputs.tag }}
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      # Same native libraries as the CI gate; the AppImage needs no libfuse (static runtime).
+      - name: Native libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxcb1-dev libxcursor-dev \
+            libxrandr-dev libxi-dev libfontconfig1-dev libfreetype-dev mesa-vulkan-drivers \
+            libgl1-mesa-dev libasound2-dev zsync desktop-file-utils appstream
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build the Linux app
+        run: packaging/linux/package.sh --formats "appimage tar"
+
+      - name: Show the artifacts
+        run: ls -l dist/release && sha256sum dist/release/soundcraft-*-linux-*
+
+      - name: Attach to the release
+        run: gh release upload "$TAG" dist/release/soundcraft-*-linux-* --clobber
+
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+
+      # Ad-hoc signing (no Apple certificate here), so the DMG is not notarized: macOS asks for
+      # confirmation on first launch. package.sh lipos both arches into one universal app.
+      - name: Build the macOS app
+        run: packaging/macos/package.sh --arch universal
+
+      - name: Show the artifacts
+        run: ls -l dist/release && shasum -a 256 dist/release/soundcraft-0.20.1-macos-universal.dmg dist/release/soundcraft-cli-0.20.1-macos-universal.zip
+
+      - name: Attach to the release
+        run: |
+          gh release upload "$TAG" \
+            dist/release/soundcraft-0.20.1-macos-universal.dmg \
+            dist/release/soundcraft-cli-0.20.1-macos-universal.zip \
+            --clobber
