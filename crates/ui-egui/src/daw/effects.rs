@@ -61,6 +61,69 @@ pub fn add(app: &mut SoundApp, id: TrackId, plugin: &str) {
     }
 }
 
+/// The name an effect is shown by: the friendly list's, else the plugin's short name.
+fn effect_name(plugin: &str) -> String {
+    if let Some(effect) = EFFECTS.iter().find(|e| e.plugin == plugin) {
+        return effect.name.to_owned();
+    }
+    crate::mix_window::plugin_info(plugin).map_or_else(|| plugin.to_owned(), |p| p.short_name.to_owned())
+}
+
+/// The effects a track already has, by slot.
+fn current(app: &SoundApp, id: TrackId) -> Vec<(usize, String)> {
+    app.engine
+        .session()
+        .track(id)
+        .map(|t| t.mixer.inserts.iter().enumerate().filter_map(|(slot, ins)| ins.as_ref().map(|i| (slot, i.plugin.clone()))).collect())
+        .unwrap_or_default()
+}
+
+/// The panel on a track header's FX key: what the track has, with a click to open or remove each
+/// one, and the effects to add below it. Adding leaves the panel open, so the new effect appears in
+/// the list right where it was clicked.
+pub fn panel(app: &mut SoundApp, ui: &mut Ui, id: TrackId) {
+    ui.set_min_width(240.0);
+    let effects = current(app, id);
+    ui.label(egui::RichText::new(text("On this track")).font(bold(12.0)));
+    if effects.is_empty() {
+        ui.weak(text("No effects yet"));
+    }
+    for (slot, plugin) in effects {
+        ui.horizontal(|ui| {
+            if ui.button(effect_name(&plugin)).on_hover_text(text("Open its window")).clicked() {
+                app.pending_open = Some((id, slot));
+                ui.close();
+            }
+            if crate::widgets::close_button(ui, "Remove effect").clicked() {
+                if let Err(e) = app.run("mix.insert_remove", json!({"track": id.0, "slot": slot})) {
+                    app.ui.status = e;
+                }
+            }
+        });
+    }
+    ui.separator();
+    ui.label(egui::RichText::new(text("Add an effect")).font(bold(12.0)));
+    for effect in EFFECTS {
+        if ui.button(effect.name).on_hover_text(effect.about).clicked() {
+            add(app, id, effect.plugin);
+        }
+    }
+    match free_slot(app, id) {
+        Some(slot) => {
+            if ui
+                .button(text("More effects…"))
+                .on_hover_text(text("Every built-in and installed plugin, by category"))
+                .clicked()
+            {
+                crate::mix_window::plugin_menu(app, ui, id, slot, false);
+            }
+        }
+        None => {
+            ui.weak(text("Every effect slot on this track is in use"));
+        }
+    }
+}
+
 /// The list itself: an effect per row, then the full plugin picker for anything not named here.
 pub fn menu(app: &mut SoundApp, ui: &mut Ui, id: TrackId) {
     ui.label(egui::RichText::new(text("Add an effect")).font(bold(12.0)));

@@ -26,6 +26,7 @@ pub(super) fn track_header(app: &mut SoundApp, ui: &mut Ui, track: &Track, head:
     channel_row(app, ui, track, head);
     playlist_menu(app, ui, track, head, head_bg);
     toggle_keys(app, ui, track, head);
+    fx_key(app, ui, track, head);
     // The detail row of a tall header, then the compact bottom row of selectors.
     field_row(app, ui, track, head, head_bg);
     voice_row(app, ui, track, head);
@@ -255,6 +256,30 @@ fn toggle_keys(app: &mut SoundApp, ui: &mut Ui, track: &Track, head: Rect) {
             }
         }
     }
+}
+
+/// The FX key beside the R/I/S/M keys: what the track has, and the list to add, open or remove an
+/// effect without leaving the header. It sits in the space the four keys leave free.
+fn fx_key(app: &mut SoundApp, ui: &mut Ui, track: &Track, head: Rect) {
+    if head.height() < 37.0 {
+        return;
+    }
+    let t = Tokens::current();
+    let id = track.id;
+    let count = track.mixer.inserts.iter().flatten().count();
+    let r = Rect::from_min_size(pos2(head.min.x + 78.0, head.min.y + 21.0), vec2(48.0, 13.0));
+    let name = crate::localized_format!("Effects for {} ({} added)", track.name, count);
+    let resp = ui.interact(r, ui.scope_id().with(("fx", id.0)), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), &name));
+    // Tinted with the accent once something is on the track, so a track with effects reads as one.
+    let face = if count > 0 { t.button.lerp_to_gamma(t.accent, 0.4) } else { t.button };
+    crate::widgets::key(ui.painter(), r, &resp, face);
+    let label: String = if count == 0 { crate::localization::text("Add FX").to_owned() } else { format!("FX {count}") };
+    let ink = if count > 0 { t.text } else { t.text_dim };
+    ui.painter().text(r.center(), Align2::CENTER_CENTER, label, bold(9.0), ink);
+    egui::Popup::menu(&resp.on_hover_text(crate::localization::text("Add or change this track's effects")))
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| crate::daw::effects::panel(app, ui, id));
 }
 
 /// Where a track header's keys sit, in the header's own coordinates: Record, Input, Solo, Mute.

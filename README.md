@@ -119,9 +119,10 @@ where things are.
   follows your fingers and pinch-to-zoom around the pointer; undo for everything.
 - **Mixing:** fader and pan with automation, pre/post sends, busses, aux inputs, master faders,
   VCA masters, routing folders, solo modes, mute and solo groups, phase invert and trim, clip
-  effects, and automatic plugin delay compensation. **Add effect** on the DAW bar (or a track
-  header's menu) lists reverb, delay, chorus, compression and the other everyday effects in plain
-  language and puts the one you pick on the track's next free insert, window open.
+  effects, and automatic plugin delay compensation. Each track header carries an **FX** key
+  beside **R I S M** that lists the track's effects (click to open, × to remove) and the ones to
+  add; **Add effect** on the DAW bar (or a track header's menu) does the same from the top of the
+  window. Adding a reverb, delay or chorus puts it on the next free insert with its window open.
 - **Automation:** volume, pan, mute, send and every plugin parameter; Write, Touch, Latch and
   Trim passes recorded live from the faders; thin, glide, coalesce and convert to clip gain.
 - **Plugins:** 7-band and 1-band EQ, compressor/limiter, expander/gate, de-esser, maximizer,
@@ -189,7 +190,8 @@ field you click. A new row starts with its count focused and selected; Enter cre
 
 Plug a keyboard in. A **MIDI keyboard** strip appears under the DAW bar; click the picker, choose
 one of the fourteen keyboard sounds, and it makes (or reuses) an instrument track, loads the sound,
-monitors it and opens the on-screen keys. Play: the keyboard is heard through the track's
+monitors it and opens the on-screen keys. The keys window and the strip both have **◀ ▶** to step
+through the sounds and kits without opening a menu. Play: the keyboard is heard through the track's
 instrument, and a record pass turns what you play into a MIDI clip. The sounds are settings for
 the built-in Subtractive Synth, not recordings.
 

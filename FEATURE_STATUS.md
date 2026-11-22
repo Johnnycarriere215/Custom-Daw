@@ -44,7 +44,7 @@ Legend: **Present** · **Partial** · **Missing** · **Blocked** (cannot be veri
 | Requested | Status | Notes |
 |---|---|---|
 | Channel strip, fader, pan, mute/solo, phase | **Present** (unverified) | `mix_window` |
-| Inserts, sends, buses, sidechain | **Partial** | inserts/sends/buses exist, with a plain-language **Add effect** list on the DAW bar and every track's menu that fills the next free insert and opens it; sidechain routing needs checking |
+| Inserts, sends, buses, sidechain | **Partial** | inserts/sends/buses exist, with an **FX** key on every track header that lists the track's effects (open or remove) and the ones to add, plus a plain-language **Add effect** list on the DAW bar and every track's menu; both fill the next free insert and open it; sidechain routing needs checking |
 | Built-in processors (EQ, comp, limiter, gate, reverb, delay, …) | **Present** (unverified) | 27 built-in processors per `docs/roadmap.md` |
 | Multiple physical outputs | **Missing** | device I/O is one default pair |
 | Export WAV/AIFF/FLAC, stems, mono/stereo | **Present** (unverified) | bounce commands; MP3 not supported by the encoder set |
@@ -101,7 +101,7 @@ Legend: **Present** · **Partial** · **Missing** · **Blocked** (cannot be veri
 | Product name and brand assets | **Done** | `design/brand/`, DAW bar, app menu, window title, About |
 | Design tokens (dark/light/accent/density) | **Done** | `design/brand/tokens.css`, `theme.rs` |
 | Named palettes: Bright (default), Dark, Light, QWorkspace, Midnight, System | **Done, tested** | `theme.rs` (`Palette`, `Tokens::BRIGHT`/`QWORKSPACE`/`MIDNIGHT`) |
-| MIDI keyboard strip: detect device, one-click keyboard sound, playable on-screen keys; drum-kit and synthesised-tabla picker with on-screen pads | **Done, builds on Windows** | `daw/keyboard.rs`, `panels/windows.rs`, `dsp/plugins/drums.rs` |
+| MIDI keyboard strip: detect device, one-click keyboard sound, playable on-screen keys, ◀ ▶ sound stepper; drum-kit and synthesised-tabla picker with on-screen pads | **Done, builds on Windows** | `daw/keyboard.rs`, `panels/windows.rs`, `dsp/plugins/drums.rs` |
 | Volume slider and pan knob in tall track headers | **Done, tested** | `edit_window/header.rs` |
 | Original icon family (24-unit grid, rounded strokes) replacing the inherited set | **Done, tested** | `icons.rs`, `daw/chrome.rs` |
 | User manual kept current with each change | **Done** | `docs/manual.md`, `AGENTS.md` |

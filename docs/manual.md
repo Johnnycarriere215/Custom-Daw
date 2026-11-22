@@ -83,6 +83,10 @@ This is the shortest path from "keyboard on the desk" to "sound coming out":
    Keyboard** window.
 5. Play. Your keyboard is heard through the track, and the on-screen keys play too: click and hold
    a key, and use **− / +** for the octave.
+6. Change sound from the keyboard itself: the window's **Sound** row has **◀ ▶** to step through
+   every sound and then every kit, wrapping round, and clicking the name opens the full list. The
+   strip under the DAW bar has the same pair beside the picker, so the sound changes with one
+   click and no menu.
 
 **Pads and drum kits.** A pad controller is set up the same way. The same picker has **Drum kits
 for the pads**: Standard Kit (a plain acoustic kit to start with), Studio Kit, Big Room, Dusty
@@ -154,8 +158,14 @@ The **Mixer** button in the DAW bar floats the mixer over Studio; **Window › M
 main window to it, and **⌘=** / `Ctrl+=` toggles Edit/Mix. Each strip has inserts, sends, I/O,
 pan, fader, meter, mute, solo, record and automation mode.
 
-**Add an effect.** Select a track, then click **Add effect** in the DAW bar (or right-click any
-track header and choose **Add an Effect…**). The list says what each effect does rather than what
+**Add an effect.** Every track header has an **FX** key beside its **R I S M** keys: it reads
+**Add FX** while the track is dry and **FX 2** once it carries two effects. Click it and the panel
+shows what is on the track — click an effect's name to open its window, its **×** to remove it —
+and the effects to add below, right there beside the header. Adding leaves the panel open so you
+see it appear.
+
+You can also select a track and click **Add effect** in the DAW bar, or right-click any track
+header and choose **Add an Effect…**. The list says what each effect does rather than what
 it is called: **Reverb**, **Plate Reverb**, **Delay**, **Chorus**, **Phaser**, **Compressor**,
 **EQ**, **Saturation**, **Gate**. Pick one and it drops onto the track's next free insert and opens
 its window, so you can hear it and adjust it at once; the reverb arrives at a gentle 25–30% mix,

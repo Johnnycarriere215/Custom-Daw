@@ -520,10 +520,49 @@ pub fn target(app: &SoundApp) -> Option<TrackId> {
         .or_else(|| s.tracks.iter().find(|t| t.kind == TrackKind::Instrument && !t.inactive).map(|t| t.id))
 }
 
-/// The sound the target track plays, if it is one of ours.
+/// The sound the target track plays, if it is one of ours, read back from its settings so the
+/// picker stays right on a track that was renamed.
 fn current_sound(app: &SoundApp) -> Option<&'static Sound> {
-    let track = target(app).and_then(|id| app.engine.session().track(id))?;
-    SOUNDS.iter().find(|s| s.name == track.name)
+    let ins = app.engine.session().track(target(app)?)?.instrument.as_ref()?;
+    if ins.plugin != "subtractive_synth" {
+        return None;
+    }
+    let info = soundcraft_dsp::plugin_info("subtractive_synth")?;
+    SOUNDS.iter().find(|sound| {
+        sound.params.iter().all(|(id, value)| {
+            let default = info.param(id).map_or(0.0, |p| p.default);
+            (ins.params.get(*id).copied().unwrap_or(default) - value).abs() < 0.01
+        })
+    })
+}
+
+/// Where the picker sits in the step order: the keyboard sounds, then the kits.
+fn current_index(app: &SoundApp) -> Option<usize> {
+    if let Some(kit) = current_kit(app) {
+        return KITS.iter().position(|k| k.name == kit.name).map(|i| SOUNDS.len() + i);
+    }
+    current_sound(app).and_then(|sound| SOUNDS.iter().position(|s| s.name == sound.name))
+}
+
+/// Step to the next or previous sound or kit and make it playable, wrapping at the ends, so the
+/// player changes sound from the keys without opening the picker.
+pub fn step(app: &mut SoundApp, forward: bool) {
+    let total = SOUNDS.len() + KITS.len();
+    let next = match current_index(app) {
+        Some(i) => {
+            if forward {
+                (i + 1) % total
+            } else {
+                (i + total - 1) % total
+            }
+        }
+        None => 0,
+    };
+    if next < SOUNDS.len() {
+        start(app, &SOUNDS[next]);
+    } else if let Some(kit) = KITS.get(next - SOUNDS.len()) {
+        start_kit(app, kit);
+    }
 }
 
 /// Whether `id` plays a drum kit.
@@ -695,42 +734,54 @@ pub fn strip(app: &mut SoundApp, ui: &mut Ui) {
                     let pick = pick_label(app);
                     let label = pick.clone().unwrap_or_else(|| text("Pick a sound or kit").to_owned());
                     let resp = pill(ui, &label, pick.is_some(), true).on_hover_text(text("Pick a sound for the keys or a kit for the pads"));
-                    egui::Popup::menu(&resp).close_behavior(egui::PopupCloseBehavior::CloseOnClick).show(|ui| {
-                        ui.label(RichText::new(text("Keyboard sounds")).font(bold(12.0)));
-                        for sound in SOUNDS {
-                            if ui.button(sound.name).on_hover_text(sound.about).clicked() {
-                                start(app, sound);
-                                ui.close();
-                            }
-                        }
-                        ui.separator();
-                        ui.label(RichText::new(text("Drum kits for the pads")).font(bold(12.0)));
-                        for kit in KITS {
-                            if ui.button(kit.name).on_hover_text(kit.about).clicked() {
-                                start_kit(app, kit);
-                                ui.close();
-                            }
-                        }
-                        ui.separator();
-                        if let Some(id) = target(app)
-                            && ui.button(text("More instruments…")).clicked()
-                        {
-                            // The Mixer's own picker, so hosted plugins are here too.
-                            app.ui.plugin_windows.push((id, soundcraft_mix::INSTRUMENT_SLOT));
-                            ui.close();
-                        }
-                        if ui
-                            .button(text("My own sample…"))
-                            .on_hover_text(text("The Sampler plays one audio file across the pads and keys. This replaces the sound on the track."))
-                            .clicked()
-                        {
-                            use_own_sample(app);
-                            ui.close();
-                        }
-                    });
+                    egui::Popup::menu(&resp).close_behavior(egui::PopupCloseBehavior::CloseOnClick).show(|ui| pick_menu(app, ui));
+                    ui.add_space(4.0);
+                    // The same stepper as the window, so a sound changes in one click from here too.
+                    if ui.small_button("▶").on_hover_text(text("Next sound")).clicked() {
+                        step(app, true);
+                    }
+                    if ui.small_button("◀").on_hover_text(text("Previous sound")).clicked() {
+                        step(app, false);
+                    }
                 });
             });
         });
+}
+
+/// Everything the picker offers, shared by the strip and the keys window: the keyboard sounds,
+/// the kits for the pads, and the way out to hosted instruments and a sample of your own.
+fn pick_menu(app: &mut SoundApp, ui: &mut Ui) {
+    ui.label(RichText::new(text("Keyboard sounds")).font(bold(12.0)));
+    for sound in SOUNDS {
+        if ui.button(sound.name).on_hover_text(sound.about).clicked() {
+            start(app, sound);
+            ui.close();
+        }
+    }
+    ui.separator();
+    ui.label(RichText::new(text("Drum kits for the pads")).font(bold(12.0)));
+    for kit in KITS {
+        if ui.button(kit.name).on_hover_text(kit.about).clicked() {
+            start_kit(app, kit);
+            ui.close();
+        }
+    }
+    ui.separator();
+    if let Some(id) = target(app)
+        && ui.button(text("More instruments…")).clicked()
+    {
+        // The Mixer's own picker, so hosted plugins are here too.
+        app.ui.plugin_windows.push((id, soundcraft_mix::INSTRUMENT_SLOT));
+        ui.close();
+    }
+    if ui
+        .button(text("My own sample…"))
+        .on_hover_text(text("The Sampler plays one audio file across the pads and keys. This replaces the sound on the track."))
+        .clicked()
+    {
+        use_own_sample(app);
+        ui.close();
+    }
 }
 
 /// A tiny piano: five white keys and three black ones.
@@ -766,6 +817,20 @@ pub fn keys_panel(app: &mut SoundApp, ui: &mut Ui) {
             }
             ui.data_mut(|d| d.insert_temp(egui::Id::unique("keys-octave"), octave));
         });
+    });
+    ui.add_space(2.0);
+    // The sound itself, one click away: step through every preset, or open the list from its name.
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(text("Sound")).font(regular(11.0)).color(t.text_dim));
+        if ui.small_button("◀").on_hover_text(text("Previous sound")).clicked() {
+            step(app, false);
+        }
+        let label = pick_label(app).unwrap_or_else(|| text("Pick a sound or kit").to_owned());
+        let resp = pill(ui, &label, true, true).on_hover_text(text("Pick a sound for the keys or a kit for the pads"));
+        egui::Popup::menu(&resp).close_behavior(egui::PopupCloseBehavior::CloseOnClick).show(|ui| pick_menu(app, ui));
+        if ui.small_button("▶").on_hover_text(text("Next sound")).clicked() {
+            step(app, true);
+        }
     });
     ui.add_space(4.0);
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width().max(400.0), 86.0), Sense::click_and_drag());
@@ -973,6 +1038,24 @@ mod tests {
         assert!(track.mixer.input_monitor, "pads must be heard without arming record");
         assert!(app.ui.show_midi_keyboard, "the pads open");
         assert_eq!(current_kit(&app).map(|k| k.name), Some(KITS[3].name), "the picker reads back the kit it set");
+    }
+
+    /// The stepper in the keys window must walk every sound and then every kit, and wrap, so a
+    /// player never has to open the picker to change sound.
+    #[test]
+    fn stepping_walks_every_sound_then_every_kit_and_wraps() {
+        let _palette = crate::theme::lock_test_palette();
+        let mut app = SoundApp::new(soundcraft_engine::Engine::default(), None, crate::Services::default());
+        start(&mut app, &SOUNDS[0]);
+        let mut seen = vec![pick_label(&app).expect("a sound")];
+        for _ in 1..SOUNDS.len() + KITS.len() {
+            step(&mut app, true);
+            seen.push(pick_label(&app).expect("a sound or kit"));
+        }
+        let want: Vec<String> = SOUNDS.iter().map(|s| s.name.to_owned()).chain(KITS.iter().map(|k| k.name.to_owned())).collect();
+        assert_eq!(seen, want);
+        step(&mut app, true);
+        assert_eq!(pick_label(&app).as_deref(), Some(SOUNDS[0].name), "the stepper wraps");
     }
 
     /// The one-click path has to leave something playable: an instrument track, the chosen sound,
