@@ -2102,6 +2102,8 @@ fn menu_translate(source: &str) -> Option<&'static str> {
         "Open its window" => "Abrir a janela dele",
         "Remove effect" => "Remover efeito",
         "Sound" => "Som",
+        "Edit sound" => "Editar som",
+        "Open this sound's controls: tone, envelope, tune" => "Abrir os controles deste som: timbre, envelope, afinação",
         "Previous sound" => "Som anterior",
         "Next sound" => "Próximo som",
         "Add effect" => "Adicionar efeito",

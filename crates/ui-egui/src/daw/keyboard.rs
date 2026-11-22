@@ -831,6 +831,19 @@ pub fn keys_panel(app: &mut SoundApp, ui: &mut Ui) {
         if ui.small_button("▶").on_hover_text(text("Next sound")).clicked() {
             step(app, true);
         }
+        ui.add_space(6.0);
+        // The sound's own controls, without leaving the keys: the plugin window floats, so the
+        // keys stay playable while a knob is turned.
+        if let Some(id) = target
+            && pill(ui, text("Edit sound"), false, true)
+                .on_hover_text(text("Open this sound's controls: tone, envelope, tune"))
+                .clicked()
+        {
+            let slot = soundcraft_mix::INSTRUMENT_SLOT;
+            if !app.ui.plugin_windows.contains(&(id, slot)) {
+                app.ui.plugin_windows.push((id, slot));
+            }
+        }
     });
     ui.add_space(4.0);
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width().max(400.0), 86.0), Sense::click_and_drag());

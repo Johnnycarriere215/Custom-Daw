@@ -87,6 +87,10 @@ This is the shortest path from "keyboard on the desk" to "sound coming out":
    every sound and then every kit, wrapping round, and clicking the name opens the full list. The
    strip under the DAW bar has the same pair beside the picker, so the sound changes with one
    click and no menu.
+7. **Edit sound** on that row opens the sound's own controls — tone, cutoff, envelope, tuning for a
+   synth; kick, snare and hat settings or the **Kit** choice for drums — in a floating window. It
+   stays open beside the keys, so you can play while you turn knobs, and every change is one undo
+   step.
 
 **Pads and drum kits.** A pad controller is set up the same way. The same picker has **Drum kits
 for the pads**: Standard Kit (a plain acoustic kit to start with), Studio Kit, Big Room, Dusty

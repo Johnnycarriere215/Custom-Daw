@@ -191,7 +191,8 @@ field you click. A new row starts with its count focused and selected; Enter cre
 Plug a keyboard in. A **MIDI keyboard** strip appears under the DAW bar; click the picker, choose
 one of the fourteen keyboard sounds, and it makes (or reuses) an instrument track, loads the sound,
 monitors it and opens the on-screen keys. The keys window and the strip both have **◀ ▶** to step
-through the sounds and kits without opening a menu. Play: the keyboard is heard through the track's
+through the sounds and kits without opening a menu, and **Edit sound** opens the preset's own
+controls beside the keys. Play: the keyboard is heard through the track's
 instrument, and a record pass turns what you play into a MIDI clip. The sounds are settings for
 the built-in Subtractive Synth, not recordings.
 
