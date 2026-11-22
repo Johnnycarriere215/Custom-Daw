@@ -2102,6 +2102,8 @@ fn menu_translate(source: &str) -> Option<&'static str> {
         "Open its window" => "Abrir a janela dele",
         "Remove effect" => "Remover efeito",
         "Sound" => "Som",
+        "Recording on {} only" => "Gravando só em {}",
+        "the earlier take on that track is kept on its own playlist" => "a gravação anterior dessa faixa fica na própria playlist dela",
         "Edit sound" => "Editar som",
         "Open this sound's controls: tone, envelope, tune" => "Abrir os controles deste som: timbre, envelope, afinação",
         "Previous sound" => "Som anterior",

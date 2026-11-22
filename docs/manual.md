@@ -145,6 +145,20 @@ are honest starting points, not a sampled grand piano, a sampled kit or a record
 2. Click **I** to monitor, **R** to arm.
 3. Press record, play, press stop. Each pass with loop recording makes its own playlist take.
 
+**Recording follows the track you selected.** With MIDI or instrument tracks selected and none of
+them in record, pressing record puts the selected track in record and takes the other MIDI tracks
+out of it. The part you are about to play therefore lands on the track you picked, not on the one an
+earlier pass left armed; the **R** keys on the headers show the switch, and the status line names
+the track.
+
+**Nothing already recorded is replaced.** A pass over a track that already holds material there puts
+the new clip on a playlist of its own and switches to it, so the earlier take stays on the playlist
+before it (the track's playlist menu reaches it). Loop recording does the same for every pass.
+
+To overlay parts: record the first part, add a track (**Track › New…** or the **+** on the Home
+screen), click its header to select it, pick its sound, and record again. The first part keeps
+playing while you record the second.
+
 Input monitoring runs through the full channel strip, so you hear the inserts while you play.
 
 ## 7. Edit MIDI

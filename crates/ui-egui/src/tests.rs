@@ -116,6 +116,25 @@ fn record_with_nothing_armed_says_what_to_do() {
 }
 
 #[test]
+fn recording_follows_the_track_you_selected() {
+    let mut app = SoundApp::new(soundcraft_engine::Engine::default(), None, Services::default());
+    app.run("track.new", json!({"kind": "instrument", "name": "Piano"})).unwrap();
+    app.run("track.new", json!({"kind": "instrument", "name": "Strings"})).unwrap();
+    let ids: Vec<u64> = app.engine.session().tracks.iter().map(|t| t.id.0).collect();
+    // One part on Piano left its record key on; the user now picks Strings and records again.
+    app.run("mix.record_arm", json!({"tracks": [ids[0]], "value": true})).unwrap();
+    app.run("edit.select", json!({"tracks": [ids[1]], "exact": true})).unwrap();
+    assert_eq!(app.follow_selection_for_recording().as_deref(), Some("Strings"));
+    let armed: Vec<&str> = app.engine.session().tracks.iter().filter(|t| t.mixer.record_arm).map(|t| t.name.as_str()).collect();
+    assert_eq!(armed, ["Strings"], "the second part cannot land on the first track");
+    // A track the user put in record on purpose keeps its key: nothing to change.
+    assert_eq!(app.follow_selection_for_recording(), None);
+    // A selection with nothing recordable in it changes nothing either.
+    app.run("edit.select", json!({"tracks": [], "exact": true})).unwrap();
+    assert_eq!(app.follow_selection_for_recording(), None);
+}
+
+#[test]
 fn a_hidden_window_still_autosaves() {
     let dir = std::env::temp_dir().join(format!("soundcraft-hidden-autosave-{}", std::process::id()));
     let mut app = SoundApp::new(soundcraft_engine::demo::demo_engine(), None, Services::default());

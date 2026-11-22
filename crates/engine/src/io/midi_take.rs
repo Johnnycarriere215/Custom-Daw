@@ -2,7 +2,7 @@
 
 use super::{Clip, Engine, Range, Samples, Session, TrackId, TrackKind};
 use soundcraft_midi::{CtrlEvent, CtrlKind, Note, Sequence};
-use soundcraft_model::{ClipId, MidiInput, Route};
+use soundcraft_model::{ClipId, MidiInput, Playlist, Route};
 use std::collections::HashMap;
 
 /// A MIDI message played during a record pass, at its timeline position; or, with the status
@@ -53,6 +53,9 @@ pub enum MidiPass {
 pub struct MidiTake {
     /// The clips made, one per track that received something.
     pub clips: Vec<ClipId>,
+    /// How many of those tracks already held material over the take's range, so the clip went on a
+    /// playlist of its own instead of clearing what was there.
+    pub playlists: usize,
     /// Places within the pass where input was dropped ([`MidiTakeEvent::LOST`]): the take is
     /// incomplete when this is not zero.
     pub gaps: usize,
@@ -267,6 +270,17 @@ pub fn add_midi_recording_from(
     };
     for (tid, name, seq) in takes {
         let s = e.session_mut();
+        // A take over material that is already there leaves it alone: it goes on a playlist of its
+        // own, the way a loop pass does, so nothing recorded earlier on that track is lost.
+        let occupied = s
+            .track(tid)
+            .and_then(|t| t.playlists.get(t.active_playlist))
+            .is_some_and(|pl| pl.clips.iter().any(|c| c.start < range.end && c.start.saturating_add(c.length) > range.start));
+        if occupied && let Some(t) = s.track_mut(tid) {
+            t.playlists.push(Playlist::new(format!("{}.{:02}", t.name, t.playlists.len() + 1)));
+            t.active_playlist = t.playlists.len() - 1;
+            out.playlists += 1;
+        }
         let cid = s.new_clip_id();
         crate::edit::place_clip(s, tid, Clip::midi(cid, name, range.start, range.len(), seq));
         out.clips.push(cid);
@@ -680,6 +694,34 @@ mod tests {
         }
         assert_eq!(kept(&["notes", "poly_aftertouch", "cc", "program", "mono_aftertouch", "pitch_bend"]), [0; 6], "nothing left: no clip");
         assert_eq!(kept(&["sysex", "realtime"]), [1; 6], "kinds that never reach a take change nothing");
+    }
+
+    #[test]
+    fn a_take_over_material_already_there_goes_on_a_playlist_of_its_own() {
+        let mut e = Engine::default();
+        let t = armed(&mut e, "Keys", "none");
+        let range = Range::new(0, 48_000);
+        let first = [ev(100, 0, 0x90, 60, 100), ev(200, 0, 0x80, 60, 0)];
+        let second = [ev(100, 0, 0x90, 72, 100), ev(200, 0, 0x80, 72, 0)];
+        assert_eq!(add_midi_recording(&mut e, range, &first, &[], false).playlists, 0, "nothing was there: the take is on the track's own playlist");
+        let take = add_midi_recording(&mut e, range, &second, &[], false);
+        assert_eq!((take.clips.len(), take.playlists), (1, 1), "the second take does not clear the first");
+        let track = e.session().track(t).unwrap();
+        assert_eq!(track.playlists.len(), 2);
+        let notes = |pl: usize| match &track.playlists[pl].clips[0].content {
+            ClipContent::Midi { sequence } => sequence.notes.iter().map(|n| n.pitch).collect::<Vec<_>>(),
+            _ => panic!("not a MIDI clip"),
+        };
+        assert_eq!((notes(0), notes(1), track.active_playlist), (vec![60], vec![72], 1), "the first part is kept, the new one is heard");
+        // One undo step still puts both back.
+        e.run("edit.undo").unwrap();
+        let track = e.session().track(t).unwrap();
+        assert_eq!((track.playlists.len(), track.clips().len()), (1, 1));
+        // A take that starts past the material does not need a playlist of its own.
+        e.run("edit.redo").unwrap();
+        let later = Range::new(60_000, 72_000);
+        let take = add_midi_recording(&mut e, later, &[ev(61_000, 0, 0x90, 50, 100), ev(62_000, 0, 0x80, 50, 0)], &[], false);
+        assert_eq!((take.clips.len(), take.playlists), (1, 0));
     }
 
     #[test]

@@ -91,7 +91,39 @@ impl SoundApp {
         self.edit_layout.follow_hold = false;
     }
 
+    /// Recording follows the track you selected. With MIDI or instrument tracks selected and none
+    /// of them in record, those are put in record and the other MIDI tracks out of it, so a second
+    /// part lands on its own track instead of on the last one recorded. Returns the tracks it
+    /// switched to, by name, when it changed anything; the session's own arm keys then show it.
+    pub(crate) fn follow_selection_for_recording(&mut self) -> Option<String> {
+        let (arm, names, disarm) = {
+            let s = self.engine.session();
+            let picked: Vec<_> = s.tracks.iter().filter(|t| !t.inactive && t.kind.is_midi() && s.edit.selected_tracks.contains(&t.id)).collect();
+            // Nothing picked, or a picked track already in record: the user's arm keys decide.
+            if picked.is_empty() || picked.iter().any(|t| t.mixer.record_arm) {
+                return None;
+            }
+            let arm: Vec<u64> = picked.iter().map(|t| t.id.0).collect();
+            let names = picked.iter().map(|t| t.name.clone()).collect::<Vec<_>>().join(", ");
+            let disarm: Vec<u64> = s
+                .tracks
+                .iter()
+                .filter(|t| !t.inactive && t.kind.is_midi() && t.mixer.record_arm && !arm.contains(&t.id.0))
+                .map(|t| t.id.0)
+                .collect();
+            (arm, names, disarm)
+        };
+        let _ = self.run("mix.record_arm", json!({ "tracks": arm, "value": true }));
+        if !disarm.is_empty() {
+            let _ = self.run("mix.record_arm", json!({ "tracks": disarm, "value": false }));
+        }
+        Some(names)
+    }
+
     fn start_recording(&mut self) {
+        if let Some(names) = self.follow_selection_for_recording() {
+            self.ui.status = crate::localized_format!("Recording on {} only", names = names);
+        }
         let armed = self.engine.session().tracks.iter().any(|t| t.mixer.record_arm);
         if !armed {
             let why = if self.engine.session().tracks.is_empty() {
@@ -279,7 +311,7 @@ impl SoundApp {
         // keys still down are held to the end of the loop (the take is reported as incomplete).
         let (midi_range, midi_kind) =
             super::midi::midi_take_span(midi_loop, plan.punch, self.record_start, stopped_at, self.midi_pass_stopped_at(midi_pass));
-        let (midi_clips, midi_problem) = self.finish_midi_take(midi_range, !ids.is_empty(), midi_confirmed, midi_kind);
+        let (midi_clips, midi_playlists, midi_problem) = self.finish_midi_take(midi_range, !ids.is_empty(), midi_confirmed, midi_kind);
         self.ui.status = if plan.pass.is_some() && midi_clips == 0 {
             crate::localized_format!("Loop-recorded {} take(s)", ids.len() / tracks)
         } else if ids.is_empty() && midi_clips == 0 {
@@ -287,6 +319,11 @@ impl SoundApp {
         } else {
             crate::localized_format!("Recorded {} clip(s)", ids.len() + midi_clips)
         };
+        // A take recorded over an earlier one went on a playlist of its own: say so, so the earlier
+        // take does not look like it was lost.
+        if midi_playlists > 0 {
+            self.ui.status = format!("{} — {}", self.ui.status, crate::localization::text("the earlier take on that track is kept on its own playlist"));
+        }
         // A take that lost MIDI input, or whose end was not confirmed, is not reported as complete.
         if let Some(p) = midi_problem {
             self.ui.status = format!("{} ({p})", self.ui.status);

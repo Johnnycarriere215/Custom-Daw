@@ -23,7 +23,7 @@ Legend: **Present** · **Partial** · **Missing** · **Blocked** (cannot be veri
 | Requested | Status | Notes |
 |---|---|---|
 | Multitrack audio recording | **Present** (unverified) | recorder writes to disk as it records |
-| MIDI recording | **Present** (unverified) | `soundcraft-playback::midi`, takes in the UI |
+| MIDI recording | **Present** (unverified) | `soundcraft-playback::midi`, takes in the UI; a pass records on the selected track (arming it and disarming other MIDI tracks), and a take over existing material goes on a playlist of its own instead of clearing it |
 | Audio/MIDI import, export | **Present** (unverified) | background import, MIDI import/export commands |
 | Trim, split, join, duplicate, loop, fades | **Present** (unverified) | edit commands + gestures |
 | Time stretch / pitch shift | **Partial** | clip elastic properties and pitch commands exist; quality unverified |

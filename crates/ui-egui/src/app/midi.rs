@@ -91,9 +91,10 @@ impl SoundApp {
     /// made its undo step. `confirmed`: the audio engine said it had written down everything
     /// played up to the stop ([`Self::await_midi_capture`]). `pass`: whether it was a loop pass,
     /// and where that stopped inside the loop; keys still down end there. Returns how many
-    /// clips, and what to tell the user when the take is not complete.
-    pub(crate) fn finish_midi_take(&mut self, range: Range, with_audio: bool, confirmed: bool, pass: MidiPass) -> (usize, Option<String>) {
-        let Some(m) = &self.midi_inputs else { return (0, None) };
+    /// clips, how many of them went on a playlist of their own to keep an earlier take, and what to
+    /// tell the user when the take is not complete.
+    pub(crate) fn finish_midi_take(&mut self, range: Range, with_audio: bool, confirmed: bool, pass: MidiPass) -> (usize, usize, Option<String>) {
+        let Some(m) = &self.midi_inputs else { return (0, 0, None) };
         let feed = m.feed();
         feed.take_recorded(&mut self.midi_take);
         // Events the audio thread could not hand over (this thread fell behind).
@@ -122,7 +123,7 @@ impl SoundApp {
         let pass = pass_with_known_stop(pass, uncollected);
         let inputs = std::mem::take(&mut self.midi_take_inputs);
         let take = soundcraft_engine::io::add_midi_recording_from(&mut self.engine, range, pass, &events, &devices, &inputs, with_audio);
-        (take.clips.len(), midi_take_problem(take.gaps, uncollected, confirmed))
+        (take.clips.len(), take.playlists, midi_take_problem(take.gaps, uncollected, confirmed))
     }
 
     /// Open the MIDI inputs once, hand them to the audio engine, and keep following devices that

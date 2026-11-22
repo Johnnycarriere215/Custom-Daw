@@ -138,6 +138,9 @@ where things are.
   are recorded into MIDI clips ([how](docs/midi-input.md)).
 - **Recording:** punch in on a selection or on the fly, pre/post-roll, loop recording with a
   playlist per take, input monitoring through the full channel strip, and autosave with recovery.
+  Recording follows the track you selected (a second part goes on its own track, not on the last
+  one recorded), and a take over an existing part goes on a playlist of its own instead of
+  clearing it, so nothing already recorded is lost.
 - **Time and tempo:** Bars|Beats, Min:Secs, Timecode (every rate, drop-frame included),
   Feet+Frames and Samples; tempo and meter maps with a tempo editor; linear, parabolic and
   S-curve tempo ramps; key signatures and detected chords; Beat Analysis and Identify Beat;
@@ -202,7 +205,9 @@ drum notes, and **My own sample…** points the track at the Sampler for a file 
 the kits are hand drums — **Tabla** and **Tabla Room** — with the pads renamed to the basses and
 strokes (Ge, Dha, Dhin, Na, Tin, Te…).
 
-To do it the long way, record-enable an instrument track (its **R** button) and play.
+To do it the long way, record-enable an instrument track (its **R** button) and play. Recording
+follows the selected track: select the track, press record, play, stop, then add and select the
+next track and record the next part over the top.
 **Setup › Playback Engine…** lists the MIDI devices with a switch each (**Setup › MIDI › MIDI
 Input Devices…** opens the same window), and a track's input selector chooses a device and a
 channel. Tried on Linux so far; on macOS and Windows it builds but has not been tried with a
