@@ -5,9 +5,9 @@
 //! the rest of the application.
 
 mod chrome;
-mod home;
 pub(crate) mod effects;
-mod keyboard;
+mod home;
+pub(crate) mod keyboard;
 mod live;
 mod mixer;
 mod showfile;

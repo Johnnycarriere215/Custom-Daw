@@ -51,7 +51,7 @@ fn tab_leaves_the_keys_to_the_shortcuts() {
         let zoom = app.engine.session().edit.zoom.samples_per_px;
         type_in_app(&ctx, &mut app, &[(Key::T, Modifiers::NONE)]);
         assert_eq!(app.engine.session().edit.zoom.samples_per_px, zoom / 2.0, "{tab:?}");
-        type_in_app(&ctx, &mut app, &[(Key::R, Modifiers::NONE)]);
+        type_in_app(&ctx, &mut app, &[(Key::T, Modifiers::SHIFT)]);
         assert_eq!(app.engine.session().edit.zoom.samples_per_px, zoom, "{tab:?}");
     }
 }
@@ -126,7 +126,11 @@ fn app_frame(ctx: &egui::Context, app: &mut SoundApp, events: Vec<egui::Event>) 
 }
 
 fn arrow(key: Key) -> Vec<egui::Event> {
-    [true, false].map(|pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE }).to_vec()
+    arrow_with(key, Modifiers::NONE)
+}
+
+fn arrow_with(key: Key, modifiers: Modifiers) -> Vec<egui::Event> {
+    [true, false].map(|pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers }).to_vec()
 }
 
 /// Where `at` is drawn in the Edit window's timeline, and the timeline's middle (#1376).
@@ -136,7 +140,7 @@ fn x_and_middle(app: &SoundApp, at: i64) -> (f32, f32) {
 }
 
 #[test]
-fn left_and_right_arrows_centre_the_edit_window_on_the_selected_clip() {
+fn alt_arrows_centre_the_edit_window_on_the_selected_clip() {
     let mut app = SoundApp::new(soundcraft_engine::demo::demo_engine(), None, Services::default());
     let ctx = egui::Context::default();
     let (clip_id, clip) = app.engine.session().tracks.iter().flat_map(|t| t.clips()).find(|c| c.start > 100_000).map(|c| (c.id, c.range())).unwrap();
@@ -148,18 +152,18 @@ fn left_and_right_arrows_centre_the_edit_window_on_the_selected_clip() {
     app.run("edit.select", json!({"clips": [clip_id.0]})).unwrap();
     assert!(x_and_middle(&app, clip.start).0 > app.edit_layout.timeline[2], "the clip starts off-screen");
 
-    app_frame(&ctx, &mut app, arrow(Key::ArrowLeft));
+    app_frame(&ctx, &mut app, arrow_with(Key::ArrowLeft, Modifiers::ALT));
     let (x, middle) = x_and_middle(&app, clip.start);
     assert!((x - middle).abs() < 1.0, "Left: the clip start at {x}, the middle at {middle}");
-    app_frame(&ctx, &mut app, arrow(Key::ArrowRight));
+    app_frame(&ctx, &mut app, arrow_with(Key::ArrowRight, Modifiers::ALT));
     let (x, middle) = x_and_middle(&app, clip.end);
     assert!((x - middle).abs() < 1.0, "Right: the clip end at {x}, the middle at {middle}");
 
     // An insertion point alone leaves the view where it is.
     app.run("edit.select", json!({"start": clip.start})).unwrap();
     let scroll = app.engine.session().edit.zoom.scroll;
-    app_frame(&ctx, &mut app, arrow(Key::ArrowLeft));
-    app_frame(&ctx, &mut app, arrow(Key::ArrowRight));
+    app_frame(&ctx, &mut app, arrow_with(Key::ArrowLeft, Modifiers::ALT));
+    app_frame(&ctx, &mut app, arrow_with(Key::ArrowRight, Modifiers::ALT));
     assert_eq!(app.engine.session().edit.zoom.scroll, scroll);
 }
 
@@ -215,7 +219,7 @@ fn a_midi_editor_behind_another_tab_leaves_the_arrows_to_the_edit_window() {
     app_frame(&ctx, &mut app, vec![egui::Event::PointerMoved(body.center())]);
     app.run("edit.select", json!({"clips": [clip_id.0]})).unwrap();
 
-    app_frame(&ctx, &mut app, arrow(Key::ArrowLeft));
+    app_frame(&ctx, &mut app, arrow_with(Key::ArrowLeft, Modifiers::ALT));
     let (x, middle) = x_and_middle(&app, clip.start);
     assert!((x - middle).abs() < 1.0, "Left: the clip start at {x}, the middle at {middle}");
 }

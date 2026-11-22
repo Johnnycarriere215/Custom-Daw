@@ -112,7 +112,7 @@ fn commands_focus_shift_p_and_semicolon_extend_the_selection_onto_shown_tracks()
 }
 
 #[test]
-fn alt_shift_and_shift_right_keys_work_the_playlists() {
+fn alt_shift_and_shift_up_keys_work_the_playlists() {
     for (os, cmd) in OSES {
         let (ctx, mut app) = rig(os);
         let kick = app.engine.session().track_by_name("Kick").unwrap().id;
@@ -142,7 +142,7 @@ fn alt_shift_and_shift_right_keys_work_the_playlists() {
         select(&mut app, 0);
         press(&ctx, &mut app, Key::N, ALT_SHIFT);
         assert_eq!(playlists(&app).0.len(), 3, "{os:?}: moved to a new playlist");
-        press(&ctx, &mut app, Key::ArrowRight, Modifiers::SHIFT);
+        press(&ctx, &mut app, Key::ArrowUp, Modifiers::SHIFT);
         assert_eq!(playlists(&app).1, 1, "{os:?}: the target playlist is shown");
     }
 }

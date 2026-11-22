@@ -106,6 +106,13 @@ picker shows the kit's name whenever the selected track's settings match it.
 To record what you play, record-enable the track (**R**) and press record. The take lands as a
 MIDI clip on that track.
 
+**The keyboard plays the track you selected.** Click a track header (or a clip on it) and the
+keyboard sounds through that track's own instrument, with no arming needed. Select two or more
+MIDI or instrument tracks and every one of them plays from the same keys, each with its own
+sound: a bass on one track and Butter Strings on another sound together, record as separate
+parts, and can be moved around afterwards like any other clip. Record-enable and input
+monitoring still decide on their own, so the selection is simply added to them.
+
 **More sounds.** The picker's **More instruments…** opens the track's full instrument list,
 including hosted CLAP, VST3 and Audio Unit instruments. **My own sample…** switches the track to
 the built-in **Sampler** and opens it: click **Load Sample…** there, and that WAV, AIFF, FLAC, MP3
@@ -138,7 +145,19 @@ pad **Cowbell** (note 56).
 ## 5. Add and arrange tracks
 
 - **Track › New Tracks…** (`⌘⇧N` / `Ctrl+Shift+N`) opens the multi-row dialog: each row has its
-  own count, format (mono/stereo/…), type, timebase (samples or ticks) and name.
+  own count, format (mono/stereo/…), type, **sound**, timebase (samples or ticks) and name.
+- The **Sound** column is there for instrument rows: choose a drum kit (**808 Kit**, **Phonk Kit**,
+  Standard Kit, Tabla…) and the new track is a **drum track** whose clips open on the drum grid, or
+  choose a keyboard sound (**Warm Bass**, **Butter Strings**, Soft Piano…) and the track starts
+  playing it. There is nothing to load afterwards.
+- Clicking the tool that is already chosen lets it go and returns to the **Selector**, the plain
+  pointer, so a mode is never left on by accident.
+- **Undo** and **Redo** are back and forward arrows (lit only when there is something to go back
+  or forward to; hovering says what they would do), and **Save Session** is beside them. The three
+  sit at the right end of the Edit bar and on the Studio bar, filled in while there are unsaved
+  changes.
+- **Left/Right** move the playhead one second (**Shift**: five seconds) without changing any
+  material, like a video player's arrow keys. **Alt+Left/Right** centre the view on the selection.
 - Double-clicking empty space past the last channel strip in the **Mixer** also opens it.
 - Drag clips to move them; drag their edges to trim; drag the corner handles to fade. The tools
   (Smart, Selector, Grabber, Trim, Pencil, Zoom, Scrubber) change what a drag does.
@@ -149,7 +168,15 @@ pad **Cowbell** (note 56).
 
 1. Choose the input in the track's I/O column (or **Setup › Playback Engine…** for the device).
 2. Click **I** to monitor, **R** to arm.
-3. Press record, play, press stop. Each pass with loop recording makes its own playlist take.
+3. Press **R** on the keyboard (or the record key, or `⌘Space` / F12), play, press it again to stop.
+   Each pass with loop recording makes its own playlist take.
+
+**Metronome and count-off.** **Click** in the tempo group is the metronome: a short blip on every
+beat, accented on beat one of each bar, at the volume set in **Setup › Click/Countoff…**.
+**Count Off** beside it plays that click for a few bars before the music starts, and the number
+next to it is the length of the count-in — drag it or click and type, from 1 to 64 bars. A
+recording started this way plays the count-in first and begins on the downbeat; the count-in is
+heard but never kept in the take.
 
 **Recording follows the track you selected.** With MIDI or instrument tracks selected and none of
 them in record, pressing record puts the selected track in record and takes the other MIDI tracks
@@ -180,6 +207,10 @@ sixteenth of a bar, numbered along the top with the bar count where a bar starts
 put a hit on that step, click it again to take it off. The hits are ordinary MIDI notes, so the
 piano roll, quantize, transpose and undo see them too, and a hit added in the grid plays at exactly
 that step.
+
+The grid **scrolls sideways**, so a clip of any length is editable: drag the scrollbar under it. **− / +** at the top left of the grid make the steps narrower or wider
+(zoom), and the sound names stay in their own column while the steps move, so a row is always
+named.
 
 Quantize, transpose and real-time properties are in the **Event** menu. Standard MIDI Files import
 and export from **File**.

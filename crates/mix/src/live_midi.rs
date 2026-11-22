@@ -55,7 +55,7 @@
 //! what was lost. A key that is still down stays silent until it is played again.
 
 use soundcraft_dsp::Plugin;
-use soundcraft_model::{MidiInput, Track};
+use soundcraft_model::{MidiInput, Session, Track};
 use std::sync::OnceLock;
 
 /// Most input ports one engine tells apart; later ones still reach tracks that listen to all.
@@ -113,6 +113,17 @@ impl MidiPorts {
 /// Whether a track plays live MIDI input: record-enabled or input-monitored.
 pub fn midi_thru(t: &Track) -> bool {
     !t.inactive && (t.mixer.record_arm || t.mixer.input_monitor)
+}
+
+/// Whether a track plays live MIDI input now. Besides record-enabled and input-monitored tracks,
+/// the selected MIDI and instrument tracks play it, so clicking a track aims the keyboard at it:
+/// every selected track sounds its own instrument, and arming record does not decide which track
+/// the keys reach. Audio and bus tracks in the selection are not affected (they cannot play notes).
+///
+/// While the transport is stopped this is what keeps the mix engine rendering, so a selected MIDI
+/// track is audible without arming it.
+pub fn midi_thru_selected(t: &Track, s: &Session) -> bool {
+    midi_thru(t) || (!t.inactive && t.kind.is_midi() && s.edit.selected_tracks.contains(&t.id))
 }
 
 /// The bit of `port` in [`crate::MixEngine::midi_lost`]. Ports without an index of their own
@@ -1147,5 +1158,23 @@ mod tests {
         }
         s.set(64, false);
         assert!(!s.has(64) && s.has(63) && !s.is_empty());
+    }
+
+    /// Clicking a track aims the keyboard at it: a selected MIDI or instrument track plays live
+    /// input without being armed, while an audio track in the selection stays out of it.
+    #[test]
+    fn a_selected_midi_track_plays_live_input_without_arming() {
+        use soundcraft_model::{ChannelFormat, TrackKind};
+        let mut s = Session::default();
+        let keys = s.add_track(TrackKind::Instrument, ChannelFormat::Stereo, Some("Bass"));
+        let audio = s.add_track(TrackKind::Audio, ChannelFormat::Mono, Some("Vox"));
+        assert!(!midi_thru_selected(s.track(keys).unwrap(), &s), "an unselected track stays silent");
+        s.edit.selected_tracks = vec![keys];
+        assert!(midi_thru_selected(s.track(keys).unwrap(), &s), "selecting the track aims the keys at it");
+        s.edit.selected_tracks = vec![keys, audio];
+        assert!(midi_thru_selected(s.track(keys).unwrap(), &s), "every selected MIDI track plays");
+        assert!(!midi_thru_selected(s.track(audio).unwrap(), &s), "an audio track plays no notes");
+        s.track_mut(keys).unwrap().inactive = true;
+        assert!(!midi_thru_selected(s.track(keys).unwrap(), &s), "an inactive track takes nothing");
     }
 }

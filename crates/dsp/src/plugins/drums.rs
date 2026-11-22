@@ -60,18 +60,27 @@ enum Kind {
     Ride,
     /// The 808 kick: a short tick that glides down into a long tuned sine sub.
     Boom,
-    /// The 808 cowbell: two square partials a fifth apart, band-passed and short.
-    Cowbell { f: f32 },
+    /// The 808 cowbell: two square partials a fifth apart, band-passed, ringing for `ring` ms.
+    Cowbell {
+        f: f32,
+        ring: f32,
+    },
     /// A tabla stroke: fundamental, how far the pitch settles, how long it rings, how much stroke
     /// noise it has, and whether it is the left hand's bass drum or the right hand's head.
-    Tabla { f: f32, glide: f32, ring: f32, noise: f32, bass: bool },
+    Tabla {
+        f: f32,
+        glide: f32,
+        ring: f32,
+        noise: f32,
+        bass: bool,
+    },
 }
 
 fn kind_for(note: u8, kit: usize) -> Option<Kind> {
     match kit {
         1 => return tabla_kind(note),
-        2 => return electronic_kind(note, 540.0),
-        3 => return electronic_kind(note, 640.0),
+        2 => return electronic_kind(note, BELL_808),
+        3 => return electronic_kind(note, BELL_PHONK),
         _ => {}
     }
     Some(match note {
@@ -86,14 +95,23 @@ fn kind_for(note: u8, kit: usize) -> Option<Kind> {
         50 => Kind::Tom(196.0),
         49 | 57 => Kind::Crash,
         51 | 59 => Kind::Ride,
-        56 => Kind::Cowbell { f: 540.0 },
+        56 => Kind::Cowbell { f: BELL_808.0, ring: BELL_808.1 },
         _ => return None,
     })
 }
 
+/// The 808 cowbell: its two partials' base pitch and how long it rings, in ms.
+const COWBELL_RING: f32 = 300.0;
+const PHONK_COWBELL_RING: f32 = 620.0;
+
+/// The plain 808 bell (pitch, ring) and the Phonk one: higher and rung almost twice as long, so the
+/// kit difference is a setting of its own rather than something read back out of the pitch.
+const BELL_808: (f32, f32) = (540.0, COWBELL_RING);
+const BELL_PHONK: (f32, f32) = (640.0, PHONK_COWBELL_RING);
+
 /// An electronic kit — the 808 and its Phonk cousin — on the same notes: a gliding sub kick, tight
-/// snare and hats, and the cowbell at `bell` Hz (higher and longer on the Phonk kit).
-fn electronic_kind(note: u8, bell: f32) -> Option<Kind> {
+/// snare and hats, and the cowbell setting `bell` gives it (pitch and ring time).
+fn electronic_kind(note: u8, bell: (f32, f32)) -> Option<Kind> {
     Some(match note {
         35 | 36 => Kind::Boom,
         38 | 40 => Kind::Snare,
@@ -106,7 +124,7 @@ fn electronic_kind(note: u8, bell: f32) -> Option<Kind> {
         50 => Kind::Tom(196.0),
         49 | 57 => Kind::Crash,
         51 | 59 => Kind::Ride,
-        56 => Kind::Cowbell { f: bell },
+        56 => Kind::Cowbell { f: bell.0, ring: bell.1 },
         _ => return None,
     })
 }
@@ -397,12 +415,12 @@ impl DrumSynth {
                 dv.noise_coef = decay60(3.0, sr);
                 dv.filt = Biquad::design(FilterType::LowPass, 1800.0, 0.7, 0.0, sr);
             }
-            Kind::Cowbell { f } => {
+            Kind::Cowbell { f, ring } => {
                 dv.f_start = f;
                 dv.f_end = f * 1.48;
                 dv.pitch_coef = 1.0;
-                // The Phonk bell rings about twice as long as the plain 808 one.
-                dv.amp_coef = decay60(if (f - 640.0).abs() < 1.0 { 620.0 } else { 300.0 }, sr);
+                // The kit's own ring time: the Phonk bell is a longer setting, not a taller pitch.
+                dv.amp_coef = decay60(ring.max(20.0), sr);
                 dv.noise_amp = 0.0;
                 dv.filt = Biquad::design(FilterType::BandPass, f * 1.9, 1.4, 0.0, sr);
             }

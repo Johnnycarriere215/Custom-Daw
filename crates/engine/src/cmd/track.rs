@@ -15,7 +15,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "New...",
             ["Track"],
             Some("Cmd+Shift+N"),
-            "{count?: 1, format?: mono|stereo|5.1…, kind?: audio|aux|master|midi|instrument|vca|folder, name?, timebase?: samples|ticks, instrument?: plugin id, rows?: [objects with the same fields] (1–128 tracks total)}",
+            "{count?: 1, format?: mono|stereo|5.1…, kind?: audio|aux|master|midi|instrument|vca|folder, name?, timebase?: samples|ticks, instrument?: plugin id, params?: [id: value], rows?: [objects with the same fields] (1–128 tracks total)}",
             always,
             new_track
         ),
@@ -297,7 +297,17 @@ fn new_track_row(e: &mut Engine, p: &Value) -> Result<Vec<TrackId>> {
                 t.ticks_timebase = tb;
             }
             if kind == TrackKind::Instrument {
-                t.instrument = Some(soundcraft_model::Insert::new(instrument.clone().unwrap_or_else(|| "subtractive_synth".into())));
+                let mut insert = soundcraft_model::Insert::new(instrument.clone().unwrap_or_else(|| "subtractive_synth".into()));
+                // A sound chosen in New Tracks arrives with the track, so a drum track opens on its
+                // kit and an instrument track on the sound that was picked, with no second step.
+                if let Some(params) = p.get("params").and_then(Value::as_object) {
+                    for (id, value) in params {
+                        if let Some(v) = value.as_f64() {
+                            insert.params.insert(id.clone(), v as f32);
+                        }
+                    }
+                }
+                t.instrument = Some(insert);
             }
         }
         if kind == TrackKind::Folder {
@@ -1284,5 +1294,24 @@ mod tests {
         assert_eq!(vca(&e), None);
         assert!(e.undo());
         assert_eq!(vca(&e), Some(master.0));
+    }
+
+    /// A sound picked in New Tracks arrives with the track: an instrument track starts on the
+    /// chosen kit or keyboard sound, and a drum track opens on its own settings.
+    #[test]
+    fn a_new_instrument_track_can_arrive_with_its_sound() {
+        let mut e = Engine::default();
+        e.execute(
+            "track.new",
+            &json!({"kind": "instrument", "name": "Drums", "instrument": "drum_synth", "params": {"kit": 3.0, "kick_decay": 1200.0}}),
+        )
+        .unwrap();
+        let ins = e.session().tracks[0].instrument.clone().expect("an instrument");
+        assert_eq!(ins.plugin, "drum_synth");
+        assert_eq!(ins.params.get("kit").copied(), Some(3.0));
+        assert_eq!(ins.params.get("kick_decay").copied(), Some(1200.0));
+        // An audio track has no instrument, so the fields are simply not used.
+        e.execute("track.new", &json!({"kind": "audio", "params": {"kit": 2.0}})).unwrap();
+        assert!(e.session().tracks[1].instrument.is_none());
     }
 }

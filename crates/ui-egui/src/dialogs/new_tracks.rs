@@ -17,12 +17,15 @@ pub struct NewTrackRow {
     pub kind: String,
     pub timebase: String,
     pub name: String,
+    /// A keyboard sound or drum kit for the new track to load, by its picker name; empty is none.
+    /// Only an instrument track takes one.
+    pub sound: String,
 }
 
 impl Default for NewTrackRow {
     /// Starts one mono audio row with the program defaults.
     fn default() -> Self {
-        Self { key: 0, count: 1, format: "Mono".into(), kind: "audio".into(), timebase: "samples".into(), name: "Audio".into() }
+        Self { key: 0, count: 1, format: "Mono".into(), kind: "audio".into(), timebase: "samples".into(), name: "Audio".into(), sound: String::new() }
     }
 }
 
@@ -35,6 +38,13 @@ impl NewTrackRow {
         }
         if has_timebase(&self.kind) {
             params["timebase"] = json!(self.timebase);
+        }
+        // A chosen sound is part of the creation, so the track is playable the moment it exists.
+        if self.kind == "instrument"
+            && let Some((plugin, settings)) = crate::daw::keyboard::preset(&self.sound)
+        {
+            params["instrument"] = json!(plugin);
+            params["params"] = json!(settings);
         }
         params
     }
@@ -210,6 +220,33 @@ impl NewTracks {
                         })
                         .response
                         .accessible_name(crate::localization::text("Track kind"));
+                    let sound = if row.kind == "instrument" {
+                        let before = row.sound.clone();
+                        let text = if row.sound.is_empty() { crate::localization::text("No sound").to_owned() } else { row.sound.clone() };
+                        let resp = craft_ui::ComboBox::from_id_salt("nt_sound")
+                            .width(widths.sound)
+                            .selected_text(crate::localization::text(&text))
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(&mut row.sound, String::new(), crate::localization::text("No sound"));
+                                // A drum kit makes a drum track, whose clips open on the step grid.
+                                for kit in crate::daw::keyboard::KITS {
+                                    ui.selectable_value(&mut row.sound, kit.name.to_string(), kit.name);
+                                }
+                                for sound in crate::daw::keyboard::SOUNDS {
+                                    ui.selectable_value(&mut row.sound, sound.name.to_string(), sound.name);
+                                }
+                            })
+                            .response
+                            .accessible_name(crate::localization::text("Sound"));
+                        if row.sound != before && !row.sound.is_empty() && row.name == TrackKind::Instrument.default_name() {
+                            // The track takes its sound's name, so it reads as the part it plays.
+                            row.name = row.sound.clone();
+                        }
+                        Some(resp)
+                    } else {
+                        ui.allocate_space(vec2(widths.sound, ui.spacing().interact_size.y));
+                        None
+                    };
                     let timebase = if has_timebase(&row.kind) {
                         ui.label(crate::localization::text("in"));
                         Some(
@@ -233,7 +270,7 @@ impl NewTracks {
                         ui.add(egui::TextEdit::singleline(&mut row.name).id(id.with("name")).desired_width(NAME_WIDTH)).labelled_by(label.id),
                         crate::localization::text("Name:"),
                     );
-                    if format.iter().chain(timebase.iter()).chain([&kind, &name]).any(|r| r.clicked() || r.has_focus()) {
+                    if format.iter().chain(timebase.iter()).chain(sound.iter()).chain([&kind, &name]).any(|r| r.clicked() || r.has_focus()) {
                         self.active = index;
                     }
                     let size = vec2(ROW_BUTTON_WIDTH, ui.spacing().interact_size.y);
@@ -282,6 +319,7 @@ struct RowWidths {
     count: f32,
     format: f32,
     kind: f32,
+    sound: f32,
     timebase: f32,
 }
 
@@ -294,6 +332,12 @@ impl RowWidths {
                 .max(ui.spacing().interact_size.x),
             format: combo_width(ui, ChannelFormat::ALL.iter().map(|f| f.label())),
             kind: combo_width(ui, TrackKind::ALL.iter().map(|k| k.label())),
+            sound: combo_width(
+                ui,
+                std::iter::once("No sound")
+                    .chain(crate::daw::keyboard::SOUNDS.iter().map(|s| s.name))
+                    .chain(crate::daw::keyboard::KITS.iter().map(|k| k.name)),
+            ),
             timebase: combo_width(ui, ["Samples", "Ticks"].into_iter()),
         }
     }
@@ -301,7 +345,16 @@ impl RowWidths {
     /// Returns the complete width required by one row, including labels and buttons.
     fn total(&self, ui: &Ui) -> f32 {
         let labels: f32 = ["Create", "new", "in", "Name:"].iter().map(|s| text_width(ui, s)).sum();
-        labels + self.count + self.format + self.kind + self.timebase + NAME_WIDTH + 2.0 * ROW_BUTTON_WIDTH + 10.0 * ui.spacing().item_spacing.x + 8.0
+        labels
+            + self.count
+            + self.format
+            + self.kind
+            + self.sound
+            + self.timebase
+            + NAME_WIDTH
+            + 2.0 * ROW_BUTTON_WIDTH
+            + 11.0 * ui.spacing().item_spacing.x
+            + 8.0
     }
 }
 

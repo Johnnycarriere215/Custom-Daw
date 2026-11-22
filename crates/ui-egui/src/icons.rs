@@ -92,6 +92,21 @@ pub fn draw(painter: &Painter, r: Rect, name: &str, color: Color32) {
             // The direction arrow sits inside the loop, so the glyph is one closed shape.
             fill(vec![at(13.2, 9.4), at(17.8, 12.0), at(13.2, 14.6)]);
         }
+        // Undo and Redo: a hook that turns back or on again, arrow first.
+        "undo" => {
+            arc(at(12.8, 15.2), 6.4, std::f32::consts::PI, std::f32::consts::PI * 1.94);
+            fill(vec![at(4.2, 11.0), at(9.2, 15.0), at(4.2, 19.0)]);
+        }
+        "redo" => {
+            arc(at(11.2, 15.2), 6.4, std::f32::consts::PI, std::f32::consts::PI * 1.94);
+            fill(vec![at(19.8, 11.0), at(14.8, 15.0), at(19.8, 19.0)]);
+        }
+        // Save: a disk with its shutter and its label, the one shape everyone reads as "save".
+        "save" => {
+            rounded(at(4.2, 4.2), at(19.8, 19.8), 2.4, 1.8);
+            bar(at(8.4, 4.8), at(15.6, 9.0), 0.5);
+            rounded(at(7.2, 13.0), at(16.8, 19.2), 1.2, 1.6);
+        }
         // Tools.
         "zoom" => {
             ring(at(10.4, 10.4), 5.6, 2.0);

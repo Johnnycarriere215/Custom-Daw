@@ -889,15 +889,17 @@ fn hold_key(ctx: &egui::Context, app: &mut SoundApp, key: egui::Key, modifiers: 
     key_pass(ctx, app, vec![egui::Event::Key { key, physical_key: Some(key), pressed: false, repeat: false, modifiers }]);
 }
 
-/// #1377: holding a zoom key keeps zooming, one step per auto-repeat.
+/// #1377: holding the zoom key keeps zooming, one step per auto-repeat. R is Record now, so it
+/// is left out of the zoom keys.
 #[test]
-fn holding_t_or_r_keeps_zooming_the_timeline() {
+fn holding_t_keeps_zooming_the_timeline() {
     let (ctx, mut app) = app_for_keys();
     let start = app.engine.session().edit.zoom.samples_per_px;
     hold_key(&ctx, &mut app, egui::Key::T, egui::Modifiers::NONE);
     assert_eq!(app.engine.session().edit.zoom.samples_per_px, start / 8.0, "T and two repeats zoom in three steps");
+    let zoomed = app.engine.session().edit.zoom.samples_per_px;
     hold_key(&ctx, &mut app, egui::Key::R, egui::Modifiers::NONE);
-    assert_eq!(app.engine.session().edit.zoom.samples_per_px, start, "R and two repeats zoom back out three steps");
+    assert_eq!(app.engine.session().edit.zoom.samples_per_px, zoomed, "R records instead of zooming back out");
 }
 
 /// #1377: the registry's Cmd+[ / Cmd+] and the Cmd+Alt+[ / ] waveform zoom repeat too.

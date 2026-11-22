@@ -3,7 +3,7 @@ use super::{
     PluginEditor, PluginStateReader, PluginStates, PreparedInstance, Range, Receiver, Samples, Sender, Session, Shared, SyncSender, TrackId,
     itu_stereo_fold, main_channels, midi, record, sync_channel,
 };
-use soundcraft_mix::{LiveMidi, midi_port_bit, midi_thru};
+use soundcraft_mix::{LiveMidi, midi_port_bit, midi_thru_selected};
 use soundcraft_model::TrackKind;
 
 /// How the audio output is doing, for the UI.
@@ -678,9 +678,10 @@ impl AudioState {
         // A command may have installed a session at another sample rate: the audio is rendered
         // at the rate that is there now, at the same speed.
         let step = self.step(speed);
-        // A keyboard plays through record-enabled and input-monitored MIDI and instrument tracks.
+        // A keyboard plays through record-enabled and input-monitored MIDI and instrument tracks,
+        // and through the ones that are selected.
         let midi_live = self.midi.as_ref().is_some_and(|f| f.connected() > 0)
-            && self.session.tracks.iter().any(|t| matches!(t.kind, TrackKind::Instrument | TrackKind::Midi) && midi_thru(t));
+            && self.session.tracks.iter().any(|t| matches!(t.kind, TrackKind::Instrument | TrackKind::Midi) && midi_thru_selected(t, &self.session));
         let monitoring = midi_live || (self.input.is_some() && self.session.tracks.iter().any(|t| t.mixer.input_monitor || t.mixer.record_arm));
         if !self.playing && !monitoring {
             self.drop_midi();

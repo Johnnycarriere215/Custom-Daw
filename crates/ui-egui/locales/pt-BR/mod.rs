@@ -1,6 +1,24 @@
 /// Returns the Brazilian Portuguese translation for a source-language UI string.
 pub(super) fn translate(source: &str) -> Option<&'static str> {
     Some(match source {
+        "{verb} {what}" => "{verb} {what}",
+        "Nothing to undo" => "Nada para desfazer",
+        "Nothing to redo" => "Nada para refazer",
+        "Save (Cmd+S)" => "Salvar (Cmd+S)",
+        "Save the session (Cmd+S)" => "Salvar a sessão (Cmd+S)",
+        "Undo (Cmd+Z)" => "Desfazer (Cmd+Z)",
+        "Redo (Cmd+Shift+Z)" => "Refazer (Cmd+Shift+Z)",
+        "Save {name} (Cmd+S)" => "Salvar {name} (Cmd+S)",
+        "bars" => "compassos",
+        "Count-off bars" => "Compassos de contagem",
+        "Metronome: a click on every beat (Click)" => "Metrônomo: clique em cada tempo (Click)",
+        "How many bars of click play before recording starts (drag, or click and type)" => {
+            "Quantos compassos de clique tocam antes de gravar (arraste ou clique e digite)"
+        }
+        "Count-in: {bars} bars of click, then recording starts" => "Contagem: {bars} compassos de clique e a gravação começa",
+        "Zoom out: more steps at once" => "Diminuir o zoom: mais passos de uma vez",
+        "Zoom in: fewer, wider steps" => "Aumentar o zoom: menos passos, mais largos",
+        "No sound" => "Sem som",
         "+ Marker" => "+ Marcador",
         "+ Selection" => "+ Seleção",
         "+" => "+",

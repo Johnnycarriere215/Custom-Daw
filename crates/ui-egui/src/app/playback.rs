@@ -105,12 +105,8 @@ impl SoundApp {
             }
             let arm: Vec<u64> = picked.iter().map(|t| t.id.0).collect();
             let names = picked.iter().map(|t| t.name.clone()).collect::<Vec<_>>().join(", ");
-            let disarm: Vec<u64> = s
-                .tracks
-                .iter()
-                .filter(|t| !t.inactive && t.kind.is_midi() && t.mixer.record_arm && !arm.contains(&t.id.0))
-                .map(|t| t.id.0)
-                .collect();
+            let disarm: Vec<u64> =
+                s.tracks.iter().filter(|t| !t.inactive && t.kind.is_midi() && t.mixer.record_arm && !arm.contains(&t.id.0)).map(|t| t.id.0).collect();
             (arm, names, disarm)
         };
         let _ = self.run("mix.record_arm", json!({ "tracks": arm, "value": true }));
@@ -196,13 +192,37 @@ impl SoundApp {
             // Record into the selection when there is one (punch), with pre/post-roll if enabled;
             // the take is trimmed back to the punch range afterwards.
             let (pre, post) = if e.pre_post_roll { (e.pre_roll, e.post_roll) } else { (0, 0) };
-            let from = (sel.start - pre).max(0);
-            self.record_start = from;
-            self.punch = (!sel.is_empty()).then_some(sel);
+            let downbeat = (sel.start - pre).max(0);
             let end = (!sel.is_empty()).then_some(sel.end + post);
+            // Count-off: the click runs for a few bars first and the music starts on the downbeat
+            // after them. The take is cut at that downbeat, so the click is heard but never kept.
+            let countin = if e.countoff { self.countin_samples(downbeat, e.countoff_bars) } else { 0 };
+            let from = downbeat.saturating_sub(countin).max(0);
+            if countin > 0 {
+                if !e.click {
+                    // A count-off nobody hears is no count-off: the click comes on with it.
+                    let _ = self.run("options.click", json!({}));
+                }
+                // The take begins with the count-in in the file and is trimmed at the downbeat.
+                let reach = self.engine.session().sample_rate.samples(3600.0);
+                self.punch = Some(Range::new(downbeat, end.unwrap_or(downbeat.saturating_add(reach))));
+                self.ui.status = crate::localized_format!("Count-in: {bars} bars of click, then recording starts", bars = e.countoff_bars);
+            } else {
+                self.punch = (!sel.is_empty()).then_some(sel);
+            }
+            self.record_start = from;
             self.start_play(from, end, None);
             self.plan_recording(takes, None);
         }
+    }
+
+    /// Samples taken by `bars` bars of the tempo and meter in force at `at`, for a count-off.
+    fn countin_samples(&self, at: Samples, bars: u32) -> Samples {
+        let s = self.engine.session();
+        let tick = s.tempo.samples_to_ticks(at, s.sample_rate);
+        let span = s.tempo.meter_at_tick(tick).ticks_per_bar().saturating_mul(i64::from(bars));
+        let end = s.tempo.tick_to_samples(tick.saturating_add(span), s.sample_rate);
+        end.saturating_sub(at).max(0)
     }
 
     /// Remember where the armed `takes` go (split into passes of `pass` when loop recording) and
@@ -322,7 +342,8 @@ impl SoundApp {
         // A take recorded over an earlier one went on a playlist of its own: say so, so the earlier
         // take does not look like it was lost.
         if midi_playlists > 0 {
-            self.ui.status = format!("{} — {}", self.ui.status, crate::localization::text("the earlier take on that track is kept on its own playlist"));
+            self.ui.status =
+                format!("{} — {}", self.ui.status, crate::localization::text("the earlier take on that track is kept on its own playlist"));
         }
         // A take that lost MIDI input, or whose end was not confirmed, is not reported as complete.
         if let Some(p) = midi_problem {
@@ -589,6 +610,16 @@ impl SoundApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A count-in is counted in bars of the tempo and meter at the downbeat: two bars of 4/4 at
+    /// 120 BPM are four seconds, and none is none.
+    #[test]
+    fn a_count_in_is_as_many_bars_as_it_says() {
+        let app = SoundApp::new(soundcraft_engine::Engine::default(), None, crate::Services::default());
+        assert_eq!(app.countin_samples(0, 2), 192_000, "two bars of 4/4 at 120 BPM are four seconds");
+        assert_eq!(app.countin_samples(0, 1), 96_000);
+        assert_eq!(app.countin_samples(0, 0), 0);
+    }
 
     #[test]
     fn the_fallback_take_folder_is_made_once_under_the_temporary_folder() {

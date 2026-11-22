@@ -24,7 +24,9 @@ pub struct Sound {
     pub name: &'static str,
     /// What it is, in a few words, for the picker.
     pub about: &'static str,
-    params: &'static [(&'static str, f32)],
+    /// The Subtractive Synth settings that make the sound, which a new instrument track can take
+    /// straight away.
+    pub params: &'static [(&'static str, f32)],
 }
 
 /// The keys the picker offers, softest first.
@@ -358,7 +360,8 @@ pub struct Kit {
     pub name: &'static str,
     /// What it sounds like, in a few words, for the picker.
     pub about: &'static str,
-    params: &'static [(&'static str, f32)],
+    /// The Drum Synth settings that make the kit, which a new drum track can take straight away.
+    pub params: &'static [(&'static str, f32)],
 }
 
 /// The kits the picker offers, from the tightest to the biggest.
@@ -652,6 +655,20 @@ pub fn step(app: &mut SoundApp, forward: bool) {
     }
 }
 
+/// The plugin and settings behind a picker name, for a new track's Sound column: a keyboard sound
+/// makes a Subtractive Synth track and a kit a Drum Synth one, so a new drum track can open on a
+/// chosen kit.
+pub fn preset(name: &str) -> Option<(&'static str, Map<String, Value>)> {
+    if name.is_empty() {
+        return None;
+    }
+    let (plugin, params) = match SOUNDS.iter().find(|s| s.name == name) {
+        Some(sound) => ("subtractive_synth", sound.params),
+        None => ("drum_synth", KITS.iter().find(|k| k.name == name)?.params),
+    };
+    Some((plugin, params.iter().map(|(id, value)| ((*id).to_string(), json!(*value))).collect()))
+}
+
 /// Whether `id` plays a drum kit.
 pub fn plays_kit(app: &SoundApp, id: TrackId) -> bool {
     app.engine.session().track(id).and_then(|t| t.instrument.as_ref()).is_some_and(|i| i.plugin == KIT)
@@ -922,9 +939,7 @@ pub fn keys_panel(app: &mut SoundApp, ui: &mut Ui) {
         // The sound's own controls, without leaving the keys: the plugin window floats, so the
         // keys stay playable while a knob is turned.
         if let Some(id) = target
-            && pill(ui, text("Edit sound"), false, true)
-                .on_hover_text(text("Open this sound's controls: tone, envelope, tune"))
-                .clicked()
+            && pill(ui, text("Edit sound"), false, true).on_hover_text(text("Open this sound's controls: tone, envelope, tune")).clicked()
         {
             let slot = soundcraft_mix::INSTRUMENT_SLOT;
             if !app.ui.plugin_windows.contains(&(id, slot)) {

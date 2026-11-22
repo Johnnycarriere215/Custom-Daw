@@ -170,6 +170,11 @@ fn fixed(app: &mut SoundApp, key: Key, m: Modifiers, mac: bool) -> bool {
             let _ = app.run(if m.alt { "view.nudge" } else { "view.grid" }, json!({"step": step}));
             true
         }
+        // Record is one letter, R, with F12 (and Cmd+Space) still there for the muscle memory.
+        Key::R if plain => {
+            let _ = app.run("transport.record", json!({}));
+            true
+        }
         Key::F12 if plain => {
             let _ = app.run("transport.record", json!({}));
             true
@@ -209,7 +214,6 @@ fn fixed(app: &mut SoundApp, key: Key, m: Modifiers, mac: bool) -> bool {
 
 /// The rest of [`fixed`]'s keys.
 fn fixed_more(app: &mut SoundApp, key: Key, m: Modifiers, mac: bool) -> bool {
-    let plain = !m.command && !m.alt && !m.ctrl && !m.shift;
     match key {
         // `=` is what a bare press of the unlabeled +/- key reports (it has no shift held, so it
         // can never be `Key::Plus`); `Key::Plus` is kept for a keyboard that does send it (e.g. a
@@ -253,10 +257,15 @@ fn fixed_more(app: &mut SoundApp, key: Key, m: Modifiers, mac: bool) -> bool {
             let _ = app.run(id, json!({}));
             true
         }
-        // With an edit selection (a selected clip makes one), Left/Right centre the Edit window on its start/end.
-        // Over the piano roll the arrows move its notes instead.
-        Key::ArrowLeft | Key::ArrowRight if plain && app.ui.window == MainWindow::Edit && !piano_roll_has_pointer(app) => {
-            centre_on_selection(app, key == Key::ArrowRight)
+        // Left/Right move the playhead a second (Shift: five), like a video player's arrow keys, so
+        // the music can be walked through without trimming anything. Alt+Left/Right centre the
+        // Edit window on the selection instead. Over the piano roll the arrows move its notes.
+        Key::ArrowLeft | Key::ArrowRight if !m.command && !m.ctrl && app.ui.window == MainWindow::Edit && !piano_roll_has_pointer(app) => {
+            if m.alt {
+                return centre_on_selection(app, key == Key::ArrowRight);
+            }
+            scrub(app, key == Key::ArrowRight, if m.shift { 5.0 } else { 1.0 });
+            true
         }
         // Commands Keyboard Focus: single-key editing (Edit window only).
         k if !m.command
@@ -283,7 +292,9 @@ fn fixed_more(app: &mut SoundApp, key: Key, m: Modifiers, mac: bool) -> bool {
 fn zoom_key(key: Key, m: Modifiers, mac: bool) -> Option<(&'static str, serde_json::Value)> {
     let plain = !m.command && !m.alt && !m.ctrl && !m.shift;
     match key {
-        Key::R | Key::T if plain => Some((if key == Key::T { "view.zoom_in" } else { "view.zoom_out" }, json!({}))),
+        // R is Record now, so T zooms in on its own and Shift+T zooms out.
+        Key::T if plain => Some(("view.zoom_in", json!({}))),
+        Key::T if m.shift && !m.alt && !m.command && !m.ctrl => Some(("view.zoom_out", json!({}))),
         Key::OpenBracket | Key::CloseBracket if mods_match(Modifiers::COMMAND | Modifiers::ALT, m, mac) => {
             Some(("view.waveform_zoom", json!({"factor": if key == Key::CloseBracket { 2.0 } else { 0.5 }})))
         }
@@ -448,6 +459,13 @@ fn tab_clip(app: &mut SoundApp, back: bool) {
     }
 }
 
+/// Move the playhead `seconds` forward or back, stopping at the start of the session.
+fn scrub(app: &mut SoundApp, forward: bool, seconds: f64) {
+    let step = app.engine.session().sample_rate.samples(seconds);
+    let at = if forward { app.position().saturating_add(step) } else { app.position().saturating_sub(step).max(0) };
+    let _ = app.run("transport.locate", json!({ "at": at }));
+}
+
 /// Scroll the Edit window so the edit selection's start (or `end`) is in its middle. Returns false, leaving
 /// the key unhandled, when there is only an insertion point.
 fn centre_on_selection(app: &mut SoundApp, end: bool) -> bool {
@@ -584,32 +602,46 @@ mod tests {
     }
 
     #[test]
-    fn plain_arrows_centre_selection_but_modified_arrows_do_not() {
+    fn arrows_move_the_playhead_a_second_and_shift_five() {
+        let at = |app: &crate::SoundApp| app.engine.session().edit.selection.start;
         for mac in [false, true] {
-            for (key, expected) in [(Key::ArrowLeft, 1500), (Key::ArrowRight, 3500)] {
+            for (key, step) in [(Key::ArrowLeft, -48_000), (Key::ArrowRight, 48_000)] {
                 let mut app = app_with_selection();
                 assert!(super::fixed_more(&mut app, key, Modifiers::NONE, mac));
-                assert_eq!(app.engine.session().edit.zoom.scroll, expected);
-                for modifiers in [Modifiers::SHIFT, Modifiers::ALT, Modifiers::CTRL, Modifiers::COMMAND, PC_CTRL, MAC_CMD] {
-                    app.run("view.scroll", serde_json::json!({"to": 123})).unwrap();
+                assert_eq!(at(&app), (2_000 + step).max(0), "{key:?} moves one second");
+                let mut app = app_with_selection();
+                assert!(super::fixed_more(&mut app, key, Modifiers::SHIFT, mac));
+                assert_eq!(at(&app), (2_000 + 5 * step).max(0), "{key:?} with Shift moves five seconds");
+                for modifiers in [Modifiers::CTRL, Modifiers::COMMAND, PC_CTRL, MAC_CMD] {
+                    let mut app = app_with_selection();
                     assert!(!super::fixed_more(&mut app, key, modifiers, mac));
-                    assert_eq!(app.engine.session().edit.zoom.scroll, 123, "{key:?} {modifiers:?}");
+                    assert_eq!(at(&app), 2_000, "{key:?} {modifiers:?}");
                 }
             }
         }
     }
 
     #[test]
-    fn selection_arrows_do_not_scroll_the_mix_window_or_an_insertion_point() {
+    fn alt_arrows_still_centre_the_selection() {
+        for mac in [false, true] {
+            for (key, expected) in [(Key::ArrowLeft, 1500), (Key::ArrowRight, 3500)] {
+                let mut app = app_with_selection();
+                assert!(super::fixed_more(&mut app, key, Modifiers::ALT, mac));
+                assert_eq!(app.engine.session().edit.zoom.scroll, expected);
+            }
+        }
+    }
+
+    #[test]
+    fn scrub_arrows_work_from_an_insertion_point_and_only_in_the_edit_window() {
         for key in [Key::ArrowLeft, Key::ArrowRight] {
             let mut app = app_with_selection();
             app.ui.window = crate::MainWindow::Mix;
-            assert!(!super::fixed_more(&mut app, key, Modifiers::NONE, false));
-            assert_eq!(app.engine.session().edit.zoom.scroll, 0);
+            assert!(!super::fixed_more(&mut app, key, Modifiers::NONE, false), "the Mix window keeps its arrows");
+            assert_eq!(app.engine.session().edit.selection.start, 2_000);
             app.ui.window = crate::MainWindow::Edit;
-            app.run("edit.select", serde_json::json!({"start": 2000, "end": 2000})).unwrap();
-            assert!(!super::fixed_more(&mut app, key, Modifiers::NONE, false));
-            assert_eq!(app.engine.session().edit.zoom.scroll, 0);
+            app.run("edit.select", serde_json::json!({"start": 2_000, "end": 2_000})).unwrap();
+            assert!(super::fixed_more(&mut app, key, Modifiers::NONE, false), "an insertion point scrubs too");
         }
     }
 
@@ -624,12 +656,29 @@ mod tests {
         for (pointer, handled) in [(body.center(), false), (egui::pos2(200.0, 200.0), true)] {
             let mut output = ctx.run_ui(egui::RawInput { events: vec![egui::Event::PointerMoved(pointer)], ..Default::default() }, |_| {
                 for key in [Key::ArrowLeft, Key::ArrowRight] {
-                    app.run("view.scroll", serde_json::json!({"to": 0})).unwrap();
+                    app.run("edit.select", serde_json::json!({"start": 2_000, "end": 4_000})).unwrap();
                     assert_eq!(super::fixed_more(&mut app, key, Modifiers::NONE, false), handled);
-                    assert_eq!(app.engine.session().edit.zoom.scroll > 0, handled);
+                    assert_eq!(
+                        app.engine.session().edit.selection.start != 2_000,
+                        handled,
+                        "only the arrows away from the piano roll move the playhead"
+                    );
                 }
             });
             output.textures_delta.clear();
         }
+    }
+
+    /// R is Record: it puts a record request in, and it no longer zooms the timeline.
+    #[test]
+    fn r_starts_recording_instead_of_zooming() {
+        let mut app = app_with_selection();
+        let before = app.engine.session().edit.zoom.samples_per_px;
+        assert!(super::fixed(&mut app, Key::R, Modifiers::NONE, false));
+        assert!(
+            app.engine.transport_requests.iter().any(|r| matches!(r, soundcraft_engine::TransportRequest::Record)),
+            "R asks the transport to record"
+        );
+        assert_eq!(app.engine.session().edit.zoom.samples_per_px, before, "R does not zoom");
     }
 }

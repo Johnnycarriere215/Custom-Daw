@@ -39,6 +39,10 @@ pub fn show(app: &mut SoundApp, ui: &mut Ui) {
                 transport(app, ui);
                 tempo_meter(app, ui);
                 output_meter(app, ui);
+                // History and Save come last, so the transport and tempo keep their places on a
+                // narrow window; the Studio bar carries the same three keys at all times.
+                history_group(app, ui);
+                save_button(app, ui);
             });
         });
 }
@@ -141,6 +145,57 @@ fn mode_click(app: &mut SoundApp, m: EditMode, mods: egui::Modifiers) {
     };
 }
 
+/// Back and Forward through the edit history, beside the mode keys: the same two moves as Undo and
+/// Redo, where the hand goes when a trim was never meant. Each says what it would undo.
+fn history_group(app: &mut SoundApp, ui: &mut Ui) {
+    let (undo, redo) = (app.engine.can_undo(), app.engine.can_redo());
+    let label = |verb: &str, what: Option<&str>, name: &str| match what {
+        Some(what) => crate::localized_format!("{verb} {what}", verb = crate::localization::text(verb), what = crate::localization::text(what)),
+        None => name.to_string(),
+    };
+    let undo_tip = label("Undo", app.engine.undo_label(), crate::localization::text("Nothing to undo"));
+    let redo_tip = label("Redo", app.engine.redo_label(), crate::localization::text("Nothing to redo"));
+    group(ui, 80.0, 52.0, |ui, r| {
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r.shrink(5.0)).layout(egui::Layout::left_to_right(egui::Align::Center)));
+        child.spacing_mut().item_spacing.x = 2.0;
+        let size = vec2(34.0, 30.0);
+        let back = child.add_enabled_ui(undo, |ui| icon_button(ui, size, "undo", false, &undo_tip)).inner.on_hover_text(undo_tip.clone());
+        if back.clicked() {
+            let _ = app.run("edit.undo", json!({}));
+        }
+        let forward = child.add_enabled_ui(redo, |ui| icon_button(ui, size, "redo", false, &redo_tip)).inner.on_hover_text(redo_tip.clone());
+        if forward.clicked() {
+            let _ = app.run("edit.redo", json!({}));
+        }
+    });
+}
+
+/// The Save key, filled in while there are changes to keep, so saving is never a hunt through a
+/// menu. A session with no file yet asks for one, as Cmd+S does.
+fn save_button(app: &mut SoundApp, ui: &mut Ui) {
+    let t = Tokens::current();
+    let dirty = app.engine.is_dirty();
+    group(ui, 112.0, 52.0, |ui, r| {
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r.shrink(5.0)).layout(egui::Layout::left_to_right(egui::Align::Center)));
+        let mut button =
+            egui::Button::new(egui::RichText::new(crate::localization::text("Save Session")).font(bold(12.0))).min_size(vec2(100.0, 30.0));
+        if dirty {
+            button = button.fill(t.mode_on).stroke(Stroke::new(1.0, t.mode_on_text));
+        }
+        let mut text = crate::localization::text("Save (Cmd+S)").to_owned();
+        if let Some(path) = &app.engine.path
+            && let Some(name) = std::path::Path::new(path).file_name()
+        {
+            text = crate::localized_format!("Save {name} (Cmd+S)", name = name.to_string_lossy());
+        }
+        let resp = child.add(button).on_hover_text(text);
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, crate::localization::text("Save Session")));
+        if resp.clicked() && !crate::menus::invoke_shortcut_dialog(app, "session.save") {
+            let _ = app.run("session.save", json!({}));
+        }
+    });
+}
+
 fn zoom_group(app: &mut SoundApp, ui: &mut Ui) {
     group(ui, 128.0, 52.0, |ui, _| {
         ui.vertical(|ui| {
@@ -205,7 +260,10 @@ fn tools(app: &mut SoundApp, ui: &mut Ui) {
                     let smart_member = cur == Tool::Smart && matches!(tool, Tool::Trim | Tool::Selector | Tool::Grabber);
                     let tip = format!("{}{}", crate::localization::text(tool.label()), tool.fkey().map(|k| format!(" ({k})")).unwrap_or_default());
                     if icon_button(ui, vec2(36.0, 26.0), icon, cur == tool || smart_member, &tip).clicked() {
-                        let _ = app.run("edit.tool", json!({"tool": tool.id()}));
+                        // A second press on the chosen tool lets it go and goes back to the Selector,
+                        // the plain pointer, so nothing has to be left in a mode by accident.
+                        let next = if cur == tool { Tool::Selector.id() } else { tool.id() };
+                        let _ = app.run("edit.tool", json!({"tool": next}));
                     }
                 }
             });
@@ -217,7 +275,8 @@ fn tools(app: &mut SoundApp, ui: &mut Ui) {
             let resp = ui.interact(bracket.expand2(vec2(0.0, 2.0)), ui.scope_id().with("smart"), Sense::click());
             ui.painter().rect_filled(bracket, 1.0, if cur == Tool::Smart { t.accent } else { t.tool_bracket_off });
             if resp.on_hover_text(crate::localization::text("Smart Tool (F6+F7 / F7+F8)")).clicked() {
-                let _ = app.run("edit.tool", json!({"tool": "smart"}));
+                let next = if cur == Tool::Smart { Tool::Selector.id() } else { "smart" };
+                let _ = app.run("edit.tool", json!({"tool": next}));
             }
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
@@ -665,13 +724,7 @@ fn tempo_meter(app: &mut SoundApp, ui: &mut Ui) {
     if resp.clicked() {
         let _ = app.run("options.countoff", json!({}));
     }
-    ui.painter().text(
-        pos2(r.max.x - 8.0, co.center().y),
-        Align2::RIGHT_CENTER,
-        crate::localized_format!("{bars} bars", bars = bars),
-        mono(11.0),
-        t.counter_text,
-    );
+    countoff_bars_value(app, ui, r.max.x - 8.0, co.center().y, bars);
     ui.painter().text(pos2(r.min.x + 70.0, r.min.y + 32.0), Align2::RIGHT_CENTER, crate::localization::text("Meter"), regular(11.0), t.counter_label);
     ui.painter().text(pos2(r.max.x - 8.0, r.min.y + 32.0), Align2::RIGHT_CENTER, meter, mono(11.0), t.counter_text);
     ui.painter().text(pos2(r.min.x + 70.0, r.min.y + 48.0), Align2::RIGHT_CENTER, crate::localization::text("Tempo"), regular(11.0), t.counter_label);
@@ -679,9 +732,39 @@ fn tempo_meter(app: &mut SoundApp, ui: &mut Ui) {
     tempo_value(app, ui, r.max.x - 8.0, r.min.y + 48.0, bpm);
     let clk = Rect::from_min_size(pos2(r.min.x + 6.0, r.min.y + 40.0), vec2(18.0, 18.0));
     icons::draw(ui.painter(), clk, "click", if click { t.counter_text } else { t.text_dim });
-    if ui.interact(clk, ui.scope_id().with("click"), Sense::click()).on_hover_text(crate::localization::text("Click")).clicked() {
+    if ui
+        .interact(clk, ui.scope_id().with("click"), Sense::click())
+        .on_hover_text(crate::localization::text("Metronome: a click on every beat (Click)"))
+        .clicked()
+    {
         let _ = app.run("options.click", json!({}));
     }
+}
+
+/// The count-off length: drag it or click and type. It counts bars of click before a recording
+/// starts, so two bars is the usual and anything up to 64 bars is allowed.
+fn countoff_bars_value(app: &mut SoundApp, ui: &mut Ui, right: f32, y: f32, bars: u32) {
+    let t = Tokens::current();
+    let suffix = format!(" {}", crate::localization::text("bars"));
+    let w = ui.painter().layout_no_wrap(format!("{bars}{suffix}"), mono(11.0), t.counter_text).size().x;
+    let rect = Rect::from_min_max(pos2((right - w - 2.0).max(right - 76.0), y - 8.0), pos2(right + 2.0, y + 8.0));
+    let mut c = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+    c.style_mut().override_font_id = Some(mono(11.0));
+    let v = c.visuals_mut();
+    v.override_text_color = Some(t.counter_text);
+    for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active] {
+        w.weak_bg_fill = Color32::TRANSPARENT;
+        w.bg_stroke = Stroke::NONE;
+    }
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0, t.counter_border);
+    let mut value = bars;
+    let resp = c
+        .add_sized(rect.size(), egui::DragValue::new(&mut value).speed(0.2).range(1..=64).suffix(suffix.as_str()).fixed_decimals(0))
+        .accessible_name(crate::localization::text("Count-off bars"));
+    if resp.changed() {
+        let _ = app.run("setup.click_countoff", json!({"countoff_bars": value}));
+    }
+    resp.on_hover_text(crate::localization::text("How many bars of click play before recording starts (drag, or click and type)"));
 }
 
 /// The tempo in effect at the playhead, right-aligned at `right`: drag it (Shift for fine steps),

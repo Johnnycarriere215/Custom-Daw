@@ -47,6 +47,21 @@ pub fn bar(app: &mut SoundApp, ui: &mut Ui) {
                     ui.add_space(2.0);
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    // Save is always in reach, filled in while there is something to keep; the
+                    // back and forward arrows undo and redo from here as well as from Edit.
+                    if pill(ui, text("Save Session"), app.engine.is_dirty(), true).on_hover_text(text("Save the session (Cmd+S)")).clicked()
+                        && !crate::menus::invoke_shortcut_dialog(app, "session.save")
+                    {
+                        let _ = app.run("session.save", serde_json::json!({}));
+                    }
+                    ui.add_space(4.0);
+                    if crate::widgets::icon_button(ui, vec2(26.0, 20.0), "redo", false, text("Redo (Cmd+Shift+Z)")).clicked() {
+                        let _ = app.run("edit.redo", serde_json::json!({}));
+                    }
+                    if crate::widgets::icon_button(ui, vec2(26.0, 20.0), "undo", false, text("Undo (Cmd+Z)")).clicked() {
+                        let _ = app.run("edit.undo", serde_json::json!({}));
+                    }
+                    ui.add_space(4.0);
                     // Tracks only exist in the studio, so the button belongs there.
                     if app.ui.daw.screen == Screen::Studio {
                         super::effects::bar_button(app, ui);

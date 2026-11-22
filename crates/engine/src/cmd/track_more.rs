@@ -162,7 +162,8 @@ pub fn specs() -> Vec<CommandSpec> {
             "track.show_target_playlist",
             "Show Target Playlist",
             ["Track"],
-            Some("Shift+Right"),
+            // Shift+Left/Right scrub the playhead, so showing the target playlist takes Shift+Up.
+            Some("Shift+Up"),
             "{tracks?} — makes the target playlist the main playlist",
             has_selection,
             show_target
