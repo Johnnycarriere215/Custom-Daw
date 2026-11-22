@@ -1,6 +1,6 @@
 use super::{
     Arc, AtomicBool, BLOCK, BTreeMap, Cmd, HashMap, HashSet, MAX_CHANNELS, MeterSnapshot, MixEngine, OLD_SESSIONS, Ordering, OutputTrouble, Plugin,
-    PluginEditor, PluginStateReader, PluginStates, PreparedInstance, Range, Receiver, Samples, Sender, Session, Shared, SyncSender, TrackId,
+    PluginEditor, PluginStateReader, PluginStates, PreparedInstance, Preview, Range, Receiver, Samples, Sender, Session, Shared, SyncSender, TrackId,
     itu_stereo_fold, main_channels, midi, record, sync_channel,
 };
 use soundcraft_mix::{LiveMidi, midi_port_bit, midi_thru_selected};
@@ -126,6 +126,9 @@ pub(crate) struct AudioState {
     /// MIDI in, for tests of what happens right there.
     #[cfg(test)]
     pub(crate) before_capture: Option<Box<dyn FnMut() + Send>>,
+    /// The sound the library window is auditioning, if one is: it plays over the output without
+    /// any track or transport, so hearing a sound never changes the session.
+    preview: Option<PreviewVoice>,
     /// Retired plugin instances go back to the UI thread to be dropped there.
     garbage: Sender<Vec<Box<dyn Plugin>>>,
     old_sessions: Option<SyncSender<Arc<Session>>>,
@@ -191,6 +194,7 @@ impl AudioState {
             before_commands: None,
             #[cfg(test)]
             before_capture: None,
+            preview: None,
             unsent: MeterSnapshot::default(),
             forget_shared: Vec::new(),
         }
@@ -283,6 +287,10 @@ impl AudioState {
                     self.read = 0.0;
                     self.mix.reset();
                 }
+                Cmd::Preview(p) => {
+                    // One device frame reads `rate / device rate` of the sound's own frames.
+                    self.preview = p.map(|sound| PreviewVoice { read: 0.0, step: sound.rate.max(1.0) / self.device_rate.max(1.0), sound });
+                }
             }
         }
         if changed {
@@ -319,6 +327,35 @@ impl AudioState {
     }
 
     /// Session frames to a device frame at the transport speed `speed`.
+    /// The next device frame of the preview as (left, right), moving it on and clearing it once
+    /// it has played through.
+    fn preview_frame(&mut self) -> (f32, f32) {
+        let mut done = false;
+        let mut out = (0.0, 0.0);
+        {
+            let Some(v) = self.preview.as_mut() else { return out };
+            let len = v.sound.channels.first().map_or(0, Vec::len);
+            let i = v.read.floor().max(0.0) as usize;
+            if len == 0 || i >= len {
+                done = true;
+            } else {
+                let fr = (v.read - i as f64) as f32;
+                let at = |c: usize| -> f32 {
+                    let ch = v.sound.channels.get(c).or_else(|| v.sound.channels.first());
+                    let a = ch.and_then(|x| x.get(i)).copied().unwrap_or(0.0);
+                    let b = ch.and_then(|x| x.get(i + 1)).copied().unwrap_or(a);
+                    a + (b - a) * fr
+                };
+                out = (at(0), at(1));
+                v.read += v.step;
+            }
+        }
+        if done {
+            self.preview = None;
+        }
+        out
+    }
+
     fn step(&self, speed: f64) -> f64 {
         self.session.sample_rate.as_f64() / self.device_rate.max(1.0) * speed
     }
@@ -686,6 +723,19 @@ impl AudioState {
         if !self.playing && !monitoring {
             self.drop_midi();
             out.iter_mut().for_each(|x| *x = 0.0);
+            if self.preview.is_some() {
+                for frame in out.chunks_mut(channels) {
+                    let (l, r) = self.preview_frame();
+                    for (c, o) in frame.iter_mut().enumerate() {
+                        *o = match c {
+                            0 if channels == 1 => 0.5 * l + 0.5 * r,
+                            0 => l,
+                            1 => r,
+                            _ => *o,
+                        };
+                    }
+                }
+            }
             self.unsent.silence();
             self.forget_meters();
             if let Ok(mut m) = self.shared.meters.try_lock() {
@@ -712,6 +762,8 @@ impl AudioState {
             let fr = (self.read - i0 as f64) as f32;
             let sounding = self.playing || monitoring;
             let nch = self.pending.len();
+            // An audition plays over whatever the transport is doing.
+            let (pl, pr) = self.preview_frame();
             let sample = |c: usize| {
                 let ch = self.pending.get(c);
                 let a = ch.and_then(|v| v.get(i0)).copied().unwrap_or(0.0);
@@ -719,7 +771,11 @@ impl AudioState {
                 let b = if i0 + 1 < self.pending_len { ch.and_then(|v| v.get(i0 + 1)).copied().unwrap_or(a) } else { a };
                 a * (1.0 - fr) + b * fr
             };
-            write_frame(frame, channels, nch, sounding, &self.fold, sample);
+            write_frame(frame, channels, nch, sounding, &self.fold, |c| match c {
+                0 => sample(0) + pl,
+                1 => sample(1) + pr,
+                _ => sample(c),
+            });
             self.read += step;
         }
     }
@@ -872,6 +928,14 @@ impl TakeWriter<'_> {
         let rounds = std::mem::take(&mut self.wraps);
         self.wrapped(rounds);
     }
+}
+
+/// The sound the library window is auditioning and where it has got to.
+struct PreviewVoice {
+    sound: Arc<Preview>,
+    read: f64,
+    /// The sound's frames read per device frame.
+    step: f64,
 }
 
 /// Write one device frame from `nch` rendered channels: fold surround to stereo (a mono device

@@ -7,6 +7,7 @@
 use super::{CommandSpec, bad, has_selection, str_param, tracks_required};
 
 use crate::{Engine, EngineError, Result, cmd};
+use craft_audio::AudioBuffer;
 use serde_json::{Value, json};
 use soundcraft_model::{Insert, TrackId, TrackKind};
 use std::path::Path;
@@ -28,6 +29,15 @@ pub fn specs() -> Vec<CommandSpec> {
             load
         ),
         cmd!("mix.sampler_clear", "Clear Sampler Sample", [], None, "{track?}: the track's Sampler stops playing its sample", has_selection, clear),
+        cmd!(
+            "mix.kit_load",
+            "Load Sample Kit",
+            [],
+            None,
+            "{track?, files: [a path, or \"\" for an empty pad, in pad order: Kick, Snare, Clap, Closed Hat, Open Hat, Floor Tom, Low Tom, Mid Tom, High Tom, Crash, Ride, Cowbell], name?}: the track's instrument becomes a Sample Kit playing those recordings on the drum grid's notes → {track, source, frames, pads}",
+            has_selection,
+            load_kit
+        ),
     ]
 }
 
@@ -96,6 +106,91 @@ pub(crate) fn attach(e: &mut Engine, t: TrackId, name: &str, bytes: &[u8], path:
         }
     }
     Ok(json!({"track": t, "source": src, "name": stem, "frames": frames, "channels": channels, "sample_rate": rate}))
+}
+
+/// The Sample Kit instrument and the parameter each pad's start is written to, in pad order.
+const KIT: &str = "sample_kit";
+const PAD_STARTS: [&str; 12] = [
+    "Kick Start",
+    "Snare Start",
+    "Clap Start",
+    "Closed Hat Start",
+    "Open Hat Start",
+    "Floor Tom Start",
+    "Low Tom Start",
+    "Mid Tom Start",
+    "High Tom Start",
+    "Crash Start",
+    "Ride Start",
+    "Cowbell Start",
+];
+
+/// `mix.kit_load`: lay the given recordings end to end as one session source and make the track a
+/// Sample Kit whose pads are the parts of it, so a kit of WAV files plays from the step grid like
+/// any other kit. Files that are not given leave their pad silent.
+fn load_kit(e: &mut Engine, p: &Value) -> Result<Value> {
+    let id = "mix.kit_load";
+    let t = instrument_track(e, id, p)?;
+    let files = p.get("files").and_then(Value::as_array).ok_or_else(|| bad(id, "`files` must be an array of paths"))?;
+    if files.is_empty() || files.len() > PAD_STARTS.len() {
+        return Err(bad(id, "`files` must hold 1–12 paths"));
+    }
+    let rate = e.session().sample_rate.hz();
+    let limit = 192_000 * 600 * 2;
+    let mut pads: Vec<(String, Option<AudioBuffer>)> = Vec::with_capacity(files.len());
+    for f in files {
+        let path = f.as_str().unwrap_or_default();
+        if path.is_empty() {
+            pads.push((String::new(), None));
+            continue;
+        }
+        let bytes = crate::io::read_file(path)?;
+        let name = Path::new(path).file_name().and_then(std::ffi::OsStr::to_str).unwrap_or("Pad").to_string();
+        let ext = Path::new(path).extension().and_then(std::ffi::OsStr::to_str).map(str::to_ascii_lowercase);
+        let (_, buf) = craft_audio::decode(&bytes, ext.as_deref()).map_err(|err| EngineError::Io(format!("{name}: {err}")))?;
+        if buf.frames() == 0 || buf.num_channels() == 0 {
+            return Err(EngineError::Io(format!("{name}: no audio")));
+        }
+        let buf = crate::io::at_rate(buf, rate, limit)
+            .map_err(|r| EngineError::Io(format!("{name}: {}", r.message("too long for a sample (ten minutes of 192 kHz stereo at most)"))))?;
+        pads.push((name, Some(buf)));
+    }
+    let total: usize = pads.iter().filter_map(|(_, b)| b.as_ref()).map(|b| b.frames()).sum();
+    if total == 0 {
+        return Err(bad(id, "none of the files has audio"));
+    }
+    // Lay the pads end to end in stereo, remembering where each one begins as a percentage.
+    let mut left = Vec::with_capacity(total);
+    let mut right = Vec::with_capacity(total);
+    // Pads the pack does not fill begin at the end, so they stay silent.
+    let mut starts = vec![100.0_f32; PAD_STARTS.len()];
+    for (i, (_, buf)) in pads.iter().enumerate() {
+        starts[i] = left.len() as f32 / total as f32 * 100.0;
+        let Some(buf) = buf else { continue };
+        let l = buf.channels.first().map(Vec::as_slice).unwrap_or(&[]);
+        let r = buf.channels.get(1).map(Vec::as_slice).unwrap_or(l);
+        left.extend_from_slice(l);
+        right.extend_from_slice(r);
+    }
+    let name = str_param(p, "name").map_or_else(|| "Sample Kit".to_string(), str::to_string);
+    let before = e.session_arc();
+    let info = soundcraft_dsp::plugin_info(KIT).ok_or_else(|| bad(id, "the sample kit is not available"))?;
+    let s = e.session_mut();
+    let src =
+        crate::io::add_source(s, &name, AudioBuffer { sample_rate: rate, channels: vec![left, right] }, None, soundcraft_model::FileFormat::Wav);
+    let frames = s.source(src).map_or(0, |x| x.frames);
+    let tr = s.track_mut(t).ok_or_else(|| bad(id, "no track"))?;
+    let mut ins = Insert::new(KIT);
+    for pi in info.params {
+        ins.params.insert(pi.id.to_string(), pi.default);
+    }
+    ins.sample = Some(src);
+    for (param, start) in PAD_STARTS.iter().zip(&starts) {
+        ins.params.insert((*param).to_string(), *start);
+    }
+    tr.instrument = Some(ins);
+    e.push_undo("Load Sample Kit", before);
+    Ok(json!({"track": t, "source": src, "name": name, "frames": frames, "pads": starts}))
 }
 
 fn clear(e: &mut Engine, p: &Value) -> Result<Value> {
@@ -355,6 +450,32 @@ mod tests {
         let src = soundcraft_model::SourceId(r["source"].as_u64().unwrap());
         e.session_mut().pool.remove(src);
         assert_eq!(peak(&render(&e, 1)[0]), 0.0);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// A kit is one session source holding the pads end to end, played on the drum notes.
+    #[test]
+    fn a_kit_of_recordings_plays_from_the_drum_notes() {
+        let d = dir("kit");
+        let (low, high) = (d.join("kick.wav"), d.join("snare.wav"));
+        tone_wav(&low, 110.0, 48_000, 0.2, 1);
+        tone_wav(&high, 880.0, 48_000, 0.2, 1);
+        let mut e = Engine::default();
+        let t = instrument_track(&mut e);
+        let r = e.execute("mix.kit_load", &json!({"track": t.0, "files": [low.to_string_lossy(), high.to_string_lossy()], "name": "Kit"})).unwrap();
+        assert_eq!(r["pads"].as_array().map(Vec::len), Some(12));
+        let ins = e.session().track(t).unwrap().instrument.clone().unwrap();
+        assert_eq!(ins.plugin, "sample_kit");
+        assert_eq!(ins.params.get("Kick Start"), Some(&0.0));
+        let snare = ins.params["Snare Start"];
+        assert!((snare - 50.0).abs() < 0.5, "the snare starts halfway: {snare}");
+        assert!(ins.sample.is_some(), "the whole kit is the track's sample");
+        assert_eq!(e.session().sources.len(), 1, "one source for the kit");
+        add_notes(&mut e, t, &[(36, 0, 2)]);
+        assert!(peak(&render(&e, 1)[0]) > 0.05, "the kick's note plays its recording");
+        // A pad left empty is silent, and the pad map is the grid's.
+        let empty = e.execute("mix.kit_load", &json!({"track": t.0, "files": [low.to_string_lossy(), ""]})).unwrap();
+        assert_eq!(empty["pads"].as_array().unwrap()[1], 100.0);
         let _ = std::fs::remove_dir_all(d);
     }
 }

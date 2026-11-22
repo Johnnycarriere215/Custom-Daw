@@ -354,6 +354,8 @@ pub const SOUNDS: &[Sound] = &[
 
 /// The plugin every drum kit is made of.
 const KIT: &str = "drum_synth";
+/// A kit made of recorded pads instead of synthesised ones.
+const SAMPLE_KIT: &str = "sample_kit";
 
 /// One drum kit: a name and the Drum Synth settings that make it.
 pub struct Kit {
@@ -669,9 +671,9 @@ pub fn preset(name: &str) -> Option<(&'static str, Map<String, Value>)> {
     Some((plugin, params.iter().map(|(id, value)| ((*id).to_string(), json!(*value))).collect()))
 }
 
-/// Whether `id` plays a drum kit.
+/// Whether `id` plays a drum kit: the Drum Synth's, or a Sample Kit of downloaded recordings.
 pub fn plays_kit(app: &SoundApp, id: TrackId) -> bool {
-    app.engine.session().track(id).and_then(|t| t.instrument.as_ref()).is_some_and(|i| i.plugin == KIT)
+    app.engine.session().track(id).and_then(|t| t.instrument.as_ref()).is_some_and(|i| i.plugin == KIT || i.plugin == SAMPLE_KIT)
 }
 
 /// The kit the target track plays, read back from its settings: a drum track that matches a kit's

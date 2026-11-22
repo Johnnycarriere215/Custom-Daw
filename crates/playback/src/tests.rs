@@ -1893,3 +1893,29 @@ fn a_pass_started_and_ended_by_the_commands_of_one_callback_keeps_what_was_playe
     feed.take_recorded(&mut rec);
     assert!(rec.is_empty(), "{rec:?}");
 }
+
+/// A preview plays on its own with the transport stopped, adds nothing to the session, and ends
+/// when the sound does.
+#[test]
+fn a_preview_plays_with_the_transport_stopped_and_ends_itself() {
+    let shared = Arc::new(Shared {
+        position: AtomicI64::new(0),
+        playing: AtomicBool::new(false),
+        speed: AtomicU32::new(1000),
+        meters: Mutex::new(MeterSnapshot::default()),
+    });
+    let (tx, rx) = channel();
+    let mut st = AudioState::new(rx, Arc::clone(&shared), Arc::new(soundcraft_model::Session::default()), 48_000.0, channel().0);
+    // Half a second of a steady 0.5 in both channels, trimmed to 0.2 s for the audition.
+    let p = Preview::trimmed(vec![vec![0.5; 48_000]; 2], 48_000.0, 0.2);
+    tx.send(Cmd::Preview(Some(Arc::new(p)))).unwrap();
+    let mut out = vec![0.0f32; 2 * 512];
+    st.fill(&mut out, 2);
+    assert!(out.iter().all(|x| (x - 0.5).abs() < 0.01), "the preview is what comes out of the outputs");
+    // 0.2 s is 9 600 frames: after that the outputs are silent again.
+    for _ in 0..20 {
+        st.fill(&mut out, 2);
+    }
+    assert!(out.iter().all(|x| x.abs() < 1e-6), "the preview ended by itself");
+    assert!(!shared.playing.load(Ordering::Relaxed), "the transport never started");
+}

@@ -55,6 +55,9 @@ pub struct CatalogueSound {
     /// Drums are one-shots: a hit plays through however long the key is held.
     #[serde(default)]
     pub one_shot: bool,
+    /// Which of the Sample Kit's pads this drum fills (0 is the kick), when it is a drum at all.
+    #[serde(default)]
+    pub pad: Option<usize>,
 }
 
 /// A pack that is in the library folder.
@@ -80,6 +83,9 @@ pub struct InstalledSound {
     pub root: u8,
     #[serde(default)]
     pub one_shot: bool,
+    /// The Sample Kit pad this drum fills, for a kit built from the pack.
+    #[serde(default)]
+    pub pad: Option<usize>,
 }
 
 fn middle_c() -> u8 {
@@ -105,6 +111,8 @@ enum Action {
     Download(String),
     Remove(String),
     NewTrack(InstalledSound),
+    NewKit(InstalledPack),
+    Preview(InstalledSound),
 }
 
 /// The shared sound library and its window.
@@ -140,6 +148,27 @@ impl Library {
     pub fn set_root(&mut self, root: Option<PathBuf>) {
         self.root = root;
         self.installed = self.read_index().packs;
+        // A pack downloaded before packs had pads gets them back, so it still makes a kit.
+        if self.take_pads_from_the_catalogue() {
+            self.write_index();
+        }
+    }
+
+    /// Fill in the pads of an index written by an older build, where they were not recorded yet.
+    fn take_pads_from_the_catalogue(&mut self) -> bool {
+        let mut changed = false;
+        for pack in &mut self.installed {
+            let Some(catalogue) = self.catalogue.packs.iter().find(|p| p.id == pack.id) else { continue };
+            for sound in &mut pack.sounds {
+                if sound.pad.is_none()
+                    && let Some(pad) = catalogue.sounds.iter().find(|s| s.name == sound.name).and_then(|s| s.pad)
+                {
+                    sound.pad = Some(pad);
+                    changed = true;
+                }
+            }
+        }
+        changed
     }
 
     pub fn root(&self) -> Option<&Path> {
@@ -240,6 +269,7 @@ impl Library {
                     category: sound.category.clone(),
                     root: sound.root.unwrap_or(60),
                     one_shot: sound.one_shot,
+                    pad: sound.pad,
                 });
             }
             let installed = InstalledPack { id: pack.id, name: pack.name, licence: pack.licence, homepage: pack.homepage, sounds };
@@ -329,6 +359,57 @@ pub fn new_track(app: &mut SoundApp, sound: &InstalledSound) {
     }
 }
 
+/// Make a new drum track that plays a whole pack as one Sample Kit, so its drums open in the step
+/// grid: each drum fills the pad the catalogue gives it, and pads the pack leaves empty stay
+/// silent.
+pub fn new_kit(app: &mut SoundApp, pack: &InstalledPack) {
+    const PADS: usize = 12;
+    let mut files = vec![String::new(); PADS];
+    for sound in &pack.sounds {
+        if let Some(pad) = sound.pad.filter(|p| *p < PADS) {
+            files[pad] = sound.path.clone();
+        }
+    }
+    if files.iter().all(String::is_empty) {
+        app.ui.status = crate::localization::text("this pack has no drum pads to build a kit from").to_string();
+        return;
+    }
+    if let Err(e) = app.run("track.new", serde_json::json!({"kind": "instrument", "format": "stereo", "name": pack.name})) {
+        app.ui.status = e;
+        return;
+    }
+    match app.run("mix.kit_load", serde_json::json!({"files": files, "name": pack.name})) {
+        Ok(v) => {
+            let pads = v["pads"].as_array().map_or(0, |p| p.len());
+            app.ui.status =
+                crate::localized_format!("{name}: a new drum track with {count} pads, open in the step grid", name = pack.name, count = pads)
+        }
+        Err(e) => app.ui.status = e,
+    }
+}
+
+/// Hear a library sound without making a track: the file plays over the output on its own, and
+/// the session is not touched.
+pub fn preview(app: &mut SoundApp, sound: &InstalledSound) {
+    let Some(player) = &app.player else {
+        app.ui.status = crate::localization::text("no audio output to preview through").to_string();
+        return;
+    };
+    let ext = Path::new(&sound.path).extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
+    let decoded = std::fs::read(&sound.path)
+        .map_err(|e| e.to_string())
+        .and_then(|bytes| craft_audio::decode(&bytes, ext.as_deref()).map_err(|e| e.to_string()));
+    match decoded {
+        Ok((_, buf)) => {
+            // Eight seconds is enough to judge a sound, and a sustain cannot take over the output.
+            let clip = soundcraft_playback::Preview::trimmed(buf.channels, f64::from(buf.sample_rate), 8.0);
+            player.preview(Some(std::sync::Arc::new(clip)));
+            app.ui.status = crate::localized_format!("previewing {name}", name = sound.name);
+        }
+        Err(e) => app.ui.status = e,
+    }
+}
+
 /// Draw the Sounds window when it is open.
 pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
     app.library.poll();
@@ -384,12 +465,25 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
         }
         for pack in &library.installed {
             ui.add_space(4.0);
-            ui.label(RichText::new(&pack.name).strong());
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(&pack.name).strong());
+                if pack.sounds.iter().any(|s| s.pad.is_some())
+                    && ui
+                        .button(crate::localization::text("New drum kit"))
+                        .on_hover_text(crate::localization::text("A drum track of the whole pack, open in the step grid"))
+                        .clicked()
+                {
+                    action = Some(Action::NewKit(pack.clone()));
+                }
+            });
             for sound in &pack.sounds {
                 ui.horizontal(|ui| {
                     ui.label(&sound.name);
                     if !sound.category.is_empty() {
                         ui.label(RichText::new(&sound.category).small().color(ui.visuals().weak_text_color()));
+                    }
+                    if ui.button(crate::localization::text("Preview")).clicked() {
+                        action = Some(Action::Preview(sound.clone()));
                     }
                     if ui.button(crate::localization::text("New track")).clicked() {
                         action = Some(Action::NewTrack(sound.clone()));
@@ -413,6 +507,8 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
         }
         Some(Action::Remove(id)) => app.library.remove(&id),
         Some(Action::NewTrack(sound)) => new_track(app, &sound),
+        Some(Action::NewKit(pack)) => new_kit(app, &pack),
+        Some(Action::Preview(sound)) => preview(app, &sound),
         None => {}
     }
 }
@@ -441,6 +537,12 @@ mod tests {
             for sound in &pack.sounds {
                 assert!(!sound.name.is_empty() && sound.file.ends_with(".wav"), "{}: {:?}", pack.id, sound.name);
             }
+            // A drum pack's pads are the kit's twelve, each drum on one of them.
+            let mut pads: Vec<usize> = pack.sounds.iter().filter_map(|s| s.pad).collect();
+            assert!(pads.iter().all(|p| *p < 12), "{}: a pad past the kit's", pack.id);
+            pads.sort_unstable();
+            pads.dedup();
+            assert_eq!(pads.len(), pack.sounds.iter().filter(|s| s.pad.is_some()).count(), "{}: two drums on one pad", pack.id);
         }
     }
 
@@ -474,7 +576,14 @@ mod tests {
             name: "Pack".into(),
             licence: "CC0".into(),
             homepage: "https://example.invalid".into(),
-            sounds: vec![InstalledSound { name: "Kick".into(), path: "k.wav".into(), category: "Drums".into(), root: 36, one_shot: true }],
+            sounds: vec![InstalledSound {
+                name: "Kick".into(),
+                path: "k.wav".into(),
+                category: "Drums".into(),
+                root: 36,
+                one_shot: true,
+                pad: Some(0),
+            }],
         });
         let mut again = Library::new();
         again.set_root(Some(dir.clone()));
@@ -488,11 +597,8 @@ mod tests {
         assert!(!dir.join("p").exists());
     }
 
-    /// A downloaded sound becomes an instrument track of its own, playing the file.
-    #[test]
-    fn a_sound_makes_a_named_instrument_track() {
-        let dir = scratch("track");
-        let path = dir.join("kick.wav");
+    /// Writes a 0.1 s 16-bit WAV of `freq` Hz, for tests of the library's keys.
+    fn tone_wav(path: &Path, freq: f32) {
         let n = 4_800;
         let mut wav = Vec::new();
         wav.extend_from_slice(b"RIFF");
@@ -508,13 +614,28 @@ mod tests {
         wav.extend_from_slice(b"data");
         wav.extend_from_slice(&(n as u32 * 2).to_le_bytes());
         for i in 0..n {
-            let x = (std::f32::consts::TAU * 110.0 * i as f32 / 48_000.0).sin() * 0.5;
+            let x = (std::f32::consts::TAU * freq * i as f32 / 48_000.0).sin() * 0.5;
             wav.extend_from_slice(&((x * 32_767.0) as i16).to_le_bytes());
         }
-        std::fs::write(&path, &wav).unwrap();
+        std::fs::write(path, &wav).unwrap();
+    }
+
+    /// A downloaded sound becomes an instrument track of its own, playing the file.
+    #[test]
+    fn a_sound_makes_a_named_instrument_track() {
+        let dir = scratch("track");
+        let path = dir.join("kick.wav");
+        tone_wav(&path, 110.0);
 
         let mut app = SoundApp::new(Engine::default(), None, crate::Services::default());
-        let sound = InstalledSound { name: "Kick 1".into(), path: path.display().to_string(), category: "Drums".into(), root: 36, one_shot: true };
+        let sound = InstalledSound {
+            name: "Kick 1".into(),
+            path: path.display().to_string(),
+            category: "Drums".into(),
+            root: 36,
+            one_shot: true,
+            pad: Some(0),
+        };
         new_track(&mut app, &sound);
         let track = app.engine.session().tracks.last().expect("a track was made");
         assert_eq!(track.name, "Kick 1");
@@ -523,5 +644,64 @@ mod tests {
         assert!(ins.sample.is_some(), "the sample is in the session");
         assert_eq!(ins.params.get("play_mode"), Some(&1.0), "a drum plays as a one shot");
         assert_eq!(ins.params.get("root_note"), Some(&36.0));
+    }
+
+    /// A pack downloaded before the catalogue named its pads still makes a kit.
+    #[test]
+    fn an_older_index_gets_its_pads_back_from_the_catalogue() {
+        let dir = scratch("old-index");
+        let older = serde_json::json!({"packs": [{
+            "id": "stargate-drums",
+            "name": "Stargate Drums",
+            "licence": "CC0",
+            "homepage": "https://example.invalid",
+            "sounds": [
+                {"name": "Kick — Polmuz 20 Clean", "path": "kick.wav", "category": "Drums", "root": 36, "one_shot": true},
+                {"name": "Snare — 12x5", "path": "snare.wav", "category": "Drums", "root": 36, "one_shot": true},
+            ],
+        }]});
+        std::fs::write(dir.join("index.json"), older.to_string()).unwrap();
+        let mut library = Library::new();
+        library.set_root(Some(dir.clone()));
+        let pads: Vec<Option<usize>> = library.installed[0].sounds.iter().map(|s| s.pad).collect();
+        assert_eq!(pads, vec![Some(0), Some(1)], "the catalogue's pads come back");
+        let saved = std::fs::read_to_string(dir.join("index.json")).unwrap();
+        assert!(saved.contains("\"pad\": 0"), "and stay written down: {saved}");
+    }
+
+    /// A drum pack's key makes one step-grid track whose pads are the pack's drums, in pad order.
+    #[test]
+    fn a_drum_pack_becomes_a_step_grid_kit() {
+        let dir = scratch("kit");
+        let (kick, snare) = (dir.join("kick.wav"), dir.join("snare.wav"));
+        tone_wav(&kick, 110.0);
+        tone_wav(&snare, 880.0);
+        let sound = |name: &str, path: &Path, pad: usize| InstalledSound {
+            name: name.into(),
+            path: path.display().to_string(),
+            category: "Drums".into(),
+            root: 36,
+            one_shot: true,
+            pad: Some(pad),
+        };
+        let pack = InstalledPack {
+            id: "drums".into(),
+            name: "Drum Pack".into(),
+            licence: "CC0".into(),
+            homepage: String::new(),
+            sounds: vec![sound("Kick", &kick, 0), sound("Snare", &snare, 1)],
+        };
+        let mut app = SoundApp::new(Engine::default(), None, crate::Services::default());
+        new_kit(&mut app, &pack);
+        let track = app.engine.session().tracks.last().expect("a track was made");
+        assert_eq!(track.name, "Drum Pack");
+        let ins = track.instrument.as_ref().expect("the kit plays");
+        assert_eq!(ins.plugin, "sample_kit", "status: {}", app.ui.status);
+        assert!(ins.sample.is_some());
+        assert_eq!(ins.params.get("Kick Start"), Some(&0.0));
+        let snare_at = ins.params["Snare Start"];
+        assert!((snare_at - 50.0).abs() < 0.5, "the snare is the second half: {snare_at}");
+        // The track is a kit, so the MIDI editor opens it on the step grid.
+        assert!(crate::daw::plays_kit(&app, track.id), "the grid opens on a sampled kit");
     }
 }

@@ -2464,4 +2464,11 @@ error_templates! {
     "downloading {sound} of {total}" => "baixando {sound} de {total}",
     "{name} is in your library" => "{name} está na sua biblioteca",
     "{name}: new track playing {sound}" => "{name}: nova trilha tocando {sound}",
+    "New drum kit" => "Novo kit de bateria",
+    "A drum track of the whole pack, open in the step grid" => "Uma trilha de bateria com o pacote inteiro, aberta na grade de passos",
+    "Preview" => "Ouvir",
+    "this pack has no drum pads to build a kit from" => "este pacote não tem pads de bateria para montar um kit",
+    "{name}: a new drum track with {count} pads, open in the step grid" => "{name}: nova trilha de bateria com {count} pads, aberta na grade de passos",
+    "no audio output to preview through" => "sem saída de áudio para ouvir",
+    "previewing {name}" => "ouvindo {name}",
 }

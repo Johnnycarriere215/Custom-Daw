@@ -136,6 +136,8 @@ enum Cmd {
     },
     Stop,
     Locate(Samples),
+    /// A sound to audition on its own, or `None` to stop the one playing.
+    Preview(Option<Arc<Preview>>),
     /// Tracks the latest session no longer has (worked out on the UI thread): their meters go.
     Forget(Vec<TrackId>),
 }
@@ -157,6 +159,26 @@ pub enum OutputTrouble {
     Gone,
     /// The device stopped asking for audio while playing.
     Stalled,
+}
+
+/// A file auditioned through the speakers on its own: the library window's Preview key. It has no
+/// track and no transport, so hearing a sound never touches the session.
+#[derive(Debug, Clone)]
+pub struct Preview {
+    /// Planar audio, `rate` frames a second.
+    pub channels: Vec<Vec<f32>>,
+    pub rate: f64,
+}
+
+impl Preview {
+    /// `channels` cut to at most `seconds` (between 0.05 s and 10 min), so a long sustain is an
+    /// audition and not a concert.
+    pub fn trimmed(channels: Vec<Vec<f32>>, rate: f64, seconds: f64) -> Preview {
+        let rate = if rate.is_finite() && rate > 0.0 { rate } else { 48_000.0 };
+        let keep = (rate * seconds.clamp(0.05, 600.0)) as usize;
+        let channels = channels.into_iter().map(|c| c.into_iter().take(keep).collect()).collect();
+        Preview { channels, rate }
+    }
 }
 
 /// The transport and audio device.
@@ -510,6 +532,13 @@ impl Player {
     pub fn locate(&self, at: Samples) {
         self.shared.position.store(at, Ordering::Relaxed);
         let _ = self.tx.send(Cmd::Locate(at));
+    }
+
+    /// Hear a sound on its own through the speakers (the library window's Preview), or stop the
+    /// one playing with `None`. Plays whether or not the transport runs, and leaves the session
+    /// and the transport alone.
+    pub fn preview(&self, preview: Option<Arc<Preview>>) {
+        let _ = self.tx.send(Cmd::Preview(preview));
     }
 
     pub fn set_speed(&self, speed: f32) {

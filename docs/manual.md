@@ -125,10 +125,17 @@ Library`) that every session shares and every later run reads again. **Stargate 
 16 one-shot drums — kicks, snares, claps, closed and open hats, crash, ride, toms, rim and
 percussion — and **Studio Colours** brings 10 recorded instruments for keys and bass: two pianos,
 harpsichord, church organ, FM piano, synth bass, marimba, glockenspiel, vibraphone and kalimba.
-Every downloaded sound has a **New track** key that makes an instrument track named after it whose
-**Sampler** plays that recording: drums load as one-shots, so a hit sounds the same however long
-the key is held, and pitched sounds are set to their recorded note so they play in tune across the
-keys. The recording is copied into the session when you use it, so a session still plays its
+Every downloaded sound has a **Preview** key that plays it through the outputs on its own — no
+track, no transport, nothing added to the session — so you can hear it before deciding. **New
+track** makes an instrument track named after the sound whose **Sampler** plays that recording:
+drums load as one-shots, so a hit sounds the same however long the key is held, and pitched sounds
+are set to their recorded note so they play in tune across the keys.
+
+A drum pack also has **New drum kit**: one instrument track playing the whole pack as a **Sample
+Kit**, so its drums open in the **step grid** exactly like the built-in kits. Each drum fills its
+pad (list order from kick and snare down to ride), the grid's rows are the twelve pads, and pads
+the pack leaves empty stay silent. In the kit's instrument window the pad start sliders say where
+each drum begins in the packed recording, so a pad's part can be trimmed there. The recording is copied into the session when you use it, so a session still plays its
 sounds on another machine; the library folder is only the source. Its `CREDITS.txt` names each
 pack's licence and homepage, and `index.json` is the list the window shows. Pack files are WAV,
 and downloading needs the desktop app (the web build has no folder to keep them in).
@@ -296,7 +303,7 @@ the log file named in the README's *Logs* section is what to attach to a report.
 - The built-in keyboard sounds and drum kits are synthesised presets, not samples. The tabla kit
   is synthesised strokes too, not the recorded Tabla collection in the roadmap. The Sampler plays
   one file across the whole range.
-- A downloaded drum sound therefore plays from its own instrument track (**Sounds › New track**),
-  where the keys hit that one sample: the drum grid's step rows still belong to the built-in drum
-  kits. A downloaded pitched sound is also one recording stretched across the keys, not a
+- Downloaded drums reach the step grid through **Sounds › New drum kit**, which packs the pack's
+twelve pads into one sample: per-pad tuning, level and choke are not there yet (the pad start
+sliders are). A downloaded pitched sound is one recording stretched across the keys, not a
   multi-sampled instrument with a zone per range.
