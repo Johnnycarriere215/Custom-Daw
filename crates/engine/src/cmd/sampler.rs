@@ -9,7 +9,9 @@ use super::{CommandSpec, bad, has_selection, str_param, tracks_required};
 use crate::{Engine, EngineError, Result, cmd};
 use craft_audio::AudioBuffer;
 use serde_json::{Value, json};
-use soundcraft_model::{Insert, TrackId, TrackKind};
+use soundcraft_midi::Sequence;
+use soundcraft_model::{Clip, ClipContent, Insert, TrackId, TrackKind};
+use soundcraft_time::{GridValue, NoteValue};
 use std::path::Path;
 
 const SAMPLER: &str = "sampler";
@@ -189,8 +191,21 @@ fn load_kit(e: &mut Engine, p: &Value) -> Result<Value> {
         ins.params.insert((*param).to_string(), *start);
     }
     tr.instrument = Some(ins);
+    // A kit with nowhere to play would open a blank editor, so a track with no MIDI clip gets a
+    // bar to program, which is what the step grid draws.
+    let clip = if e.session().track(t).is_some_and(|tr| tr.clips().iter().all(|c| !matches!(c.content, ClipContent::Midi { .. }))) {
+        let s = e.session_mut();
+        let bar = GridValue::Note { value: NoteValue::Bar, dotted: false, triplet: false };
+        let start = bar.line_at_or_before(0, s.sample_rate, &s.tempo, s.frame_rate);
+        let end = bar.next_line(start, s.sample_rate, &s.tempo, s.frame_rate);
+        let cid = s.new_clip_id();
+        crate::edit::place_clip(s, t, Clip::midi(cid, name.clone(), start, (end - start).max(1), Sequence::default()));
+        Some(cid)
+    } else {
+        None
+    };
     e.push_undo("Load Sample Kit", before);
-    Ok(json!({"track": t, "source": src, "name": name, "frames": frames, "pads": starts}))
+    Ok(json!({"track": t, "source": src, "name": name, "frames": frames, "pads": starts, "clip": clip.map(|c| c.0)}))
 }
 
 fn clear(e: &mut Engine, p: &Value) -> Result<Value> {
@@ -471,11 +486,20 @@ mod tests {
         assert!((snare - 50.0).abs() < 0.5, "the snare starts halfway: {snare}");
         assert!(ins.sample.is_some(), "the whole kit is the track's sample");
         assert_eq!(e.session().sources.len(), 1, "one source for the kit");
+        // The track gets a bar to program, so the step grid has a clip to draw.
+        let clip = r["clip"].as_u64().expect("a clip on the kit's track");
+        let clips = e.session().track(t).unwrap().clips();
+        assert_eq!(clips.len(), 1);
+        assert_eq!(clips[0].id.0, clip);
+        assert!(matches!(clips[0].content, soundcraft_model::ClipContent::Midi { .. }));
+        assert!(clips[0].range().len() > 0, "the bar is not empty");
         add_notes(&mut e, t, &[(36, 0, 2)]);
         assert!(peak(&render(&e, 1)[0]) > 0.05, "the kick's note plays its recording");
         // A pad left empty is silent, and the pad map is the grid's.
         let empty = e.execute("mix.kit_load", &json!({"track": t.0, "files": [low.to_string_lossy(), ""]})).unwrap();
         assert_eq!(empty["pads"].as_array().unwrap()[1], 100.0);
+        assert_eq!(empty["clip"], json!(null), "a track that already has clips keeps them");
+        assert_eq!(e.session().track(t).unwrap().clips().len(), 1);
         let _ = std::fs::remove_dir_all(d);
     }
 }

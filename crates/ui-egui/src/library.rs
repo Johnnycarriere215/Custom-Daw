@@ -701,7 +701,11 @@ mod tests {
         assert_eq!(ins.params.get("Kick Start"), Some(&0.0));
         let snare_at = ins.params["Snare Start"];
         assert!((snare_at - 50.0).abs() < 0.5, "the snare is the second half: {snare_at}");
-        // The track is a kit, so the MIDI editor opens it on the step grid.
+        // The track is a kit, so the MIDI editor opens it on the step grid — and it has a clip, so
+        // the grid draws instead of the blank "add a clip" state.
         assert!(crate::daw::plays_kit(&app, track.id), "the grid opens on a sampled kit");
+        let on_track = track.clips().iter().find(|c| matches!(c.content, soundcraft_model::ClipContent::Midi { .. }));
+        let clip = on_track.expect("the kit brings a clip with it");
+        assert_eq!(crate::panels::midi_editor::target_clip(&app), Some(clip.id), "the editor targets the kit's clip");
     }
 }

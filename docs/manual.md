@@ -134,7 +134,9 @@ are set to their recorded note so they play in tune across the keys.
 A drum pack also has **New drum kit**: one instrument track playing the whole pack as a **Sample
 Kit**, so its drums open in the **step grid** exactly like the built-in kits. Each drum fills its
 pad (list order from kick and snare down to ride), the grid's rows are the twelve pads, and pads
-the pack leaves empty stay silent. In the kit's instrument window the pad start sliders say where
+the pack leaves empty stay silent. The track comes with a bar-long clip, so the step grid opens
+ready to program instead of asking for a clip; make more clips with **Clip › New MIDI Clip** when
+one bar is not enough. In the kit's instrument window the pad start sliders say where
 each drum begins in the packed recording, so a pad's part can be trimmed there. The recording is copied into the session when you use it, so a session still plays its
 sounds on another machine; the library folder is only the source. Its `CREDITS.txt` names each
 pack's licence and homepage, and `index.json` is the list the window shows. Pack files are WAV,
