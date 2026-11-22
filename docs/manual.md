@@ -119,6 +119,20 @@ the built-in **Sampler** and opens it: click **Load Sample…** there, and that 
 or OGG file plays across the keys and pads. It is one file pitched across the range, not a whole
 kit of samples.
 
+**Sounds from the internet.** **Sounds** on the Studio bar opens the sound library: free packs,
+each with its licence, downloaded with one click into a single folder (`…/SoundCraft/Sound
+Library`) that every session shares and every later run reads again. **Stargate Drum Kit** brings
+16 one-shot drums — kicks, snares, claps, closed and open hats, crash, ride, toms, rim and
+percussion — and **Studio Colours** brings 10 recorded instruments for keys and bass: two pianos,
+harpsichord, church organ, FM piano, synth bass, marimba, glockenspiel, vibraphone and kalimba.
+Every downloaded sound has a **New track** key that makes an instrument track named after it whose
+**Sampler** plays that recording: drums load as one-shots, so a hit sounds the same however long
+the key is held, and pitched sounds are set to their recorded note so they play in tune across the
+keys. The recording is copied into the session when you use it, so a session still plays its
+sounds on another machine; the library folder is only the source. Its `CREDITS.txt` names each
+pack's licence and homepage, and `index.json` is the list the window shows. Pack files are WAV,
+and downloading needs the desktop app (the web build has no folder to keep them in).
+
 The sixteen keyboard sounds are **settings for the built-in Subtractive Synth** and the eleven drum
 kits are **settings for the built-in Drum Synth** (its **Kit** setting chooses Studio, Tabla, 808 or
 Phonk), not recordings: they are synthesised, as every built-in instrument in SoundCraft is. They
@@ -282,3 +296,7 @@ the log file named in the README's *Logs* section is what to attach to a report.
 - The built-in keyboard sounds and drum kits are synthesised presets, not samples. The tabla kit
   is synthesised strokes too, not the recorded Tabla collection in the roadmap. The Sampler plays
   one file across the whole range.
+- A downloaded drum sound therefore plays from its own instrument track (**Sounds › New track**),
+  where the keys hit that one sample: the drum grid's step rows still belong to the built-in drum
+  kits. A downloaded pitched sound is also one recording stretched across the keys, not a
+  multi-sampled instrument with a zone per range.

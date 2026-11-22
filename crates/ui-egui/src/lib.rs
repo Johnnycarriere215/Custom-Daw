@@ -25,6 +25,7 @@ pub mod edit_window;
 pub mod fonts;
 pub mod icons;
 pub mod import;
+pub mod library;
 pub mod localization;
 pub mod menus;
 pub mod mix_window;
@@ -335,6 +336,8 @@ pub struct SoundApp {
     pub preset_dir: Option<std::path::PathBuf>,
     last_autosave: Option<std::time::Instant>,
     pub dialogs: dialogs::Dialogs,
+    /// The sound library: packs downloaded from the internet into one folder every session shares.
+    pub library: library::Library,
     pub aaf_import: aaf_import::ImportState,
     pub(crate) updates_rt: updates_ui::Runtime,
     pub meters: HashMap<TrackId, MeterDisplay>,

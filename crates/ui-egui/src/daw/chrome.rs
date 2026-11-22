@@ -66,6 +66,9 @@ pub fn bar(app: &mut SoundApp, ui: &mut Ui) {
                     if app.ui.daw.screen == Screen::Studio {
                         super::effects::bar_button(app, ui);
                     }
+                    if pill(ui, text("Sounds"), app.library.open, true).on_hover_text(text("Free sample packs to download")).clicked() {
+                        app.library.open = !app.library.open;
+                    }
                     if pill(ui, text("Mixer"), app.ui.daw.mixer_float, true).clicked() {
                         app.ui.daw.mixer_float = !app.ui.daw.mixer_float;
                     }

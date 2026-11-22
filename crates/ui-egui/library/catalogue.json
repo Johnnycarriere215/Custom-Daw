@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "packs": [
+    {
+      "id": "stargate-drums",
+      "name": "Stargate Drum Kit",
+      "summary": "16 one-shot drums: kicks, snares, claps, hats, cymbals, toms, rim and percussion.",
+      "licence": "CC0 1.0 (public domain)",
+      "homepage": "https://github.com/stargatedaw/stargate-sample-pack",
+      "credits": "Stargate Sample Pack (Karoryfer Lecolds, Stargate DAW, Freesound contributors), CC0.",
+      "base": "https://raw.githubusercontent.com/stargatedaw/stargate-sample-pack/main/stargate-sample-pack/",
+      "sounds": [
+        { "name": "Kick — Polmuz 20 Clean", "file": "karoryfer/kicks/kick_Polmuz_mod_20_clean.wav", "category": "Drums", "one_shot": true },
+        { "name": "Kick — Szpaderski 24 Open", "file": "karoryfer/kicks/kick_Szpaderski_24_open.wav", "category": "Drums", "one_shot": true },
+        { "name": "Kick — Stargate 1A", "file": "stargate/kicks/kick-1-A.wav", "category": "Drums", "one_shot": true },
+        { "name": "Snare — 12x5", "file": "karoryfer/snares/snare_12x5.wav", "category": "Drums", "one_shot": true },
+        { "name": "Snare — 16x7", "file": "karoryfer/snares/snare_16x7.wav", "category": "Drums", "one_shot": true },
+        { "name": "Clap — Hip Hop", "file": "freesound/drums/clap/448221__toxicfilmzsrsounds__hip-hop-clap.wav", "category": "Drums", "one_shot": true },
+        { "name": "Hat — Closed BRD", "file": "karoryfer/hihats/hihat_BRD_closed.wav", "category": "Drums", "one_shot": true },
+        { "name": "Hat — Open BRD", "file": "karoryfer/hihats/hihat_BRD_open.wav", "category": "Drums", "one_shot": true },
+        { "name": "Hat — Stargate 1", "file": "stargate/hats/hat-1.wav", "category": "Drums", "one_shot": true },
+        { "name": "Crash — BRD 17", "file": "karoryfer/cymbals/crash_BRD_17.wav", "category": "Drums", "one_shot": true },
+        { "name": "Ride — BRD 22", "file": "karoryfer/cymbals/ride_BRD_22.wav", "category": "Drums", "one_shot": true },
+        { "name": "Tom — Szpaderski 14", "file": "karoryfer/toms/tom_Szpaderski_14.wav", "category": "Drums", "one_shot": true },
+        { "name": "Tom — Szpaderski 18", "file": "karoryfer/toms/tom_Szpaderski_18.wav", "category": "Drums", "one_shot": true },
+        { "name": "Rim — SE1", "file": "freesound/drums/rimshot/511382__pjhedman__se1-rim.wav", "category": "Drums", "one_shot": true },
+        { "name": "Drum — Medieval 24", "file": "karoryfer/percussion/medieval_drum_24.wav", "category": "Drums", "one_shot": true },
+        { "name": "Bongo — 01", "file": "freesound/drums/bongo/219157__jagadamba__bongo01.wav", "category": "Drums", "one_shot": true }
+      ]
+    },
+    {
+      "id": "vcsl-colours",
+      "name": "Studio Colours (VCSL)",
+      "summary": "10 pitched instruments for keys and bass: pianos, harpsichord, synth, organ, marimba, glockenspiel, vibraphone and kalimba.",
+      "licence": "CC0 1.0 (public domain)",
+      "homepage": "https://github.com/sgossner/VCSL",
+      "credits": "Versilian Community Sample Library, Versilian Studios LLC, CC0.",
+      "base": "https://raw.githubusercontent.com/sgossner/VCSL/master/",
+      "sounds": [
+        { "name": "Grand Piano — Kawai A4", "file": "Chordophones/Zithers/Grand Piano, Kawai - Legacy/Sustains/GrandPno_Main_Sus_A4_v1_rr1.wav", "category": "Keys", "root": 69 },
+        { "name": "Upright Piano — C4", "file": "Chordophones/Zithers/Upright Piano, Yamaha/Sustains/Upright1_Sus_C4_vl3_rr1.wav", "category": "Keys", "root": 60 },
+        { "name": "Harpsichord — C4", "file": "Chordophones/Zithers/Harpsichord, French/Sustains/Harpsi2_Normal_C4_rr1_Main.wav", "category": "Keys", "root": 60 },
+        { "name": "Synth Bass — Clavisynth C2", "file": "Electrophones/TX81Z/Clavisynth/Clavisynth_C2_vl3.wav", "category": "Bass", "root": 36 },
+        { "name": "FM Piano — C3", "file": "Electrophones/TX81Z/FM Piano/FMPiano_C3_vl3.wav", "category": "Keys", "root": 48 },
+        { "name": "Church Organ — C4", "file": "Aerophones/Edge-blown Aerophones/Pipe Organ/Loud/Rode_Man3Open_C4.wav", "category": "Keys", "root": 60 },
+        { "name": "Marimba — C4", "file": "Idiophones/Struck Idiophones/Marimba/Marimba_hit_Outrigger_C4_loud_01.wav", "category": "Keys", "root": 60 },
+        { "name": "Glockenspiel — C5", "file": "Idiophones/Struck Idiophones/Glockenspiel/glock_loud_C5_01.wav", "category": "Keys", "root": 72 },
+        { "name": "Vibraphone — Bowed A4", "file": "Idiophones/Struck Idiophones/Vibraphone/Bowed/Vibes_bowed_A4_rr1_Main.wav", "category": "Keys", "root": 69 },
+        { "name": "Kalimba — A4", "file": "Idiophones/Plucked Idiophones/Kalimba, Kenya/Mbira6_Normal_MainSpirit_A4_k1_vl3_rr2.wav", "category": "Keys", "root": 69 }
+      ]
+    }
+  ]
+}

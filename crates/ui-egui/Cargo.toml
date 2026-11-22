@@ -37,6 +37,8 @@ zbus = "5"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 craft-update = { workspace = true }
+# Downloads the sound library's packs (native only: the browser build has no folder to keep them in).
+ureq = "3"
 
 [dev-dependencies]
 egui_kittest = { workspace = true, features = ["wgpu", "snapshot"] }
