@@ -3,10 +3,11 @@
 //! 35/36 kick, 37/39 clap, 38/40 snare, 42/44 closed hat (chokes open hat), 46 open hat,
 //! 41/43 floor tom, 45 low tom, 47/48 mid tom, 50 high tom, 49/57 crash, 51/59 ride.
 //!
-//! The `kit` parameter swaps in a **Tabla**: the same eleven notes become hand-drum strokes, the
-//! five lowest being the left hand's tuned bass (Ge, Ke, Tun, Dha, Dhin) and the rest the right
-//! hand's head (Na, Tin, Te, Ta, Ti, Kat). The bass glides and rings, the head is tuned and has
-//! overtones, and the closed strokes are damped. Kits are synthesised, never recordings.
+//! The `kit` parameter swaps the voices under the same notes. **Tabla** turns them into hand-drum
+//! strokes, the five lowest being the left hand's tuned bass (Ge, Ke, Tun, Dha, Dhin) and the rest
+//! the right hand's head (Na, Tin, Te, Ta, Ti, Kat, Ri), the bass gliding and ringing. **808** and
+//! **Phonk** replace the kick with a long tuned sub that glides into its note, and put the 808
+//! cowbell on note 56. Kits are synthesised, never recordings.
 
 use std::f32::consts::TAU;
 
@@ -17,7 +18,7 @@ use crate::util::{Rng, Smoother, frames_in, ms_to_samples, sane_channels, sane_s
 use crate::{Category, ParamInfo, Plugin, PluginInfo, Unit, db_to_gain};
 
 /// The kits the Drum Synth can play.
-const KITS: &[&str] = &["Studio", "Tabla"];
+const KITS: &[&str] = &["Studio", "Tabla", "808", "Phonk"];
 
 /// The parameter that names the kit; the rest tune and decay it.
 const KIT_PARAM: usize = 11;
@@ -57,14 +58,21 @@ enum Kind {
     Tom(f32),
     Crash,
     Ride,
+    /// The 808 kick: a short tick that glides down into a long tuned sine sub.
+    Boom,
+    /// The 808 cowbell: two square partials a fifth apart, band-passed and short.
+    Cowbell { f: f32 },
     /// A tabla stroke: fundamental, how far the pitch settles, how long it rings, how much stroke
     /// noise it has, and whether it is the left hand's bass drum or the right hand's head.
     Tabla { f: f32, glide: f32, ring: f32, noise: f32, bass: bool },
 }
 
-fn kind_for(note: u8, tabla: bool) -> Option<Kind> {
-    if tabla {
-        return tabla_kind(note);
+fn kind_for(note: u8, kit: usize) -> Option<Kind> {
+    match kit {
+        1 => return tabla_kind(note),
+        2 => return electronic_kind(note, 540.0),
+        3 => return electronic_kind(note, 640.0),
+        _ => {}
     }
     Some(match note {
         35 | 36 => Kind::Kick,
@@ -78,6 +86,27 @@ fn kind_for(note: u8, tabla: bool) -> Option<Kind> {
         50 => Kind::Tom(196.0),
         49 | 57 => Kind::Crash,
         51 | 59 => Kind::Ride,
+        56 => Kind::Cowbell { f: 540.0 },
+        _ => return None,
+    })
+}
+
+/// An electronic kit — the 808 and its Phonk cousin — on the same notes: a gliding sub kick, tight
+/// snare and hats, and the cowbell at `bell` Hz (higher and longer on the Phonk kit).
+fn electronic_kind(note: u8, bell: f32) -> Option<Kind> {
+    Some(match note {
+        35 | 36 => Kind::Boom,
+        38 | 40 => Kind::Snare,
+        37 | 39 => Kind::Clap,
+        42 | 44 => Kind::ClosedHat,
+        46 => Kind::OpenHat,
+        41 | 43 => Kind::Tom(82.0),
+        45 => Kind::Tom(110.0),
+        47 | 48 => Kind::Tom(147.0),
+        50 => Kind::Tom(196.0),
+        49 | 57 => Kind::Crash,
+        51 | 59 => Kind::Ride,
+        56 => Kind::Cowbell { f: bell },
         _ => return None,
     })
 }
@@ -99,6 +128,7 @@ fn tabla_kind(note: u8) -> Option<Kind> {
         45 => head(380.0, 1.05, 95.0, 0.50),  // Ta
         49 => head(420.0, 1.00, 220.0, 0.40), // Ti
         51 => head(470.0, 1.00, 300.0, 0.35), // Kat
+        56 => head(520.0, 1.00, 260.0, 0.30), // Ri
         _ => return None,
     })
 }
@@ -177,7 +207,7 @@ impl Default for DrumSynth {
 /// One output sample of a sounding voice of `kind`, advancing its envelopes.
 fn voice_sample(v: &mut DrumVoice, kind: Kind, sr: f32, clap_gap: usize) -> f32 {
     match kind {
-        Kind::Kick | Kind::Tom(_) => {
+        Kind::Kick | Kind::Boom | Kind::Tom(_) => {
             v.pitch_env *= v.pitch_coef;
             let f = v.f_end + (v.f_start - v.f_end) * v.pitch_env;
             v.phase += f / sr;
@@ -235,6 +265,18 @@ fn voice_sample(v: &mut DrumVoice, kind: Kind, sr: f32, clap_gap: usize) -> f32 
             v.noise_amp *= v.noise_coef;
             body + stroke
         }
+        Kind::Cowbell { .. } => {
+            // Two square partials a fifth apart through the band-pass in `filt`: the 808's bell.
+            v.phase += v.f_start / sr;
+            v.phase -= v.phase.floor();
+            let lo = if v.phase < 0.5 { 1.0 } else { -1.0 };
+            v.metal[0] += v.f_end / sr;
+            v.metal[0] -= v.metal[0].floor();
+            let hi = if v.metal[0] < 0.5 { 1.0 } else { -1.0 };
+            let y = v.filt.process_sample((lo * 0.55 + hi * 0.45) * v.amp) * 2.6;
+            v.amp *= v.amp_coef;
+            y
+        }
         Kind::ClosedHat | Kind::OpenHat | Kind::Crash | Kind::Ride => {
             let scale = if matches!(kind, Kind::Crash | Kind::Ride) { 1.0 } else { 1.9 };
             let mut metal = 0.0;
@@ -268,8 +310,8 @@ impl DrumSynth {
     }
 
     fn trigger(&mut self, note: u8, vel: u8) {
-        let tabla = self.p.v(KIT_PARAM).round() as i32 == 1;
-        let Some(kind) = kind_for(note, tabla) else { return };
+        let kit = self.p.v(KIT_PARAM).round().max(0.0) as usize;
+        let Some(kind) = kind_for(note, kit) else { return };
         if vel == 0 {
             return;
         }
@@ -343,6 +385,26 @@ impl DrumSynth {
                 for (i, m) in dv.metal.iter_mut().enumerate() {
                     *m = i as f32 * 0.13;
                 }
+            }
+            Kind::Boom => {
+                // The 808 kick: a tick of a click, then the sub settling into its note for as long
+                // as Kick Decay says — the tuning moves the whole drum.
+                dv.f_start = 210.0 * kick_tune;
+                dv.f_end = 46.0 * kick_tune;
+                dv.pitch_coef = decay60(22.0, sr);
+                dv.amp_coef = decay60(kick_decay.max(120.0), sr);
+                dv.noise_amp = 0.22;
+                dv.noise_coef = decay60(3.0, sr);
+                dv.filt = Biquad::design(FilterType::LowPass, 1800.0, 0.7, 0.0, sr);
+            }
+            Kind::Cowbell { f } => {
+                dv.f_start = f;
+                dv.f_end = f * 1.48;
+                dv.pitch_coef = 1.0;
+                // The Phonk bell rings about twice as long as the plain 808 one.
+                dv.amp_coef = decay60(if (f - 640.0).abs() < 1.0 { 620.0 } else { 300.0 }, sr);
+                dv.noise_amp = 0.0;
+                dv.filt = Biquad::design(FilterType::BandPass, f * 1.9, 1.4, 0.0, sr);
             }
             Kind::Tabla { f, glide, ring, noise, bass } => {
                 // The kit's tuning and decay scale the tabla's own body, so the shared controls

@@ -559,14 +559,16 @@ mod open_tests {
         }
         let missing = relink_videos(&mut s, &session);
         let got: Vec<(String, Option<String>)> = s.videos.iter().map(|v| (v.path.clone(), v.offline.clone())).collect();
-        let at = |f: &str| dir.join(f).to_string_lossy().into_owned();
+        // Joined part by part: a path built as one string keeps its slashes, and a relinked movie's
+        // path is the platform's own, so the two would never match on Windows.
+        let at = |parts: &[&str]| parts.iter().fold(dir.clone(), |p, s| p.join(s)).to_string_lossy().into_owned();
         assert_eq!(got[0], (stored_path("Movies/here.mov", &session).unwrap().to_string_lossy().into_owned(), None));
-        assert_eq!(got[1], (at("near.mov"), None));
-        assert_eq!(got[2], (at("Video Files/filed.mov"), None));
+        assert_eq!(got[1], (at(&["near.mov"]), None));
+        assert_eq!(got[2], (at(&["Video Files", "filed.mov"]), None));
         assert_eq!(got[3], ("Old/gone.mov".into(), Some("file not found".into())));
         assert_eq!(got[4].0, stored[4]);
         assert!(got[4].1.as_deref().is_some_and(|why| why.starts_with("not opened:")), "{:?}", got[4]);
-        assert_eq!(got[5], (at("remote_copy.mov"), None));
+        assert_eq!(got[5], (at(&["remote_copy.mov"]), None));
         assert_eq!(missing.len(), 2, "{missing:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }

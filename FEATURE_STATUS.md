@@ -102,6 +102,7 @@ Legend: **Present** · **Partial** · **Missing** · **Blocked** (cannot be veri
 | Design tokens (dark/light/accent/density) | **Done** | `design/brand/tokens.css`, `theme.rs` |
 | Named palettes: Bright (default), Dark, Light, QWorkspace, Midnight, System | **Done, tested** | `theme.rs` (`Palette`, `Tokens::BRIGHT`/`QWORKSPACE`/`MIDNIGHT`) |
 | MIDI keyboard strip: detect device, one-click keyboard sound, playable on-screen keys, ◀ ▶ sound stepper; drum-kit and synthesised-tabla picker with on-screen pads | **Done, builds on Windows** | `daw/keyboard.rs`, `panels/windows.rs`, `dsp/plugins/drums.rs` |
+| Drum step grid: one row per kit pad, a sixteenth per step, click to place or remove a hit (808 and Phonk kits with a gliding sub kick and the 808 cowbell) | **Done, builds on Windows** | `panels/drum_grid.rs`, wired from `panels/midi_editor.rs` |
 | Volume slider and pan knob in tall track headers | **Done, tested** | `edit_window/header.rs` |
 | Original icon family (24-unit grid, rounded strokes) replacing the inherited set | **Done, tested** | `icons.rs`, `daw/chrome.rs` |
 | User manual kept current with each change | **Done** | `docs/manual.md`, `AGENTS.md` |

@@ -112,10 +112,16 @@ the built-in **Sampler** and opens it: click **Load Sample…** there, and that 
 or OGG file plays across the keys and pads. It is one file pitched across the range, not a whole
 kit of samples.
 
-The fourteen keyboard sounds are **settings for the built-in Subtractive Synth** and the nine drum
-kits are **settings for the built-in Drum Synth** (its **Kit** setting chooses the drum kit or the
-tabla), not recordings: they are synthesised, as every built-in instrument in SoundCraft is. They
+The sixteen keyboard sounds are **settings for the built-in Subtractive Synth** and the eleven drum
+kits are **settings for the built-in Drum Synth** (its **Kit** setting chooses Studio, Tabla, 808 or
+Phonk), not recordings: they are synthesised, as every built-in instrument in SoundCraft is. They
 are honest starting points, not a sampled grand piano, a sampled kit or a recorded tabla.
+
+**Butter Strings** and **Velvet Strings** use triangle waves with a low corner and almost no
+resonance, which is what makes them glide rather than buzz: hold a chord and nothing in it
+crackles, and the slower **filter attack** opens them like a section rather than a switch. The 808
+and Phonk kits give the kick a long tuned sub that glides into its note, and put the 808 cowbell on
+pad **Cowbell** (note 56).
 
 **If the strip does not appear, or a key makes no sound:**
 
@@ -166,6 +172,14 @@ Input monitoring runs through the full channel strip, so you hear the inserts wh
 Select a MIDI or instrument track and open the **MIDI editor** tab (or **Window › MIDI Editor**).
 Draw notes with the pencil, drag them, change velocity in the lane below. **Step input** writes
 notes from the on-screen keyboard at the insertion point as you click.
+
+**Drum grid.** When the clip's track plays the Drum Synth, the editor shows a step grid instead of
+the piano roll: one row per pad of that kit (**Kick**, **Snare**, **Clap**, **Closed Hat**, … and
+**Cowbell** on the electronic kits; **Ge**, **Na**, **Tin** … on the tabla) and one column per
+sixteenth of a bar, numbered along the top with the bar count where a bar starts. Click a square to
+put a hit on that step, click it again to take it off. The hits are ordinary MIDI notes, so the
+piano roll, quantize, transpose and undo see them too, and a hit added in the grid plays at exactly
+that step.
 
 Quantize, transpose and real-time properties are in the **Event** menu. Standard MIDI Files import
 and export from **File**.

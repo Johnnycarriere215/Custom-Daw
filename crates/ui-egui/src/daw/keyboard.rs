@@ -177,47 +177,96 @@ pub const SOUNDS: &[Sound] = &[
     Sound {
         name: "Butter Strings",
         about: "Slow, silky ensemble that sits under everything",
+        // Triangles rather than saws, a low corner and almost no resonance: a rounded body with no
+        // edge to it, so held chords stay smooth instead of buzzing.
         params: &[
-            ("osc1_wave", 0.0),
-            ("osc2_wave", 0.0),
-            ("osc2_detune", 12.0),
-            ("osc_mix", 50.0),
-            ("cutoff", 3200.0),
-            ("resonance", 8.0),
-            ("filter_env_amount", 14.0),
-            ("filter_attack", 600.0),
-            ("filter_decay", 1500.0),
-            ("filter_sustain", 55.0),
-            ("filter_release", 1400.0),
-            ("amp_attack", 450.0),
-            ("amp_decay", 1200.0),
-            ("amp_sustain", 88.0),
-            ("amp_release", 1600.0),
-            ("velocity", 45.0),
-            ("level", -12.0),
+            ("osc1_wave", 3.0),
+            ("osc2_wave", 3.0),
+            ("osc2_detune", 7.0),
+            ("osc_mix", 58.0),
+            ("cutoff", 2400.0),
+            ("resonance", 4.0),
+            ("filter_env_amount", 8.0),
+            ("filter_attack", 650.0),
+            ("filter_decay", 1600.0),
+            ("filter_sustain", 62.0),
+            ("filter_release", 1500.0),
+            ("amp_attack", 520.0),
+            ("amp_decay", 1400.0),
+            ("amp_sustain", 92.0),
+            ("amp_release", 1800.0),
+            ("velocity", 30.0),
+            ("level", -11.0),
         ],
     },
     Sound {
         name: "Butter Strings Wide",
         about: "The same silk, spread wider and slower",
         params: &[
-            ("osc1_wave", 0.0),
-            ("osc2_wave", 0.0),
-            ("osc2_detune", 22.0),
-            ("osc_mix", 55.0),
-            ("cutoff", 2600.0),
-            ("resonance", 6.0),
-            ("filter_env_amount", 10.0),
+            ("osc1_wave", 3.0),
+            ("osc2_wave", 3.0),
+            ("osc2_detune", 16.0),
+            ("osc_mix", 62.0),
+            ("cutoff", 2100.0),
+            ("resonance", 3.0),
+            ("filter_env_amount", 6.0),
             ("filter_attack", 900.0),
             ("filter_decay", 2000.0),
-            ("filter_sustain", 60.0),
-            ("filter_release", 1800.0),
-            ("amp_attack", 900.0),
-            ("amp_decay", 1800.0),
-            ("amp_sustain", 90.0),
-            ("amp_release", 2200.0),
-            ("velocity", 35.0),
+            ("filter_sustain", 66.0),
+            ("filter_release", 1900.0),
+            ("amp_attack", 850.0),
+            ("amp_decay", 1900.0),
+            ("amp_sustain", 95.0),
+            ("amp_release", 2400.0),
+            ("velocity", 22.0),
+            ("level", -12.0),
+        ],
+    },
+    Sound {
+        name: "Velvet Strings",
+        about: "Butter's quiet cousin: darker, softer, slower to open",
+        params: &[
+            ("osc1_wave", 3.0),
+            ("osc2_wave", 3.0),
+            ("osc2_detune", 5.0),
+            ("osc_mix", 50.0),
+            ("cutoff", 1500.0),
+            ("resonance", 2.0),
+            ("filter_env_amount", 5.0),
+            ("filter_attack", 1100.0),
+            ("filter_decay", 2200.0),
+            ("filter_sustain", 70.0),
+            ("filter_release", 2400.0),
+            ("amp_attack", 1000.0),
+            ("amp_decay", 2200.0),
+            ("amp_sustain", 96.0),
+            ("amp_release", 3000.0),
+            ("velocity", 18.0),
             ("level", -13.0),
+        ],
+    },
+    Sound {
+        name: "Warm Choir",
+        about: "Held vowels, breathy and slow",
+        params: &[
+            ("osc1_wave", 3.0),
+            ("osc2_wave", 2.0),
+            ("osc2_semitones", 12.0),
+            ("osc2_detune", 11.0),
+            ("osc_mix", 46.0),
+            ("cutoff", 1900.0),
+            ("resonance", 22.0),
+            ("filter_env_amount", 12.0),
+            ("filter_attack", 780.0),
+            ("filter_decay", 1500.0),
+            ("filter_sustain", 58.0),
+            ("filter_release", 1600.0),
+            ("amp_attack", 620.0),
+            ("amp_decay", 1600.0),
+            ("amp_sustain", 90.0),
+            ("amp_release", 2000.0),
+            ("velocity", 25.0),
+            ("level", -12.0),
         ],
     },
     Sound {
@@ -453,6 +502,42 @@ pub const KITS: &[Kit] = &[
         ],
     },
     Kit {
+        name: "808 Kit",
+        about: "Tuned sub kick, tight snare, cowbell: the trap and drill staple",
+        params: &[
+            ("kit", 2.0),
+            ("level", -5.0),
+            ("kick_tune", -5.0),
+            ("kick_decay", 1500.0),
+            ("snare_tune", 2.0),
+            ("snare_snappy", 90.0),
+            ("snare_decay", 150.0),
+            ("hat_decay", 28.0),
+            ("open_hat_decay", 240.0),
+            ("tom_tune", -3.0),
+            ("tom_decay", 700.0),
+            ("cymbal_decay", 1300.0),
+        ],
+    },
+    Kit {
+        name: "Phonk Kit",
+        about: "Cowbell and a long drifting sub, made for Memphis-style beats",
+        params: &[
+            ("kit", 3.0),
+            ("level", -5.0),
+            ("kick_tune", -7.0),
+            ("kick_decay", 1200.0),
+            ("snare_tune", -1.0),
+            ("snare_snappy", 75.0),
+            ("snare_decay", 190.0),
+            ("hat_decay", 35.0),
+            ("open_hat_decay", 320.0),
+            ("tom_tune", -5.0),
+            ("tom_decay", 850.0),
+            ("cymbal_decay", 1500.0),
+        ],
+    },
+    Kit {
         name: "Room Kit",
         about: "Loose and natural, like a kit in a live room",
         params: &[
@@ -473,7 +558,7 @@ pub const KITS: &[Kit] = &[
 
 /// The pads the kit's window shows, in a controller's order: the note each one sends and what it
 /// plays. These are the General MIDI drum notes the Drum Synth is built around.
-pub const PADS: [(u8, &str); 11] = [
+pub const PADS: [(u8, &str); 12] = [
     (36, "Kick"),
     (38, "Snare"),
     (37, "Clap"),
@@ -485,11 +570,12 @@ pub const PADS: [(u8, &str); 11] = [
     (50, "High Tom"),
     (49, "Crash"),
     (51, "Ride"),
+    (56, "Cowbell"),
 ];
 
 /// The same pads on the Tabla kit: the left hand's basses first, then the right hand's strokes.
 /// Both lists share their notes and order, so a pad stays where the player learned it.
-pub const TABLA_PADS: [(u8, &str); 11] = [
+pub const TABLA_PADS: [(u8, &str); 12] = [
     (36, "Ge"),
     (38, "Na"),
     (37, "Tin"),
@@ -501,6 +587,7 @@ pub const TABLA_PADS: [(u8, &str); 11] = [
     (50, "Dhin"),
     (49, "Ti"),
     (51, "Kat"),
+    (56, "Ri"),
 ];
 
 /// The connected input ports the app is listening to, by name.
@@ -566,7 +653,7 @@ pub fn step(app: &mut SoundApp, forward: bool) {
 }
 
 /// Whether `id` plays a drum kit.
-fn plays_kit(app: &SoundApp, id: TrackId) -> bool {
+pub fn plays_kit(app: &SoundApp, id: TrackId) -> bool {
     app.engine.session().track(id).and_then(|t| t.instrument.as_ref()).is_some_and(|i| i.plugin == KIT)
 }
 
@@ -592,7 +679,7 @@ pub fn pads_active(app: &SoundApp) -> bool {
 }
 
 /// The pads a track's kit shows: a tabla kit names its strokes instead of a drum kit's voices.
-fn kit_pads(app: &SoundApp, id: TrackId) -> &'static [(u8, &'static str)] {
+pub fn kit_pads(app: &SoundApp, id: TrackId) -> &'static [(u8, &'static str)] {
     let tabla = app
         .engine
         .session()

@@ -132,7 +132,8 @@ where things are.
   synth and a sampler (plays any WAV, AIFF, FLAC, MP3 or OGG across the keyboard), all original.
   **CLAP plugins** load too. Any processor runs offline as AudioSuite, and user presets save
   per plugin.
-- **MIDI:** instrument and MIDI tracks, a piano-roll MIDI editor with a velocity lane, an event
+- **MIDI:** instrument and MIDI tracks, a piano-roll MIDI editor with a velocity lane, a step grid
+  for drum tracks (one row per pad, a sixteenth per step, click to place a hit), an event
   list, a score view, step input, quantize, transpose, real-time properties, Standard MIDI Files,
   and Audio-to-MIDI from a sung or played melody. MIDI keyboards play the instruments live and
   are recorded into MIDI clips ([how](docs/midi-input.md)).
@@ -192,18 +193,22 @@ field you click. A new row starts with its count focused and selected; Enter cre
 ### MIDI keyboards
 
 Plug a keyboard in. A **MIDI keyboard** strip appears under the DAW bar; click the picker, choose
-one of the fourteen keyboard sounds, and it makes (or reuses) an instrument track, loads the sound,
+one of the sixteen keyboard sounds, and it makes (or reuses) an instrument track, loads the sound,
 monitors it and opens the on-screen keys. The keys window and the strip both have **◀ ▶** to step
 through the sounds and kits without opening a menu, and **Edit sound** opens the preset's own
 controls beside the keys. Play: the keyboard is heard through the track's
 instrument, and a record pass turns what you play into a MIDI clip. The sounds are settings for
 the built-in Subtractive Synth, not recordings.
 
-Pads work the same way: **Drum kits for the pads** in the picker puts one of nine kits on a drum
-track (Standard Kit is the plain acoustic one), monitors it and shows a row of pads under the keys. The controller's pads play the usual
+Pads work the same way: **Drum kits for the pads** in the picker puts one of eleven kits on a drum
+track (Standard Kit is the plain acoustic one, and **808 Kit** and **Phonk Kit** are the electronic
+ones), monitors it and shows a row of pads under the keys. The controller's pads play the usual
 drum notes, and **My own sample…** points the track at the Sampler for a file of your own. Two of
 the kits are hand drums — **Tabla** and **Tabla Room** — with the pads renamed to the basses and
-strokes (Ge, Dha, Dhin, Na, Tin, Te…).
+strokes (Ge, Dha, Dhin, Na, Tin, Te…). The 808 and Phonk kits give the kick a long tuned sub that
+glides into its note and add the 808 cowbell on its own pad. On a drum track the **MIDI editor**
+shows a step grid instead of the piano roll: one row per pad, a sixteenth per step, click to place
+or remove a hit.
 
 To do it the long way, record-enable an instrument track (its **R** button) and play. Recording
 follows the selected track: select the track, press record, play, stop, then add and select the

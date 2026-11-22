@@ -520,6 +520,45 @@ fn tabla_kit_plays_hand_drums_on_the_drum_pads() {
 }
 
 #[test]
+fn the_electronic_kits_play_a_long_sub_kick_and_an_808_cowbell() {
+    let energy = |kit: f32, note: u8, secs: usize| {
+        let mut p = prepared("drum_synth");
+        p.set_param("kit", kit);
+        p.set_param("kick_decay", 1200.0);
+        p.note_on(0, note, 120);
+        let out = run(p.as_mut(), &[vec![0.0; 48_000 * secs]]);
+        out[0].iter().map(|x| x * x).sum::<f32>()
+    };
+    for kit in [2.0, 3.0] {
+        for note in [36, 38, 37, 42, 46, 41, 45, 47, 50, 49, 51, 56] {
+            assert!(energy(kit, note, 1) > 0.0, "kit {kit} pad {note} is silent");
+        }
+        // The 808 kick is a sub that rings, and Kick Decay is what makes it ring.
+        let ring = |ms: f32| {
+            let mut p = prepared("drum_synth");
+            p.set_param("kit", kit);
+            p.set_param("kick_decay", ms);
+            p.note_on(0, 36, 120);
+            let out = run(p.as_mut(), &[vec![0.0; 48_000]]);
+            out[0].iter().map(|x| x * x).sum::<f32>()
+        };
+        assert!(ring(1600.0) > ring(150.0) * 3.0, "kit {kit}: a long Kick Decay should let the sub ring");
+        let mut p = prepared("drum_synth");
+        p.set_param("kit", kit);
+        p.note_on(0, 36, 120);
+        let out = run(p.as_mut(), &[vec![0.0; 48_000]]);
+        assert!(tone_level(&out[0], 46.0) > tone_level(&out[0], 300.0) * 4.0, "kit {kit}: the 808 kick should be a sub, not a tom");
+        // The cowbell is metallic, not a sub: most of it lives above the kick's range.
+        let mut p = prepared("drum_synth");
+        p.set_param("kit", kit);
+        p.note_on(0, 56, 120);
+        let out = run(p.as_mut(), &[vec![0.0; 4_800]]);
+        let (low, bell) = (tone_level(&out[0], 46.0), tone_level(&out[0], 540.0));
+        assert!(bell > low * 4.0 && bell > 2.0e-3, "the cowbell should ring as a bell, not a sub (46 Hz {low}, 540 Hz {bell})");
+    }
+}
+
+#[test]
 fn saturator_adds_harmonics_and_stays_bounded() {
     let mut p = prepared("saturator");
     p.set_param("drive", 30.0);

@@ -135,6 +135,16 @@ pub fn show(app: &mut SoundApp, ui: &mut Ui) {
     };
     let Some((track, clip)) = app.engine.session().find_clip(cid).map(|(t, c)| (t, c.clone())) else { return };
     let ClipContent::Midi { sequence } = &clip.content else { return };
+    // A drum kit gets a step grid instead of a piano roll: one row per pad, a sixteenth per step.
+    if crate::daw::plays_kit(app, track) {
+        let len_ticks = {
+            let s = app.engine.session();
+            let sr = s.sample_rate;
+            (s.tempo.samples_to_ticks(clip.end(), sr) - s.tempo.samples_to_ticks(clip.start, sr)).max(1)
+        };
+        crate::panels::drum_grid::show(app, ui, full, header, cid, track, len_ticks);
+        return;
+    }
     let track_color = app.engine.session().track(track).map_or([120, 120, 200], |t| t.color);
     ui.painter().text(
         pos2(header.min.x + 110.0, header.center().y),
