@@ -219,6 +219,8 @@ pub(crate) fn track_context_menu(app: &mut SoundApp, ui: &mut Ui, id: TrackId) {
         ("Move to New Folder...", "track.move_to_new_folder"),
         ("Group...", "track.group"),
     ];
+    ui.menu_button(crate::localization::text("Add an Effect…"), |ui| crate::daw::effects::menu(app, ui, id));
+    ui.separator();
     let selection: Vec<u64> = {
         let selected = &app.engine.session().edit.selected_tracks;
         if selected.contains(&id) { selected.iter().map(|track| track.0).collect() } else { vec![tid] }

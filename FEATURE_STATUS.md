@@ -44,7 +44,7 @@ Legend: **Present** · **Partial** · **Missing** · **Blocked** (cannot be veri
 | Requested | Status | Notes |
 |---|---|---|
 | Channel strip, fader, pan, mute/solo, phase | **Present** (unverified) | `mix_window` |
-| Inserts, sends, buses, sidechain | **Partial** | inserts/sends/buses exist; sidechain routing needs checking |
+| Inserts, sends, buses, sidechain | **Partial** | inserts/sends/buses exist, with a plain-language **Add effect** list on the DAW bar and every track's menu that fills the next free insert and opens it; sidechain routing needs checking |
 | Built-in processors (EQ, comp, limiter, gate, reverb, delay, …) | **Present** (unverified) | 27 built-in processors per `docs/roadmap.md` |
 | Multiple physical outputs | **Missing** | device I/O is one default pair |
 | Export WAV/AIFF/FLAC, stems, mono/stereo | **Present** (unverified) | bounce commands; MP3 not supported by the encoder set |

@@ -119,7 +119,9 @@ where things are.
   follows your fingers and pinch-to-zoom around the pointer; undo for everything.
 - **Mixing:** fader and pan with automation, pre/post sends, busses, aux inputs, master faders,
   VCA masters, routing folders, solo modes, mute and solo groups, phase invert and trim, clip
-  effects, and automatic plugin delay compensation.
+  effects, and automatic plugin delay compensation. **Add effect** on the DAW bar (or a track
+  header's menu) lists reverb, delay, chorus, compression and the other everyday effects in plain
+  language and puts the one you pick on the track's next free insert, window open.
 - **Automation:** volume, pan, mute, send and every plugin parameter; Write, Touch, Latch and
   Trim passes recorded live from the faders; thin, glide, coalesce and convert to clip gain.
 - **Plugins:** 7-band and 1-band EQ, compressor/limiter, expander/gate, de-esser, maximizer,
@@ -186,13 +188,13 @@ field you click. A new row starts with its count focused and selected; Enter cre
 ### MIDI keyboards
 
 Plug a keyboard in. A **MIDI keyboard** strip appears under the DAW bar; click the picker, choose
-one of the nine keyboard sounds, and it makes (or reuses) an instrument track, loads the sound,
+one of the fourteen keyboard sounds, and it makes (or reuses) an instrument track, loads the sound,
 monitors it and opens the on-screen keys. Play: the keyboard is heard through the track's
 instrument, and a record pass turns what you play into a MIDI clip. The sounds are settings for
 the built-in Subtractive Synth, not recordings.
 
-Pads work the same way: **Drum kits for the pads** in the picker puts one of eight kits on a drum
-track, monitors it and shows a row of pads under the keys. The controller's pads play the usual
+Pads work the same way: **Drum kits for the pads** in the picker puts one of nine kits on a drum
+track (Standard Kit is the plain acoustic one), monitors it and shows a row of pads under the keys. The controller's pads play the usual
 drum notes, and **My own sample…** points the track at the Sampler for a file of your own. Two of
 the kits are hand drums — **Tabla** and **Tabla Room** — with the pads renamed to the basses and
 strokes (Ge, Dha, Dhin, Na, Tin, Te…).

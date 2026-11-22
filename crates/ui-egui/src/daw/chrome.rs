@@ -47,6 +47,10 @@ pub fn bar(app: &mut SoundApp, ui: &mut Ui) {
                     ui.add_space(2.0);
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    // Tracks only exist in the studio, so the button belongs there.
+                    if app.ui.daw.screen == Screen::Studio {
+                        super::effects::bar_button(app, ui);
+                    }
                     if pill(ui, text("Mixer"), app.ui.daw.mixer_float, true).clicked() {
                         app.ui.daw.mixer_float = !app.ui.daw.mixer_float;
                     }

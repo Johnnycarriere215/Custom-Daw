@@ -6,6 +6,7 @@
 
 mod chrome;
 mod home;
+pub(crate) mod effects;
 mod keyboard;
 mod live;
 mod mixer;

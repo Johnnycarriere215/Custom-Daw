@@ -41,8 +41,8 @@ crash the app offers to recover the last autosave on the next start.
 
 From the top down:
 
-1. **DAW bar** — Home / Studio / Live, the **Mixer** toggle, and the session name with `*` when
-   there are unsaved changes.
+1. **DAW bar** — Home / Studio / Live, the **Mixer** toggle, **Add effect** for the selected track,
+   and the session name with `*` when there are unsaved changes.
 2. **Keys strip** — appears only while a MIDI keyboard is connected (section 4).
 3. **Transport and counters** — play, stop, record, loop, metronome, tempo, meter, the main
    counter, start/end/length and the edit-mode keys (Shuffle, Spot, Slip, Grid).
@@ -76,7 +76,8 @@ This is the shortest path from "keyboard on the desk" to "sound coming out":
 2. A **MIDI keyboard** strip appears under the DAW bar, naming the device. SoundCraft opens every
    MIDI input it finds and rescans every two seconds, so there is nothing to configure.
 3. Click the picker and choose a keyboard sound: Soft Piano, Bright Piano, E-Piano, Clav, Drawbar
-   Organ, Music Box, Warm Pad, Synth Brass or Butter Strings.
+   Organ, Music Box, Warm Pad, Synth Brass, Butter Strings, Butter Strings Wide, Analog Strings,
+   Glass Keys, Warm Bass or Pluck Synth.
 4. The app makes an instrument track named after the sound (or reuses the instrument track you
    have selected), loads the sound, switches **input monitoring** on, and opens the **MIDI
    Keyboard** window.
@@ -84,8 +85,8 @@ This is the shortest path from "keyboard on the desk" to "sound coming out":
    a key, and use **− / +** for the octave.
 
 **Pads and drum kits.** A pad controller is set up the same way. The same picker has **Drum kits
-for the pads**: Studio Kit, Big Room, Dusty Break, Sub Boom, Electro Kit, Room Kit, Tabla and
-Tabla Room. Choosing one makes a drum track (or reuses the drum track you have selected or already
+for the pads**: Standard Kit (a plain acoustic kit to start with), Studio Kit, Big Room, Dusty
+Break, Sub Boom, Electro Kit, Room Kit, Tabla and Tabla Room. Choosing one makes a drum track (or reuses the drum track you have selected or already
 have), loads the kit, switches input monitoring on, and adds a row of **pads** under the keys. The
 two tabla kits keep the pads where they are and rename them to hand-drum strokes: the left hand's
 basses **Ge, Ke, Tun, Dha, Dhin** and the right hand's **Na, Tin, Te, Ta, Ti, Kat**. Tap a pad in the window,
@@ -103,7 +104,7 @@ the built-in **Sampler** and opens it: click **Load Sample…** there, and that 
 or OGG file plays across the keys and pads. It is one file pitched across the range, not a whole
 kit of samples.
 
-The nine keyboard sounds are **settings for the built-in Subtractive Synth** and the eight drum
+The fourteen keyboard sounds are **settings for the built-in Subtractive Synth** and the nine drum
 kits are **settings for the built-in Drum Synth** (its **Kit** setting chooses the drum kit or the
 tabla), not recordings: they are synthesised, as every built-in instrument in SoundCraft is. They
 are honest starting points, not a sampled grand piano, a sampled kit or a recorded tabla.
@@ -152,6 +153,14 @@ and export from **File**.
 The **Mixer** button in the DAW bar floats the mixer over Studio; **Window › Mix** switches the
 main window to it, and **⌘=** / `Ctrl+=` toggles Edit/Mix. Each strip has inserts, sends, I/O,
 pan, fader, meter, mute, solo, record and automation mode.
+
+**Add an effect.** Select a track, then click **Add effect** in the DAW bar (or right-click any
+track header and choose **Add an Effect…**). The list says what each effect does rather than what
+it is called: **Reverb**, **Plate Reverb**, **Delay**, **Chorus**, **Phaser**, **Compressor**,
+**EQ**, **Saturation**, **Gate**. Pick one and it drops onto the track's next free insert and opens
+its window, so you can hear it and adjust it at once; the reverb arrives at a gentle 25–30% mix,
+not fully wet. **More effects…** opens the complete plugin list, including installed CLAP, VST3
+and Audio Unit plugins. To remove or bypass an effect later, click its slot in the Mix window.
 
 - **Sends** feed busses and aux inputs; create one with **Track › New Aux Input** or the send slot.
 - **Groups**: select tracks and **Track › Group** to move their faders together.

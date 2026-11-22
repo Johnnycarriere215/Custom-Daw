@@ -2092,6 +2092,17 @@ fn menu_translate(source: &str) -> Option<&'static str> {
         "High Tom" => "Tom agudo",
         "Crash" => "Prato crash",
         "Ride" => "Prato ride",
+        // The plain-language effects list.
+        "Add an Effect…" => "Adicionar um efeito…",
+        "Add effect" => "Adicionar efeito",
+        "Add an effect" => "Adicionar um efeito",
+        "More effects…" => "Mais efeitos…",
+        "Every effect slot on this track is in use" => "Todos os slots de efeito desta faixa estão em uso",
+        "Every built-in and installed plugin, by category" => "Todos os plugins internos e instalados, por categoria",
+        "Select a track first" => "Selecione uma faixa primeiro",
+        "{} has no free effect slot" => "{} não tem slot de efeito livre",
+        "{} added to {} — adjust it in its window" => "{} adicionado a {} — ajuste na janela dele",
+        "Add reverb, delay and more to {}" => "Adicionar reverb, delay e mais a {}",
         _ => return error_translation(source),
     })
 }
