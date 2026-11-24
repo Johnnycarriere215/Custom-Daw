@@ -340,8 +340,14 @@ the log file named in the README's *Logs* section is what to attach to a report.
 
 ## 13. Known limits
 
-- MIDI input has been exercised on Linux; on macOS and Windows it builds and is wired the same way
-  but has not been tried with a device in this repository's test runs.
+- MIDI input has been exercised on Linux, and on Windows with a Donner DMK-25 Pro; on macOS it
+  builds and is wired the same way but has not been tried with a device in this repository's test
+  runs.
+- On Windows 11 25H2 and later, the newer Windows MIDI Services stack can list a controller's ports
+  while delivering nothing from them, so every pad stays silent. Unplug the controller and plug it
+  back in, then hit a pad: the notes arrive again. If a re-plug does not help, reboot with the
+  controller connected. **Live**'s header shows the last note number received, which tells the two
+  cases apart (a number that never changes means nothing is arriving).
 - There is no MIDI input on FreeBSD or the web build.
 - Builds are unsigned.
 - Live pads play a whole recording once (or loop, for the wind): a pad released early still rings
