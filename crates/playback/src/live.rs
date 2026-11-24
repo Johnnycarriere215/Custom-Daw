@@ -123,6 +123,9 @@ struct Voice {
     /// Recording frames read per device frame.
     step: f64,
     gain: f32,
+    /// How hard the pad was hit, 0..1: the hit and the pad's trim are its level together, so an
+    /// edit of the trim keeps the level of what is already sounding.
+    velocity: f32,
     looping: bool,
     /// 0 just started, 1 at full level, and down again once it is stopping.
     env: f32,
@@ -176,6 +179,38 @@ impl LiveMixer {
         self.set = set;
     }
 
+    /// The song on stage was edited (a sound chosen, a level changed, a pad's fades or its way of
+    /// playing changed, a pad added or removed): put the edit on stage too. Whatever is sounding
+    /// carries on while its own pad still holds the same recording — choosing the kick's sound
+    /// does not cut the wind — and a pad whose recording changed, or that is gone, fades out.
+    pub(crate) fn update(&mut self, set: Option<Arc<LiveSet>>, device_rate: f32) {
+        let rate = if device_rate.is_finite() && device_rate > 0.0 { device_rate } else { 48_000.0 };
+        let Some(set) = set else {
+            self.set(None, device_rate);
+            return;
+        };
+        if !self.active() || rate != self.sr {
+            // Nothing is on stage yet, or the device changed under it: this is a stage, not an edit.
+            self.set(Some(set), device_rate);
+            return;
+        }
+        self.master = gain(set.master_db);
+        self.low_gain = gain(set.low_db);
+        self.high_gain = gain(set.high_db);
+        for voice in &mut self.voices {
+            match set.pad(voice.note) {
+                Some(pad) if pad.sound.as_ref().is_some_and(|s| Arc::ptr_eq(s, &voice.sound)) => {
+                    voice.gain = pad.gain() * voice.velocity;
+                    voice.looping = pad.looping;
+                    voice.attack = fade(pad.fade_in, self.sr);
+                    voice.release = fade(pad.fade_out, self.sr);
+                }
+                _ => voice.stopping = true,
+            }
+        }
+        self.set = Some(set);
+    }
+
     /// Whether a song is on stage.
     pub(crate) fn active(&self) -> bool {
         self.set.is_some()
@@ -213,6 +248,7 @@ impl LiveMixer {
             pos: 0.0,
             step,
             gain: pad.gain() * velocity,
+            velocity,
             looping: pad.looping,
             env: 0.0,
             attack: fade(pad.fade_in, sr),
@@ -274,6 +310,12 @@ impl LiveMixer {
     /// How many pads are sounding (0 in silence).
     pub(crate) fn voices(&self) -> usize {
         self.voices.len()
+    }
+
+    /// Whether `note`'s pad is sounding and has not begun to stop (tests only).
+    #[cfg(test)]
+    pub(crate) fn voices_sounding(&self, note: u8) -> bool {
+        self.voices.iter().any(|v| v.note == note && !v.stopping)
     }
 }
 
@@ -419,6 +461,48 @@ mod tests {
         m.set(Some(set(vec![pad(60, sound(48_000.0, 64, 0.5), true, 0.0)])), 48_000.0);
         assert_eq!(m.voices(), 0);
         assert_eq!(m.next_frame(), (0.0, 0.0), "nothing of the old song is left");
+    }
+
+    /// Editing the song on stage is heard at once: a pad given another recording plays that one
+    /// from the next hit, and editing one pad does not cut what another is playing.
+    #[test]
+    fn an_edit_on_stage_reaches_the_playing_set() {
+        let mut m = LiveMixer::default();
+        let wind = sound(48_000.0, 64, 0.5);
+        m.set(Some(set(vec![pad(60, wind.clone(), true, 0.0), pad(36, sound(48_000.0, 4_800, 0.2), false, 0.0)])), 48_000.0);
+        m.note_on(60, 100);
+        assert_eq!(m.voices(), 1, "the wind is sounding");
+        // The kick's recording is replaced on the song that is already on stage.
+        let new_kick = sound(48_000.0, 4_800, 0.9);
+        m.update(Some(set(vec![pad(60, wind.clone(), true, 0.0), pad(36, new_kick.clone(), false, 0.0)])), 48_000.0);
+        assert_eq!(m.voices(), 1, "and the wind is not cut by an edit of another pad");
+        assert!(m.voices() == 1 && m.voices_sounding(60), "still sounding on its own note");
+        m.note_on(36, 127);
+        let mut peak = 0.0f32;
+        for _ in 0..1_000 {
+            peak = peak.max(m.next_frame().0.abs());
+        }
+        // The new recording is the one that plays: 0.9 under the wind's 0.5, not 0.2 under it.
+        assert!(peak > 1.0, "the chosen recording sounds: peak {peak}");
+        let staged = m.staged().cloned().expect("still on stage");
+        let kick = staged.pad(36).expect("the kick pad");
+        assert!(kick.sound.as_ref().is_some_and(|s| Arc::ptr_eq(s, &new_kick)), "the edit is the set on stage");
+    }
+
+    /// A pad whose own recording is replaced stops: it is no longer the same sound, and starting
+    /// the new one would be a hit, not an edit.
+    #[test]
+    fn replacing_a_sounding_recording_fades_that_pad_out() {
+        let mut m = LiveMixer::default();
+        m.set(Some(set(vec![pad(36, sound(48_000.0, 4_800, 0.5), false, 0.0)])), 48_000.0);
+        m.note_on(36, 127);
+        assert_eq!(m.voices(), 1);
+        m.update(Some(set(vec![pad(36, sound(48_000.0, 4_800, 0.5), false, 0.0)])), 48_000.0);
+        assert_eq!(m.voices(), 1, "it fades, it is not cut");
+        for _ in 0..1_000 {
+            m.next_frame();
+        }
+        assert_eq!(m.voices(), 0, "and it is gone once the fade is over");
     }
 
     /// A note with no pad on it plays nothing, and a pad with no recording is silent rather than

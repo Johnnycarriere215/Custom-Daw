@@ -209,6 +209,7 @@ impl AudioState {
             match c {
                 Cmd::Input(r) => self.input = Some(r),
                 Cmd::Live(set) => self.live.set(set, self.device_rate as f32),
+                Cmd::LiveUpdate(set) => self.live.update(Some(set), self.device_rate as f32),
                 Cmd::LiveNote(note, velocity) => {
                     self.live.note_on(note, velocity);
                     self.shared.last_note.store(note, Ordering::Relaxed);

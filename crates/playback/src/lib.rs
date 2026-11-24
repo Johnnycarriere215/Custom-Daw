@@ -142,6 +142,9 @@ enum Cmd {
     Preview(Option<Arc<Preview>>),
     /// Live mode's song, or `None` to give the output back to the session.
     Live(Option<Arc<live::LiveSet>>),
+    /// An edit of the Live song already on stage (a pad's sound, its level, its fades, a pad added
+    /// or removed): it takes effect now, without stopping a pad whose own recording did not change.
+    LiveUpdate(Arc<live::LiveSet>),
     /// A Live pad hit from the UI (a click on its row), which has no MIDI message behind it.
     LiveNote(u8, u8),
     /// Stop every Live pad (the stop key, and All Notes Off).
@@ -601,6 +604,13 @@ impl Player {
         // more block of the session into the first hit.
         self.shared.live.store(set.is_some(), Ordering::Relaxed);
         let _ = self.tx.send(Cmd::Live(set));
+    }
+
+    /// An edit of the song on stage: the pads stay on stage, and what is already sounding carries
+    /// on as far as its own pad still holds the same recording.
+    pub fn live_update(&self, set: Arc<live::LiveSet>) {
+        self.shared.live.store(true, Ordering::Relaxed);
+        let _ = self.tx.send(Cmd::LiveUpdate(set));
     }
 
     /// Hit a Live pad from the UI: what a click on its row does, with no MIDI message behind it.

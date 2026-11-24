@@ -546,10 +546,8 @@ fn handle(app: &mut SoundApp, ctx: &egui::Context, req: &ControlRequest) -> Opti
                 pad.name = std::path::Path::new(&pad.sound).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
             }
             app.live.touch();
+            app.sync_live();
             app.live.autosave();
-            if app.live.staged.is_some() {
-                app.stage_live();
-            }
             ok(json!({"note": note, "pads": app.live.song().map(|s| s.pads.len()).unwrap_or(0)}))
         }
         "live.wind" => {
@@ -568,10 +566,8 @@ fn handle(app: &mut SoundApp, ctx: &egui::Context, req: &ControlRequest) -> Opti
                 fade_out: 2.0,
             });
             app.live.touch();
+            app.sync_live();
             app.live.autosave();
-            if app.live.staged.is_some() {
-                app.stage_live();
-            }
             ok(json!({"note": note, "pads": app.live.song().map(|s| s.pads.len()).unwrap_or(0)}))
         }
         "live.learn" => {

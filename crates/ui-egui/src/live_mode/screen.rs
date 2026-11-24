@@ -56,6 +56,8 @@ pub fn show(app: &mut SoundApp, ui: &mut Ui) {
         apply(app, act);
     }
     sound_picker(app, ui.ctx());
+    // A sound, a level or a fade changed on a song that is already on stage: it plays as edited.
+    app.sync_live();
     app.live.autosave();
 }
 
@@ -88,9 +90,7 @@ fn learn_note(app: &mut SoundApp, index: usize, note: u8) {
     app.live.learning = None;
     app.live.touch();
     app.live.message = crate::localized_format!("pad on note {note}", note = note);
-    if app.live.staged.is_some() {
-        app.stage_live();
-    }
+    app.sync_live();
 }
 
 /// Put `note` on the pad that is next in the map, and arm the one after it. The set is taken live
@@ -114,9 +114,7 @@ fn map_note(app: &mut SoundApp, index: usize, note: u8) {
     } else {
         app.live.mapping = None;
         app.live.message = crate::localized_format!("All {count} pads mapped", count = count);
-        if app.live.staged.is_some() {
-            app.stage_live();
-        }
+        app.sync_live();
     }
 }
 
@@ -520,6 +518,28 @@ mod tests {
         apply(&mut app, Act::Learn(1));
         assert_eq!(app.live.mapping, None, "a single Learn is not a map");
         assert_eq!(app.live.learning, Some(1));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A sound chosen for a pad is an edit of the show, and the song on stage is told about it, so
+    /// the pad plays the recording that was chosen and not the one it was staged with.
+    #[test]
+    fn choosing_a_sound_reaches_the_song_on_stage() {
+        let dir = std::env::temp_dir().join(format!("live-sync-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut app = app(&dir);
+        {
+            let song = app.live.song_mut().expect("a song");
+            song.pads.push(LivePadSpec { note: 36, ..LivePadSpec::default() });
+        }
+        apply(&mut app, Act::Stage);
+        assert_eq!(app.live.staged, Some(0), "the song is on stage");
+        let wind = app.live.wind().expect("the wind is made");
+        app.live.song_mut().expect("a song").pads[0].sound = wind.clone();
+        app.live.touch();
+        app.sync_live();
+        assert_eq!(app.live.staged_revision, app.live.revision, "the edit went to the stage");
+        assert_eq!(app.live.song().expect("a song").pads[0].sound, wind, "and the pad keeps it");
         std::fs::remove_dir_all(&dir).ok();
     }
 

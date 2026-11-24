@@ -125,6 +125,9 @@ pub struct LiveState {
     pub dir: Option<PathBuf>,
     /// The song the player currently holds, if Live is on stage.
     pub staged: Option<usize>,
+    /// The show's edit count when the song on stage was last put there: anything newer is an edit
+    /// the player has not been told about yet.
+    staged_revision: u64,
     /// Recordings already decoded, by path: a song change loads only what it needs.
     pub sounds: HashMap<String, Arc<LiveSound>>,
     /// The last thing that happened, shown on the screen.
@@ -155,6 +158,7 @@ impl Default for LiveState {
             song: 0,
             dir: None,
             staged: None,
+            staged_revision: 0,
             sounds: HashMap::new(),
             message: String::new(),
             revision: 0,
@@ -311,7 +315,14 @@ impl LiveState {
     pub fn wind(&mut self) -> Option<String> {
         let dir = self.dir.clone()?;
         match wind::ensure(&dir) {
-            Ok(path) => Some(path.to_string_lossy().to_string()),
+            Ok((path, remade)) => {
+                let path = path.to_string_lossy().to_string();
+                if remade {
+                    // The recording on disk is not the one already decoded: read it again.
+                    self.sounds.remove(&path);
+                }
+                Some(path)
+            }
             Err(e) => {
                 self.message = crate::localization::error_text(&e);
                 None
@@ -349,11 +360,32 @@ impl LiveState {
 impl SoundApp {
     /// Put the song in front on stage: the pads are mixed by the audio callback from now on.
     pub fn stage_live(&mut self) {
+        // A show can hold a wind that has since been remade: bring the recording on disk up to date
+        // before the pads are handed over, so what is played is what the wind is now.
+        if self.live.dir.is_some() {
+            let _ = self.live.wind();
+        }
         let Some(set) = self.live.set() else { return };
         if let Some(player) = &self.player {
             player.live_set(Some(set));
         }
         self.live.staged = Some(self.live.song);
+        self.live.staged_revision = self.live.revision;
+    }
+
+    /// The song on stage was edited (a pad's sound, its level, its fades, a pad added or removed):
+    /// put the edit on stage too, so a chosen sound is the one the pad plays from the next hit.
+    /// What is already sounding carries on while its own pad still holds the same recording, so
+    /// choosing the kick's sound does not cut the wind.
+    pub fn sync_live(&mut self) {
+        if self.live.staged != Some(self.live.song) || self.live.revision == self.live.staged_revision {
+            return;
+        }
+        let Some(set) = self.live.set() else { return };
+        if let Some(player) = &self.player {
+            player.live_update(set);
+        }
+        self.live.staged_revision = self.live.revision;
     }
 
     /// Take Live off stage: the output goes back to the session.
