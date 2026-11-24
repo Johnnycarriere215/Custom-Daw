@@ -22,6 +22,8 @@ enum Act {
     Remove(usize),
     Hit(u8),
     Learn(usize),
+    MapAll,
+    StopMapping,
     AddPad,
     AddWind,
     Stage,
@@ -55,18 +57,65 @@ pub fn show(app: &mut SoundApp, ui: &mut Ui) {
     }
     sound_picker(app, ui.ctx());
     app.live.autosave();
-    // The player follows the song in front, and the note readout follows the player.
-    app.live_note();
-    // Learn: the next note the player hears this frame goes on the armed pad, so a controller is
-    // mapped by playing it instead of by looking up note numbers.
-    if let Some(index) = app.live.learning {
-        if let Some(note) = app.live.fresh.take() {
-            if let Some(pad) = app.live.song_mut().and_then(|s| s.pads.get_mut(index)) {
-                pad.note = note;
-                app.live.learning = None;
-                app.live.touch();
-                app.live.message = crate::localized_format!("pad on note {note}", note = note);
-            }
+}
+
+/// Learn: the next note the player hears this frame goes on the armed pad, so a controller is
+/// mapped by playing it instead of by looking up note numbers. Mapping the whole set does the same
+/// for every pad in turn, from the first row down, so hitting the pads left to right maps them
+/// left to right.
+pub(crate) fn learn_fresh_note(app: &mut SoundApp) {
+    if app.live.learning.is_none() && app.live.mapping.is_none() {
+        app.live.fresh.clear();
+        return;
+    }
+    // Every hit, in the order they arrived: the screen may draw once for several of them.
+    while !app.live.fresh.is_empty() {
+        let note = app.live.fresh.remove(0);
+        if let Some(index) = app.live.learning {
+            learn_note(app, index, note);
+            break;
+        }
+        let Some(index) = app.live.mapping else { break };
+        map_note(app, index, note);
+    }
+    app.live.fresh.clear();
+}
+
+/// Put `note` on one armed pad, and take the pads live again so the next hit of that pad is heard.
+fn learn_note(app: &mut SoundApp, index: usize, note: u8) {
+    let Some(pad) = app.live.song_mut().and_then(|s| s.pads.get_mut(index)) else { return };
+    pad.note = note;
+    app.live.learning = None;
+    app.live.touch();
+    app.live.message = crate::localized_format!("pad on note {note}", note = note);
+    if app.live.staged.is_some() {
+        app.stage_live();
+    }
+}
+
+/// Put `note` on the pad that is next in the map, and arm the one after it. The set is taken live
+/// again only once the last pad is written, so mapping does not cut off what is sounding.
+fn map_note(app: &mut SoundApp, index: usize, note: u8) {
+    let count = app.live.song().map_or(0, |s| s.pads.len());
+    let Some(pad) = app.live.song_mut().and_then(|s| s.pads.get_mut(index)) else {
+        app.live.mapping = None;
+        return;
+    };
+    pad.note = note;
+    app.live.touch();
+    if index + 1 < count {
+        app.live.mapping = Some(index + 1);
+        app.live.message = crate::localized_format!(
+            "Pad {n} of {count} mapped to note {note}: hit the next pad",
+            n = index + 1,
+            count = count,
+            note = note
+        );
+    } else {
+        app.live.mapping = None;
+        app.live.message = crate::localized_format!("All {count} pads mapped", count = count);
+        if app.live.staged.is_some() {
+            app.stage_live();
         }
     }
 }
@@ -213,12 +262,24 @@ fn pads(app: &mut SoundApp, ui: &mut Ui, act: &mut Option<Act>) {
     egui::Frame::NONE.fill(t.panel_bg).corner_radius(14).inner_margin(16).stroke(Stroke::new(1.0, t.border)).show(ui, |ui| {
         ui.horizontal(|ui| {
             ui.label(RichText::new(text("Pads")).font(bold(13.0)).color(t.text));
+            if let Some(index) = app.live.mapping {
+                let count = app.live.song().map_or(0, |s| s.pads.len());
+                ui.label(RichText::new(format!("{} / {count}", (index + 1).min(count))).font(bold(11.0)).color(t.accent));
+            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if crate::daw::chrome::pill(ui, text("Add wind loop"), false, true).clicked() {
                     *act = Some(Act::AddWind);
                 }
                 if crate::daw::chrome::pill(ui, text("Add pad"), false, true).clicked() {
                     *act = Some(Act::AddPad);
+                }
+                let mapping = app.live.mapping.is_some();
+                let label = if mapping { text("Stop mapping") } else { text("Map pads") };
+                if crate::daw::chrome::pill(ui, label, mapping, true)
+                    .on_hover_text(text("Arm every pad in turn: hit them on the controller left to right"))
+                    .clicked()
+                {
+                    *act = Some(if mapping { Act::StopMapping } else { Act::MapAll });
                 }
             });
         });
@@ -230,9 +291,15 @@ fn pads(app: &mut SoundApp, ui: &mut Ui, act: &mut Option<Act>) {
             return;
         }
         ui.horizontal(|ui| {
-            for label in ["Note", "Pad", "Sound", "Level", "Loop", ""] {
+            for label in ["Note", "Pad", "Sound", "Level", "Loop", "Fade in", "Fade out", ""] {
                 ui.label(RichText::new(text(label)).font(regular(9.5)).color(t.text_dim));
-                ui.add_space(if label == "Sound" { 120.0 } else { 26.0 });
+                ui.add_space(if label == "Sound" {
+                    120.0
+                } else if label.starts_with("Fade") {
+                    14.0
+                } else {
+                    26.0
+                });
             }
         });
         ui.add_space(2.0);
@@ -276,7 +343,24 @@ fn pads(app: &mut SoundApp, ui: &mut Ui, act: &mut Option<Act>) {
                     pad.looping = looping;
                     edited = true;
                 }
-                let armed = live.learning == Some(index);
+                // The pad's own fades: in when it is hit, out once it is stopped.
+                ui.add_space(2.0);
+                if ui
+                    .add(egui::DragValue::new(&mut pad.fade_in).range(0.0..=10.0).speed(0.05).fixed_decimals(2).suffix(" s"))
+                    .on_hover_text(text("Seconds to fade in when the pad is hit"))
+                    .changed()
+                {
+                    edited = true;
+                }
+                ui.add_space(2.0);
+                if ui
+                    .add(egui::DragValue::new(&mut pad.fade_out).range(0.0..=10.0).speed(0.05).fixed_decimals(2).suffix(" s"))
+                    .on_hover_text(text("Seconds to fade out once the pad is stopped: a loop's second hit, or Stop all"))
+                    .changed()
+                {
+                    edited = true;
+                }
+                let armed = live.learning == Some(index) || live.mapping == Some(index);
                 if small_pill(ui, if armed { text("Listening…") } else { text("Learn") })
                     .on_hover_text(text("Arm this pad, then hit it on the controller"))
                     .clicked()
@@ -377,6 +461,58 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
+    /// One press of **Map pads** walks the rows: the notes that arrive on the controller, in the
+    /// order the pads are hit, land on the pads top to bottom.
+    #[test]
+    fn one_press_maps_every_pad_in_row_order() {
+        let dir = std::env::temp_dir().join(format!("live-map-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut app = app(&dir);
+        {
+            let song = app.live.song_mut().expect("a song");
+            for note in [40u8, 41, 42] {
+                song.pads.push(LivePadSpec { note, name: format!("pad {note}"), ..LivePadSpec::default() });
+            }
+        }
+        apply(&mut app, Act::MapAll);
+        assert_eq!(app.live.mapping, Some(0), "the first row is armed");
+        // The controller's pads are hit left to right: every note goes on the next row.
+        for note in [36u8, 60, 72] {
+            app.live.fresh = vec![note];
+            learn_fresh_note(&mut app);
+        }
+        assert_eq!(app.live.mapping, None, "the map is done after the last pad");
+        let notes: Vec<u8> = app.live.song().unwrap().pads.iter().map(|p| p.note).collect();
+        assert_eq!(notes, [36, 60, 72], "left to right, top to bottom");
+        assert_eq!(app.live.song().unwrap().pads[0].name, "pad 40", "the sounds stay where they were");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Stopping a map leaves the pads it already wrote alone, and a single Learn clears it.
+    #[test]
+    fn stopping_a_map_keeps_what_was_written() {
+        let dir = std::env::temp_dir().join(format!("live-map-stop-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut app = app(&dir);
+        {
+            let song = app.live.song_mut().expect("a song");
+            for note in [36u8, 37, 38] {
+                song.pads.push(LivePadSpec { note, ..LivePadSpec::default() });
+            }
+        }
+        apply(&mut app, Act::MapAll);
+        app.live.fresh = vec![50];
+        learn_fresh_note(&mut app);
+        apply(&mut app, Act::StopMapping);
+        assert_eq!(app.live.mapping, None);
+        let notes: Vec<u8> = app.live.song().unwrap().pads.iter().map(|p| p.note).collect();
+        assert_eq!(notes, [50, 37, 38], "only the pad that was hit changed");
+        apply(&mut app, Act::Learn(1));
+        assert_eq!(app.live.mapping, None, "a single Learn is not a map");
+        assert_eq!(app.live.learning, Some(1));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     /// A show opened from its file is the one the screen shows, pads and all.
     #[test]
     fn opening_a_show_loads_its_pads() {
@@ -432,6 +568,8 @@ fn apply(app: &mut SoundApp, act: Act) {
         }
         Act::Hit(note) => app.hit_pad(note),
         Act::Learn(index) => app.learn_pad(index),
+        Act::MapAll => app.map_pads(0),
+        Act::StopMapping => app.stop_mapping(),
         Act::AddPad => {
             app.live.add_pad();
             app.live.touch();
@@ -441,8 +579,16 @@ fn apply(app: &mut SoundApp, act: Act) {
             let wind = app.live.wind();
             if let (Some(wind), Some(song)) = (wind, app.live.song_mut()) {
                 let name = text("Wind (loop)").to_owned();
-                song.pads.push(LivePadSpec { note, name, sound: wind, gain_db: -6.0, looping: true });
-                song.pads.sort_by_key(|p| p.note);
+                song.pads.push(LivePadSpec {
+                    note,
+                    name,
+                    sound: wind,
+                    gain_db: -6.0,
+                    looping: true,
+                    // A wind that fades in and out is what its pad is for.
+                    fade_in: 2.0,
+                    fade_out: 2.0,
+                });
                 app.live.touch();
             }
         }

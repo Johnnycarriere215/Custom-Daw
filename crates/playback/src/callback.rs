@@ -814,6 +814,7 @@ impl AudioState {
                     0x90 if e.data2 > 0 => {
                         self.live.note_on(e.data1, e.data2);
                         self.shared.last_note.store(e.data1, Ordering::Relaxed);
+                        self.shared.push_live_note(e.data1);
                     }
                     // All Notes Off and All Sound Off, then the stop key's panic.
                     0xB0 if e.data1 == 120 || e.data1 == 123 => self.live.all_off(),

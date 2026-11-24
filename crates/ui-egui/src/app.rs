@@ -188,6 +188,10 @@ impl SoundApp {
         crate::control::drain(self, ctx);
         self.note_recent_session();
         self.apply_editor_edits();
+        // Live's pad hits, Learn and Map, once a tick: a covered window runs no UI pass, and
+        // mapping a controller must not stall because the screen is behind another window.
+        self.live_note();
+        crate::live_mode::screen::learn_fresh_note(self);
         // A multi-pass frame runs this logic once per pass; bounce slices and background-import
         // polling are per host frame.
         if ctx.current_pass_index() == 0 {

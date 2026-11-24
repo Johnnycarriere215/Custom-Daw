@@ -30,6 +30,8 @@ fn is_control_method(method: &str) -> bool {
             | "live.pad"
             | "live.wind"
             | "live.learn"
+            | "live.map"
+            | "live.stop_map"
             | "live.stage"
             | "live.off"
             | "live.hit"

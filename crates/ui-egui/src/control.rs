@@ -467,9 +467,11 @@ fn handle(app: &mut SoundApp, ctx: &egui::Context, req: &ControlRequest) -> Opti
             "pads": app.live.song().map(|s| s.pads.iter().map(|p| json!({
                 "note": p.note, "name": p.name, "sound": p.sound,
                 "gain_db": p.gain_db, "looping": p.looping,
+                "fade_in": p.fade_in, "fade_out": p.fade_out,
             })).collect::<Vec<_>>()).unwrap_or_default(),
             "staged": app.live.staged,
             "learning": app.live.learning,
+            "mapping": app.live.mapping,
             "last_note": app.live.last_note,
             "meter": app.player.as_ref().map(soundcraft_playback::Player::live_meter).map(|(v, p)| json!({"voices": v, "peak": p})),
             "message": app.live.message,
@@ -498,6 +500,8 @@ fn handle(app: &mut SoundApp, ctx: &egui::Context, req: &ControlRequest) -> Opti
             let name = p.get("name").and_then(Value::as_str).map(str::to_owned);
             let gain = p.get("gain_db").and_then(Value::as_f64).map(|g| g as f32);
             let looping = p.get("looping").and_then(Value::as_bool);
+            let fade_in = p.get("fade_in").and_then(Value::as_f64).map(|f| f as f32);
+            let fade_out = p.get("fade_out").and_then(Value::as_f64).map(|f| f as f32);
             let note = match note {
                 Some(n) => n,
                 None => match app.live.song() {
@@ -528,10 +532,15 @@ fn handle(app: &mut SoundApp, ctx: &egui::Context, req: &ControlRequest) -> Opti
             if let Some(looping) = looping {
                 pad.looping = looping;
             }
+            if let Some(fade) = fade_in {
+                pad.fade_in = fade.clamp(0.0, 10.0);
+            }
+            if let Some(fade) = fade_out {
+                pad.fade_out = fade.clamp(0.0, 10.0);
+            }
             if pad.name.is_empty() {
                 pad.name = std::path::Path::new(&pad.sound).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
             }
-            song.pads.sort_by_key(|p| p.note);
             app.live.touch();
             app.live.autosave();
             if app.live.staged.is_some() {
@@ -550,8 +559,9 @@ fn handle(app: &mut SoundApp, ctx: &egui::Context, req: &ControlRequest) -> Opti
                 sound: wind,
                 gain_db: -8.0,
                 looping: true,
+                fade_in: 2.0,
+                fade_out: 2.0,
             });
-            song.pads.sort_by_key(|p| p.note);
             app.live.touch();
             app.live.autosave();
             if app.live.staged.is_some() {
@@ -563,6 +573,17 @@ fn handle(app: &mut SoundApp, ctx: &egui::Context, req: &ControlRequest) -> Opti
             let index = p.get("pad").and_then(Value::as_u64).unwrap_or(0) as usize;
             app.learn_pad(index);
             ok(json!({"learning": app.live.learning, "staged": app.live.staged}))
+        }
+        // Map the whole set in one go: every note that arrives goes on the next pad, in the order
+        // the pads are listed.
+        "live.map" => {
+            let start = p.get("from").and_then(Value::as_u64).unwrap_or(0) as usize;
+            app.map_pads(start);
+            ok(json!({"mapping": app.live.mapping}))
+        }
+        "live.stop_map" => {
+            app.stop_mapping();
+            ok(json!({"mapping": null}))
         }
         "live.stage" => {
             app.stage_live();

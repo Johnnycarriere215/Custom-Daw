@@ -11,9 +11,13 @@ use std::sync::Arc;
 /// How many pads may sound at once.
 pub const MAX_VOICES: usize = 32;
 
-/// Fades, so a pad starts and stops without a click.
+/// The fades a pad has unless it asks for its own, so it starts and stops without a click.
 const FADE_IN_MS: f32 = 2.0;
 const FADE_OUT_MS: f32 = 8.0;
+/// The longest fade a pad may ask for, in seconds.
+const MAX_FADE_S: f32 = 10.0;
+/// The shortest: a hair above nothing, so a fade always ends instead of hanging.
+const MIN_FADE_S: f32 = 0.0005;
 /// The tone's corner: below it is **Low**, above it **High**.
 const TONE_HZ: f32 = 700.0;
 
@@ -48,9 +52,26 @@ pub struct LivePad {
     pub gain_db: f32,
     /// Loops until the pad is hit again (the wind), instead of playing once.
     pub looping: bool,
+    /// Seconds the pad takes to reach full level after a hit: its fade in.
+    pub fade_in: f32,
+    /// Seconds it takes to die away once it is stopped: the next hit on a looping pad, the end of
+    /// a one-shot's recording, or **Stop all**.
+    pub fade_out: f32,
 }
 
 impl LivePad {
+    /// A pad with no recording and the default fades: silent until a sound is chosen.
+    pub fn plain() -> Self {
+        LivePad {
+            note: 0,
+            sound: None,
+            gain_db: 0.0,
+            looping: false,
+            fade_in: FADE_IN_MS / 1000.0,
+            fade_out: FADE_OUT_MS / 1000.0,
+        }
+    }
+
     fn gain(&self) -> f32 {
         gain(self.gain_db)
     }
@@ -77,6 +98,12 @@ impl LiveSet {
     pub fn has_note(&self, note: u8) -> bool {
         self.pads.iter().any(|p| p.note == note)
     }
+}
+
+/// How much of a fade one device frame covers: `seconds` to full level (or to silence), at `sr`.
+fn fade(seconds: f32, sr: f32) -> f32 {
+    let seconds = if seconds.is_finite() { seconds.clamp(MIN_FADE_S, MAX_FADE_S) } else { FADE_IN_MS / 1000.0 };
+    1.0 / (seconds * sr.max(1.0)).max(1.0)
 }
 
 fn gain(db: f32) -> f32 {
@@ -127,8 +154,6 @@ pub(crate) struct LiveMixer {
     master: f32,
     low_gain: f32,
     high_gain: f32,
-    attack: f32,
-    release: f32,
 }
 
 impl LiveMixer {
@@ -136,8 +161,6 @@ impl LiveMixer {
     /// whatever was sounding, so a song change never leaves the last song's wind running.
     pub(crate) fn set(&mut self, set: Option<Arc<LiveSet>>, device_rate: f32) {
         self.sr = if device_rate.is_finite() && device_rate > 0.0 { device_rate } else { 48_000.0 };
-        self.attack = 1.0 / (FADE_IN_MS / 1000.0 * self.sr).max(1.0);
-        self.release = 1.0 / (FADE_OUT_MS / 1000.0 * self.sr).max(1.0);
         self.coef = 1.0 - (-std::f32::consts::TAU * TONE_HZ / self.sr).exp();
         self.voices.clear();
         self.low = [0.0; 2];
@@ -163,6 +186,7 @@ impl LiveMixer {
     /// A pad was hit. A looping pad toggles: the wind starts on the first hit and stops on the
     /// next. One-shot pads always start, however often they are hit.
     pub(crate) fn note_on(&mut self, note: u8, velocity: u8) {
+        let sr = self.sr;
         let Some(set) = self.set.clone() else { return };
         let Some(pad) = set.pad(note).cloned() else { return };
         let Some(sound) = pad.sound.clone() else { return };
@@ -186,8 +210,8 @@ impl LiveMixer {
             gain: pad.gain() * velocity,
             looping: pad.looping,
             env: 0.0,
-            attack: self.attack,
-            release: self.release,
+            attack: fade(pad.fade_in, sr),
+            release: fade(pad.fade_out, sr),
             stopping: false,
         });
     }
@@ -261,7 +285,7 @@ mod tests {
     }
 
     fn pad(note: u8, sound: Arc<LiveSound>, looping: bool, gain_db: f32) -> LivePad {
-        LivePad { note, sound: Some(sound), gain_db, looping }
+        LivePad { note, sound: Some(sound), gain_db, looping, ..LivePad::plain() }
     }
 
     /// A hit sounds, its level is the pad's trim and the master's, and it stops at the end of the
@@ -308,6 +332,52 @@ mod tests {
         assert_eq!(m.voices(), 0, "the next hit stops it, after a fade");
     }
 
+    /// A pad's own fade in is what it takes to reach full level, so the wind can creep in over
+    /// seconds instead of starting at once.
+    #[test]
+    fn a_pad_fades_in_over_its_own_time() {
+        let mut m = LiveMixer::default();
+        let slow = LivePad { fade_in: 0.1, fade_out: 0.008, ..pad(36, sound(48_000.0, 48_000, 1.0), false, 0.0) };
+        m.set(Some(set(vec![slow])), 48_000.0);
+        m.note_on(36, 127);
+        // A tenth of a second at 48 kHz is 4800 frames: a quarter of the way in it is still quiet.
+        let mut early = 0.0f32;
+        for _ in 0..1_200 {
+            early = early.max(m.next_frame().0.abs());
+        }
+        assert!(early < 0.35, "early level {early} is under a quarter of the way up");
+        let mut full = 0.0f32;
+        for _ in 0..4_000 {
+            full = full.max(m.next_frame().0.abs());
+        }
+        assert!(full > 0.9, "and reaches the recording's own level ({full})");
+    }
+
+    /// Hitting a looping pad again fades it out over its own time: the wind dies away instead of
+    /// cutting off.
+    #[test]
+    fn a_looping_pad_fades_out_over_its_own_time() {
+        let mut m = LiveMixer::default();
+        let slow = LivePad { fade_in: 0.002, fade_out: 0.1, ..pad(60, sound(48_000.0, 64, 0.5), true, 0.0) };
+        m.set(Some(set(vec![slow])), 48_000.0);
+        m.note_on(60, 127);
+        for _ in 0..1_000 {
+            m.next_frame();
+        }
+        m.note_on(60, 127);
+        // Most of a tenth of a second later it is still sounding, and quieter than it was.
+        let mut late = 0.0f32;
+        for _ in 0..3_600 {
+            late = late.max(m.next_frame().0.abs());
+        }
+        assert!(m.voices() == 1, "the fade is still running");
+        assert!(late > 0.01, "and it is still audible ({late})");
+        for _ in 0..2_000 {
+            m.next_frame();
+        }
+        assert_eq!(m.voices(), 0, "gone once the fade is over");
+    }
+
     /// A song change stops the last song's loops: the wind of song one does not play through
     /// song two.
     #[test]
@@ -326,7 +396,7 @@ mod tests {
     #[test]
     fn notes_without_a_sound_do_nothing() {
         let mut m = LiveMixer::default();
-        m.set(Some(set(vec![LivePad { note: 40, sound: None, gain_db: 0.0, looping: false }])), 48_000.0);
+        m.set(Some(set(vec![LivePad { note: 40, sound: None, ..LivePad::plain() }])), 48_000.0);
         m.note_on(40, 100);
         m.note_on(99, 100);
         assert_eq!(m.voices(), 0);

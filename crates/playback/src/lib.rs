@@ -40,7 +40,7 @@ use soundcraft_mix::{MAX_CHANNELS, MixEngine, PreparedInstance, StripMeter, itu_
 use soundcraft_model::{Session, TrackId};
 use soundcraft_time::{Range, Samples};
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU8, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, SyncSender, channel, sync_channel};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -160,10 +160,42 @@ struct Shared {
     live: AtomicBool,
     /// The last note a Live pad was hit with, for the UI's "is my pad seen" readout.
     last_note: AtomicU8,
+    /// The notes a Live pad was hit with since the UI last read them, a byte each, newest in the
+    /// lowest byte, the count in the top one. Two hits in one UI frame are two notes: Learn and
+    /// Map must not lose one because the screen drew once in between.
+    live_notes: AtomicU64,
     /// How many Live pads are sounding right now, as the callback last left it.
     live_voices: AtomicU32,
     /// The peak of the last Live buffer, as f32 bits, so playing can be seen as well as heard.
     live_peak: AtomicU32,
+}
+
+impl Shared {
+    /// The notes a Live pad was hit with fit this many to a read: the newest are kept, because
+    /// they are the ones a map is waiting for.
+    const LIVE_NOTE_SLOTS: u32 = 7;
+
+    /// Audio thread: a Live pad was hit. No allocation and no lock, so a hit never waits for the
+    /// UI and never misses a frame's worth of audio.
+    fn push_live_note(&self, note: u8) {
+        let bytes = u64::from(note);
+        let _ = self.live_notes.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |packed| {
+            let count = (packed >> 56) as u32;
+            let kept = packed & 0x00FF_FFFF_FFFF_FFFF;
+            Some(if count >= Self::LIVE_NOTE_SLOTS {
+                ((kept << 8) | bytes) & 0x00FF_FFFF_FFFF_FFFF | (u64::from(Self::LIVE_NOTE_SLOTS) << 56)
+            } else {
+                (kept << 8) | bytes | ((u64::from(count) + 1) << 56)
+            })
+        });
+    }
+
+    /// UI thread: everything hit since the last read, oldest first.
+    fn take_live_notes(&self) -> Vec<u8> {
+        let packed = self.live_notes.swap(0, Ordering::Relaxed);
+        let count = usize::try_from((packed >> 56) & 0xFF).unwrap_or(0);
+        (0..count).rev().map(|slot| ((packed >> (8 * slot)) & 0xFF) as u8).collect()
+    }
 }
 
 /// What stopped the audio output.
@@ -264,6 +296,7 @@ impl Player {
             meters: Mutex::new(MeterSnapshot::default()),
             live: AtomicBool::new(false),
             last_note: AtomicU8::new(u8::MAX),
+            live_notes: AtomicU64::new(0),
             live_voices: AtomicU32::new(0),
             live_peak: AtomicU32::new(0),
         });
@@ -580,10 +613,9 @@ impl Player {
         let _ = self.tx.send(Cmd::LiveAllOff);
     }
 
-    /// The last note a Live pad was hit with since the last read, if one was.
-    pub fn take_live_note(&self) -> Option<u8> {
-        let note = self.shared.last_note.swap(u8::MAX, Ordering::Relaxed);
-        (note != u8::MAX).then_some(note)
+    /// Every note a Live pad was hit with since the last read, oldest first.
+    pub fn take_live_notes(&self) -> Vec<u8> {
+        self.shared.take_live_notes()
     }
 
     /// What Live is putting out right now: how many pads are sounding and the last buffer's peak.

@@ -2451,6 +2451,21 @@ error_templates! {
     "Arm this pad, then hit it on the controller" => "Arme este pad e toque nele no controlador",
     "Hit the pad on your controller now" => "Toque no pad do seu controlador agora",
     "pad on note {note}" => "pad na nota {note}",
+    "Map pads" => "Mapear pads",
+    "Stop mapping" => "Parar mapeamento",
+    "Arm every pad in turn: hit them on the controller left to right" =>
+        "Arme cada pad em ordem: toque neles no controlador da esquerda para a direita",
+    "Hit the pads left to right: pad {n} of {count} is armed first" =>
+        "Toque nos pads da esquerda para a direita: o pad {n} de {count} está armado primeiro",
+    "Pad {n} of {count} mapped to note {note}: hit the next pad" =>
+        "Pad {n} de {count} mapeado para a nota {note}: toque no próximo pad",
+    "All {count} pads mapped" => "Todos os {count} pads mapeados",
+    "Mapping stopped" => "Mapeamento parado",
+    "Fade in" => "Fade de entrada",
+    "Fade out" => "Fade de saída",
+    "Seconds to fade in when the pad is hit" => "Segundos de fade ao tocar no pad",
+    "Seconds to fade out once the pad is stopped: a loop's second hit, or Stop all" =>
+        "Segundos de fade quando o pad é parado: o segundo toque de um loop, ou Parar tudo",
     "Wind (loop)" => "Vento (loop)",
     "Song" => "Música",
     "{missing} pad sound files are missing" => "faltam os arquivos de som de {missing} pads",

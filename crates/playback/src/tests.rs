@@ -9,7 +9,11 @@ struct Fake {
 impl cpal::traits::StreamTrait for Fake {
     /// Play reports the device's refusal when `starts` is false.
     fn play(&self) -> Result<(), cpal::Error> {
-        if self.starts { Ok(()) } else { Err(cpal::Error::new(cpal::ErrorKind::DeviceNotAvailable)) }
+        if self.starts {
+            Ok(())
+        } else {
+            Err(cpal::Error::new(cpal::ErrorKind::DeviceNotAvailable))
+        }
     }
     /// Pause always succeeds on the fake stream.
     fn pause(&self) -> Result<(), cpal::Error> {
@@ -141,6 +145,7 @@ fn spike_session(spike_at: usize) -> (Arc<Shared>, AudioState, std::sync::mpsc::
         meters: Mutex::new(MeterSnapshot::default()),
         live: AtomicBool::new(false),
         last_note: AtomicU8::new(u8::MAX),
+        live_notes: AtomicU64::new(0),
         live_voices: AtomicU32::new(0),
         live_peak: AtomicU32::new(0),
     });
@@ -252,6 +257,7 @@ fn a_block_that_panics_goes_silent_and_is_reported_once() {
         meters: Mutex::new(MeterSnapshot::default()),
         live: AtomicBool::new(false),
         last_note: AtomicU8::new(u8::MAX),
+        live_notes: AtomicU64::new(0),
         live_voices: AtomicU32::new(0),
         live_peak: AtomicU32::new(0),
     };
@@ -297,6 +303,7 @@ fn audio_state_plays_and_stops_at_end() {
         meters: Mutex::new(MeterSnapshot::default()),
         live: AtomicBool::new(false),
         last_note: AtomicU8::new(u8::MAX),
+        live_notes: AtomicU64::new(0),
         live_voices: AtomicU32::new(0),
         live_peak: AtomicU32::new(0),
     });
@@ -319,6 +326,7 @@ fn short_device_callbacks_render_short_mix_blocks() {
         meters: Mutex::new(MeterSnapshot::default()),
         live: AtomicBool::new(false),
         last_note: AtomicU8::new(u8::MAX),
+        live_notes: AtomicU64::new(0),
         live_voices: AtomicU32::new(0),
         live_peak: AtomicU32::new(0),
     });
@@ -347,6 +355,7 @@ fn audio_output_state(format: soundcraft_model::ChannelFormat, channels: Vec<Vec
         meters: Mutex::new(MeterSnapshot::default()),
         live: AtomicBool::new(false),
         last_note: AtomicU8::new(u8::MAX),
+        live_notes: AtomicU64::new(0),
         live_voices: AtomicU32::new(0),
         live_peak: AtomicU32::new(0),
     });
@@ -458,6 +467,7 @@ fn surround_main_maps_to_device_channels_or_folds_down() {
         meters: Mutex::new(MeterSnapshot::default()),
         live: AtomicBool::new(false),
         last_note: AtomicU8::new(u8::MAX),
+        live_notes: AtomicU64::new(0),
         live_voices: AtomicU32::new(0),
         live_peak: AtomicU32::new(0),
     });
@@ -495,6 +505,7 @@ fn instances_arrive_with_the_session_and_leave_through_the_return_channel() {
         meters: Mutex::new(MeterSnapshot::default()),
         live: AtomicBool::new(false),
         last_note: AtomicU8::new(u8::MAX),
+        live_notes: AtomicU64::new(0),
         live_voices: AtomicU32::new(0),
         live_peak: AtomicU32::new(0),
     });
@@ -640,6 +651,7 @@ fn replaced_sessions_are_freed_on_the_ui_thread() {
         meters: Mutex::new(MeterSnapshot::default()),
         live: AtomicBool::new(false),
         last_note: AtomicU8::new(u8::MAX),
+        live_notes: AtomicU64::new(0),
         live_voices: AtomicU32::new(0),
         live_peak: AtomicU32::new(0),
     });
@@ -673,6 +685,7 @@ fn looping_wraps() {
         meters: Mutex::new(MeterSnapshot::default()),
         live: AtomicBool::new(false),
         last_note: AtomicU8::new(u8::MAX),
+        live_notes: AtomicU64::new(0),
         live_voices: AtomicU32::new(0),
         live_peak: AtomicU32::new(0),
     });
@@ -709,6 +722,7 @@ fn locate_while_playing_drops_the_old_position_audio() {
             meters: Mutex::new(MeterSnapshot::default()),
             live: AtomicBool::new(false),
             last_note: AtomicU8::new(u8::MAX),
+            live_notes: AtomicU64::new(0),
             live_voices: AtomicU32::new(0),
             live_peak: AtomicU32::new(0),
         });
@@ -743,6 +757,7 @@ fn armed_tracks_are_heard_and_metered_after_playback_stops() {
         meters: Mutex::new(MeterSnapshot::default()),
         live: AtomicBool::new(false),
         last_note: AtomicU8::new(u8::MAX),
+        live_notes: AtomicU64::new(0),
         live_voices: AtomicU32::new(0),
         live_peak: AtomicU32::new(0),
     });
@@ -775,6 +790,7 @@ fn keyboard_session() -> (AudioState, std::sync::mpsc::Sender<Cmd>, Arc<midi::Mi
         meters: Mutex::new(MeterSnapshot::default()),
         live: AtomicBool::new(false),
         last_note: AtomicU8::new(u8::MAX),
+        live_notes: AtomicU64::new(0),
         live_voices: AtomicU32::new(0),
         live_peak: AtomicU32::new(0),
     });
@@ -924,6 +940,7 @@ fn live_midi_keeps_its_order_and_its_time_at_another_device_rate() {
         meters: Mutex::new(MeterSnapshot::default()),
         live: AtomicBool::new(false),
         last_note: AtomicU8::new(u8::MAX),
+        live_notes: AtomicU64::new(0),
         live_voices: AtomicU32::new(0),
         live_peak: AtomicU32::new(0),
     });
@@ -1090,6 +1107,7 @@ fn the_age_of_a_midi_event_is_counted_at_the_transport_speed() {
         meters: Mutex::new(MeterSnapshot::default()),
         live: AtomicBool::new(false),
         last_note: AtomicU8::new(u8::MAX),
+        live_notes: AtomicU64::new(0),
         live_voices: AtomicU32::new(0),
         live_peak: AtomicU32::new(0),
     });
@@ -1961,6 +1979,7 @@ fn a_preview_plays_with_the_transport_stopped_and_ends_itself() {
         meters: Mutex::new(MeterSnapshot::default()),
         live: AtomicBool::new(false),
         last_note: AtomicU8::new(u8::MAX),
+        live_notes: AtomicU64::new(0),
         live_voices: AtomicU32::new(0),
         live_peak: AtomicU32::new(0),
     });
@@ -1978,4 +1997,31 @@ fn a_preview_plays_with_the_transport_stopped_and_ends_itself() {
     }
     assert!(out.iter().all(|x| x.abs() < 1e-6), "the preview ended by itself");
     assert!(!shared.playing.load(Ordering::Relaxed), "the transport never started");
+}
+
+/// A pad hit twice between two screen frames is two notes, not one: Learn and Map see every hit,
+/// in the order it arrived.
+#[test]
+fn live_notes_queue_up_between_reads_so_a_map_sees_every_hit() {
+    let shared = Shared {
+        position: AtomicI64::new(0),
+        playing: AtomicBool::new(false),
+        speed: AtomicU32::new(1000),
+        meters: Mutex::new(MeterSnapshot::default()),
+        live: AtomicBool::new(false),
+        last_note: AtomicU8::new(u8::MAX),
+        live_notes: AtomicU64::new(0),
+        live_voices: AtomicU32::new(0),
+        live_peak: AtomicU32::new(0),
+    };
+    for note in [40u8, 41, 42] {
+        shared.push_live_note(note);
+    }
+    assert_eq!(shared.take_live_notes(), [40, 41, 42], "oldest first, every hit");
+    assert!(shared.take_live_notes().is_empty(), "and a read takes them once");
+    // More hits than fit in one read: the newest are kept, because a map is waiting for them.
+    for note in 60..=67u8 {
+        shared.push_live_note(note);
+    }
+    assert_eq!(shared.take_live_notes(), [61, 62, 63, 64, 65, 66, 67]);
 }

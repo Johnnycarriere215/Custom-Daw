@@ -310,8 +310,16 @@ tracks, transport and plugins are not involved at all. No session needs to be op
   app's `Live` folder and written back whenever you change it; **Save show** writes it again, and
   **Open…** loads another.
 - **A song is its own set of pads.** Each pad is a MIDI **note** and the recording it plays, with a
-  **Level** trim and a **Loop** switch. Because every song carries its own pads, a sound that only
-  exists to get from one song to the next lives in that song, in that setlist, and nowhere else.
+  **Level** trim, a **Loop** switch and its own **Fade in** and **Fade out**. Because every song
+  carries its own pads, a sound that only exists to get from one song to the next lives in that
+  song, in that setlist, and nowhere else.
+- **Fade in** is how long a pad takes to reach full level after a hit, in seconds; **Fade out** is
+  how long it takes to die away once it is stopped — the second hit on a **Loop** pad, the end of a
+  one-shot's recording, or **Stop all**. The default 0.002 s and 0.008 s are just enough that a
+  hit has no click in it; a wind wants something like 2 s each way, so it creeps in and goes away
+  instead of starting and stopping dead.
+- **Pads keep the order you put them in**, top to bottom: that is the order **Map pads** walks them
+  in, so arrange the rows the way the controller's pads are laid out.
 - **Choose a pad's sound** from your sound library (**Sounds**) or with **Choose a file…** for any
   WAV, AIFF, FLAC, MP3 or OGG on disk. **Play** auditions it.
 - **Controller** — the song remembers the controller it was built on, by name. Notes are mapped by
@@ -321,9 +329,15 @@ tracks, transport and plugins are not involved at all. No session needs to be op
   the note that arrives is written on that pad. **Learn** puts the song on stage first, because
   that is where the player listens, so you are mapping by playing rather than by looking up note
   numbers. The **last note** readout shows what came in either way.
-- **Add wind loop** puts one long, synthesised wind on the next free note, already looping. Hit
-  that pad once and the wind plays until you hit it again — the gust stays under the song rather
-  than stopping at the end of a sample.
+- **Map pads** — the whole set in one press: it arms the first row, and each note that arrives goes
+  on the next row down, so hitting the controller's pads left to right maps them top to bottom.
+  The counter beside **Pads** shows which row is listening. **Stop mapping** keeps what was
+  already written; the last pad takes the set live again, so mapping never cuts off what is
+  sounding in between. Use it after a bank change or a transpose, which move every pad to another
+  note at once.
+- **Add wind loop** puts one long, synthesised wind on the next free note, already looping and
+  already fading in and out over two seconds. Hit that pad once and the wind rises under the song
+  until you hit it again, when it dies away instead of stopping dead.
 - **Take live** puts the selected song on the output; **Stop all** releases everything. Leaving
   **Live** hands the output back to the session. The **last note** readout shows what the player
   heard last, so you can see a pad arrive before you trust the mapping.

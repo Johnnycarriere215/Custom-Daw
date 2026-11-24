@@ -24,6 +24,10 @@ pub const EXTENSION: &str = "dawlive";
 /// The note a new pad offers first: the first pad of most controllers.
 pub const FIRST_NOTE: u8 = 36;
 
+/// The fades a pad starts with, in seconds: just enough that a hit has no click in it.
+pub const DEFAULT_FADE_IN: f32 = 0.002;
+pub const DEFAULT_FADE_OUT: f32 = 0.008;
+
 /// An ordered setlist of Live songs.
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -63,11 +67,24 @@ pub struct LivePadSpec {
     pub gain_db: f32,
     /// Loops until the pad is hit again (the wind).
     pub looping: bool,
+    /// Seconds to reach full level after a hit.
+    pub fade_in: f32,
+    /// Seconds to die away once the pad is stopped: the next hit on a looping pad, the end of a
+    /// one-shot, or **Stop all**.
+    pub fade_out: f32,
 }
 
 impl Default for LivePadSpec {
     fn default() -> Self {
-        LivePadSpec { note: FIRST_NOTE, name: String::new(), sound: String::new(), gain_db: 0.0, looping: false }
+        LivePadSpec {
+            note: FIRST_NOTE,
+            name: String::new(),
+            sound: String::new(),
+            gain_db: 0.0,
+            looping: false,
+            fade_in: DEFAULT_FADE_IN,
+            fade_out: DEFAULT_FADE_OUT,
+        }
     }
 }
 
@@ -118,10 +135,13 @@ pub struct LiveState {
     pub picking: Option<usize>,
     /// The last note the player heard, for "is my pad seen" on stage.
     pub last_note: Option<u8>,
-    /// A note the player heard on this frame, taken by Learn.
-    pub fresh: Option<u8>,
+    /// Notes the player heard since the last frame, in order, taken by Learn and Map.
+    pub fresh: Vec<u8>,
     /// The pad armed to learn the next note, by index in the song in front.
     pub learning: Option<usize>,
+    /// The pad waiting for the next note while the whole set is being mapped, by index: the pads
+    /// are walked in the order the screen lists them, so hitting them left to right maps them.
+    pub mapping: Option<usize>,
 }
 
 impl Default for LiveState {
@@ -139,8 +159,9 @@ impl Default for LiveState {
             new_note: FIRST_NOTE,
             picking: None,
             last_note: None,
-            fresh: None,
+            fresh: Vec::new(),
             learning: None,
+            mapping: None,
         }
     }
 }
@@ -256,17 +277,14 @@ impl LiveState {
         self.touch();
     }
 
-    /// A fresh pad on the song in front, on the first note that is still free.
+    /// A fresh pad on the song in front, on the first note that is still free. Pads keep the order
+    /// they were put in: that is the order **Map pads** walks them in, and the order of the rows.
     pub fn add_pad(&mut self) -> Option<&mut LivePadSpec> {
         let note = self.free_note();
-        let index = {
-            let song = self.song_mut()?;
-            song.pads.push(LivePadSpec { note, ..LivePadSpec::default() });
-            song.pads.sort_by_key(|p| p.note);
-            song.pads.iter().position(|p| p.note == note)?
-        };
+        let song = self.song_mut()?;
+        song.pads.push(LivePadSpec { note, ..LivePadSpec::default() });
         self.revision += 1;
-        self.show.songs.get_mut(self.song)?.pads.get_mut(index)
+        self.show.songs.get_mut(self.song)?.pads.last_mut()
     }
 
     /// The lowest note from [`FIRST_NOTE`] up that this song does not use yet.
@@ -308,7 +326,14 @@ impl LiveState {
             if sound.is_none() && !spec.sound.trim().is_empty() {
                 missing += 1;
             }
-            pads.push(LivePad { note: spec.note, sound, gain_db: spec.gain_db, looping: spec.looping });
+            pads.push(LivePad {
+                note: spec.note,
+                sound,
+                gain_db: spec.gain_db,
+                looping: spec.looping,
+                fade_in: spec.fade_in,
+                fade_out: spec.fade_out,
+            });
         }
         if missing > 0 {
             self.message = crate::localized_format!("{missing} pad sound files are missing", missing = missing);
@@ -346,14 +371,16 @@ impl SoundApp {
         }
     }
 
-    /// The note the player last heard, for the "is my pad seen" readout.
+    /// The notes the player heard since the last frame, and the last of them for the "is my pad
+    /// seen" readout. The screen draws slower than a pad is hit, so every hit is kept, not just the
+    /// newest.
     pub fn live_note(&mut self) -> Option<u8> {
-        let note = self.player.as_ref().and_then(soundcraft_playback::Player::take_live_note);
-        if note.is_some() {
-            self.live.last_note = note;
-            self.live.fresh = note;
+        let notes = self.player.as_ref().map(soundcraft_playback::Player::take_live_notes).unwrap_or_default();
+        if let Some(&last) = notes.last() {
+            self.live.last_note = Some(last);
         }
-        note.or(self.live.last_note)
+        self.live.fresh.extend(notes);
+        self.live.last_note
     }
 
     /// Arm a pad to learn the next note the player hears. The song goes on stage, because that is
@@ -362,12 +389,40 @@ impl SoundApp {
         if index >= self.live.song().map_or(0, |s| s.pads.len()) {
             return;
         }
-        self.live.fresh = None;
+        self.live.fresh.clear();
         if self.live.staged != Some(self.live.song) {
             self.stage_live();
         }
         self.live.learning = Some(index);
+        self.live.mapping = None;
         self.live.message = crate::localization::text("Hit the pad on your controller now").to_owned();
+    }
+
+    /// Arm the whole set: each note that arrives goes on the next pad, in the order the screen
+    /// lists them, so a controller is mapped by hitting its pads left to right once. `from` starts
+    /// at a pad other than the first (an already-mapped row is left alone).
+    pub fn map_pads(&mut self, from: usize) {
+        let count = self.live.song().map_or(0, |s| s.pads.len());
+        if count == 0 || from >= count {
+            return;
+        }
+        self.live.fresh.clear();
+        self.live.learning = None;
+        if self.live.staged != Some(self.live.song) {
+            self.stage_live();
+        }
+        self.live.mapping = Some(from);
+        self.live.message = crate::localized_format!(
+            "Hit the pads left to right: pad {n} of {count} is armed first",
+            n = from + 1,
+            count = count
+        );
+    }
+
+    /// Stop mapping without touching the pads already written.
+    pub fn stop_mapping(&mut self) {
+        self.live.mapping = None;
+        self.live.message = crate::localization::text("Mapping stopped").to_owned();
     }
 
     /// Draw Live mode's screen.
@@ -411,7 +466,15 @@ mod tests {
                 LiveSong {
                     name: "Opener".into(),
                     device: "DONNER DMK25Pro".into(),
-                    pads: vec![LivePadSpec { note: 38, name: "Wind".into(), sound: "wind.wav".into(), gain_db: -6.0, looping: true }],
+                    pads: vec![LivePadSpec {
+                        note: 38,
+                        name: "Wind".into(),
+                        sound: "wind.wav".into(),
+                        gain_db: -6.0,
+                        looping: true,
+                        fade_in: 2.5,
+                        fade_out: 1.5,
+                    }],
                     ..LiveSong::default()
                 },
                 LiveSong { name: "Closer".into(), ..LiveSong::default() },
@@ -425,6 +488,7 @@ mod tests {
         assert_eq!(back.songs[0].pads[0].note, 38);
         assert_eq!(back.songs[0].pads[0].gain_db, -6.0);
         assert!(back.songs[0].pads[0].looping, "the wind loops");
+        assert_eq!((back.songs[0].pads[0].fade_in, back.songs[0].pads[0].fade_out), (2.5, 1.5), "and its fades are kept");
         assert!(back.songs[1].pads.is_empty(), "the next song has its own pads");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -463,10 +527,11 @@ mod tests {
         assert_eq!(&bytes[..4], b"RIFF");
         assert_eq!(state.wind().as_deref(), Some(first.as_str()), "made once");
         let song = state.song_mut().unwrap();
-        song.pads.push(LivePadSpec { note: 40, name: "Wind".into(), sound: first, gain_db: -6.0, looping: true });
+        song.pads.push(LivePadSpec { note: 40, name: "Wind".into(), sound: first, gain_db: -6.0, looping: true, ..LivePadSpec::default() });
         let set = state.set().expect("the song stages");
         let pad = set.pad(40).expect("the wind pad is on the set");
         assert!(pad.looping);
+        assert!(pad.fade_out >= 0.0, "a pad keeps its fades on the set");
         assert!(pad.sound.as_ref().is_some_and(|s| s.frames() > 48_000), "a long recording, not a blip");
         std::fs::remove_dir_all(&dir).ok();
     }
