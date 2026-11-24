@@ -12,8 +12,9 @@
 //! turbulence does, crossing from the right ear to the left and back over the loop.
 //!
 //! Beside the wind its pads play, there are a few variations ([`FLAVOURS`]) in their own files: the
-//! same storm calmer and further away, deeper and heavier, and with more air. They are made to be
-//! compared by ear, and nothing that uses the wind is changed by making them.
+//! same storm calmer and further away, deeper and heavier, with more air, and a snowstorm that fills
+//! the room instead of sitting behind it. They are made to be compared by ear, and nothing that uses
+//! the wind is changed by making them.
 
 use std::path::{Path, PathBuf};
 
@@ -32,11 +33,12 @@ const VERSION: &str = "snowstorm-6";
 const STAMP: &str = "wind.version";
 /// The variations' own stamp, and its version.
 const VARIANTS_STAMP: &str = "wind-variants.version";
-const VARIANTS_VERSION: &str = "6";
+const VARIANTS_VERSION: &str = "7";
 /// The variations, by file name inside the Live folder.
 pub const CALM: &str = "wind-calm.wav";
 pub const DEEP: &str = "wind-deep.wav";
 pub const AIR: &str = "wind-air.wav";
+pub const SNOWSTORM: &str = "wind-snowstorm.wav";
 
 /// One wind: how much weight, how much air, how fast it gusts, and how much of it moves across the
 /// ears. The main recording's numbers are [`WIND`].
@@ -68,6 +70,13 @@ pub struct Flavour {
     /// A whoosh of its own, crossing from the right ear to the left, as a share of the wind's own
     /// level in the ear it is in.
     pan: f32,
+    /// That whoosh's own shape: how open its breath is at the ear, how far down its rumble is cut,
+    /// how many times it crosses the ears over the recording, and how fast it flutters inside a
+    /// gust. A tall, fast one is a draught past the ear; a wide, slow one surrounds it.
+    whoosh_hz: f32,
+    whoosh_low_hz: f32,
+    whoosh_cycles: f32,
+    whoosh_flutter: f32,
     /// How far the two sides gust apart. A wide one is a big stereo picture, but it also hides a
     /// sound that moves across the middle, so the variations keep it lower than the wind does.
     spread: f32,
@@ -95,10 +104,43 @@ pub const WIND: Flavour = Flavour {
     // weight, so adding it leaves the recording as heavy as it was without it.
     pan: 0.12,
     spread: 1.0,
+    whoosh_hz: 2_600.0,
+    whoosh_low_hz: 220.0,
+    whoosh_cycles: 2.0,
+    whoosh_flutter: 1.0,
+};
+
+/// A snowstorm rather than a draught: the wind it plays is the same one, but bigger and moving round
+/// the room instead of sitting behind it. The air is wide open rather than banded, so it roars
+/// through the middle instead of hissing at the top, the gusts take longer to come and go, and the
+/// whoosh at the ear is a great deal more of it — wide, slow, and close enough to be felt in the
+/// room rather than heard as a flutter.
+pub const STORM: Flavour = Flavour {
+    file: SNOWSTORM,
+    label: "Snowstorm",
+    air_lull: 320.0,
+    air_rush: 2_600.0,
+    air_gain: 1.05,
+    body_hz: 440.0,
+    body_gain: 10.5,
+    deep_hz: 72.0,
+    deep_gain: 1.7,
+    top_hz: 5_200.0,
+    top_gain: 0.012,
+    swell: 2.0,
+    drift: 6.0,
+    floor: 0.22,
+    level: 0.33,
+    pan: 0.40,
+    spread: 0.8,
+    whoosh_hz: 3_600.0,
+    whoosh_low_hz: 140.0,
+    whoosh_cycles: 3.0,
+    whoosh_flutter: 0.5,
 };
 
 /// The variations offered beside the wind, each in its own file.
-pub const FLAVOURS: [Flavour; 3] = [
+pub const FLAVOURS: [Flavour; 4] = [
     // Calmer and further away: darker, steadier, quieter, and mostly air that moves.
     Flavour {
         file: CALM,
@@ -118,6 +160,10 @@ pub const FLAVOURS: [Flavour; 3] = [
         level: 0.22,
         pan: 0.40,
         spread: 0.35,
+        whoosh_hz: 2_600.0,
+        whoosh_low_hz: 220.0,
+        whoosh_cycles: 2.0,
+        whoosh_flutter: 1.0,
     },
     // Deeper and heavier: the weight of the storm, with less of it moving up top.
     Flavour {
@@ -138,6 +184,10 @@ pub const FLAVOURS: [Flavour; 3] = [
         level: 0.32,
         pan: 0.30,
         spread: 0.35,
+        whoosh_hz: 2_600.0,
+        whoosh_low_hz: 220.0,
+        whoosh_cycles: 2.0,
+        whoosh_flutter: 1.0,
     },
     // A bit more air: the same weight, with more of the cold moving over it.
     Flavour {
@@ -158,7 +208,12 @@ pub const FLAVOURS: [Flavour; 3] = [
         level: 0.30,
         pan: 0.45,
         spread: 0.35,
+        whoosh_hz: 2_600.0,
+        whoosh_low_hz: 220.0,
+        whoosh_cycles: 2.0,
+        whoosh_flutter: 1.0,
     },
+    STORM,
 ];
 
 /// The wind file, made on first use and remade when the wind itself changes. The flag says the
@@ -251,7 +306,7 @@ fn render(f: &Flavour) -> Vec<u8> {
     if f.pan > 0.0 {
         // A whoosh of its own, kept under the wind: wind right at the ear, crossing from the right
         // to the left, so the storm has somewhere it is going instead of sitting in the middle.
-        let layer = pan_layer(len + fade);
+        let layer = pan_layer(len + fade, f);
         let wind_rms = (channels.iter().flat_map(|c| c.iter()).map(|x| x * x).sum::<f32>() / (channels[0].len() * 2) as f32).sqrt();
         let layer_rms = (layer.iter().map(|x| x * x).sum::<f32>() / layer.len() as f32).sqrt();
         let scale = if layer_rms > 0.0 { f.pan * wind_rms / layer_rms } else { 0.0 };
@@ -285,30 +340,31 @@ fn render(f: &Flavour) -> Vec<u8> {
 
 /// The whoosh that crosses the ears: air close by, fluttering the way turbulence does. Not one
 /// smooth swell — the ragged push of wind right at the ear, with the distance (its rumble) taken
-/// out and only the breath of it kept.
-fn pan_layer(len: usize) -> Vec<f32> {
+/// out and only the breath of it kept. How open that breath is, how far down the rumble is cut, how
+/// often it crosses the ears and how fast it flutters are the flavour's own.
+fn pan_layer(len: usize, f: &Flavour) -> Vec<f32> {
     let tau = std::f32::consts::TAU;
     let rate = RATE as usize;
     let span = SECONDS;
     let mut noise = Noise::new(0x51ED_2701);
     let mut out = vec![0.0f32; len];
     let (mut rumble, mut air, mut air2) = (0.0f32, 0.0f32, 0.0f32);
-    let rumble_coef = 1.0 - (-tau * 220.0 / rate as f32).exp();
+    let rumble_coef = 1.0 - (-tau * f.whoosh_low_hz / rate as f32).exp();
     // Air, not hiss: two gentle low-passes keep it to the body of a breath, with nothing sharp left
     // on top of it to scratch at the ear.
-    let breath_coef = 1.0 - (-tau * 2_600.0 / rate as f32).exp();
+    let breath_coef = 1.0 - (-tau * f.whoosh_hz / rate as f32).exp();
     for (i, out) in out.iter_mut().enumerate() {
         let t = i as f32 / rate as f32;
         let white = noise.next();
         // It arrives as the recording starts and comes back as it turns round, so the whoosh is
         // loudest exactly where it is most to one side.
-        let swell = 0.5 + 0.5 * (tau * t * 2.0 / span).cos();
+        let swell = 0.5 + 0.5 * (tau * t * f.whoosh_cycles / span).cos();
         // Turbulence rather than a tremolo: three fast sines whose whole cycles fit the recording,
         // so the flutter is ragged and the loop still closes without a step.
         let flutter = 0.62
-            + 0.20 * (tau * t * 96.0 / span + 0.7).sin()
-            + 0.12 * (tau * t * 224.0 / span + 2.1).sin()
-            + 0.06 * (tau * t * 380.0 / span).sin();
+            + 0.20 * (tau * t * 96.0 * f.whoosh_flutter / span + 0.7).sin()
+            + 0.12 * (tau * t * 224.0 * f.whoosh_flutter / span + 2.1).sin()
+            + 0.06 * (tau * t * 380.0 * f.whoosh_flutter / span).sin();
         rumble += (white - rumble) * rumble_coef;
         let breath = white - rumble;
         air += (breath - air) * breath_coef;
@@ -364,7 +420,7 @@ impl Noise {
 
 #[cfg(test)]
 mod tests {
-    use super::{AIR, CALM, DEEP, FADE_SECONDS, FLAVOURS, RATE, SECONDS, encode, ensure, render, variants, wav};
+    use super::{AIR, CALM, DEEP, FADE_SECONDS, FLAVOURS, RATE, SECONDS, SNOWSTORM, STORM, WIND, encode, ensure, render, variants, wav};
 
     /// One side of a WAV made here, in −1..1, and how many frames it holds.
     fn channel(bytes: &[u8], ch: usize) -> (Vec<f32>, usize) {
@@ -453,7 +509,7 @@ mod tests {
     fn the_variations_are_separate_and_sound_as_named() {
         let dir = temp("variants");
         let made = variants(&dir).expect("the variations are made");
-        assert_eq!(made.len(), 3);
+        assert_eq!(made.len(), 4);
         let bands = |file: &str| {
             let bytes = std::fs::read(dir.join(file)).expect("the recording");
             let (samples, _) = side(&bytes);
@@ -514,7 +570,7 @@ mod tests {
     /// and it has no rumble under it — the rumble is what makes wind sound far away.
     #[test]
     fn the_whoosh_is_wind_at_the_ear() {
-        let layer = super::pan_layer(RATE as usize * 4);
+        let layer = super::pan_layer(RATE as usize * 4, &WIND);
         let step = RATE as usize / 50;
         let at = |from: usize| (layer[from..from + step].iter().map(|x| x * x).sum::<f32>() / step as f32).sqrt();
         let rms: Vec<f32> = (0..RATE as usize / step).map(|w| at(w * step)).collect();
@@ -532,6 +588,43 @@ mod tests {
         assert!((low / all).sqrt() < 0.35, "close air, not a rumble: {}", (low / all).sqrt());
     }
 
+    /// The snowstorm is the bigger of the two: more of it is air moving above the body than the wind
+    /// has, its whoosh crosses the ears much further, and it is still a storm rather than a hiss.
+    #[test]
+    fn the_snowstorm_is_bigger_than_the_wind() {
+        let bands = |bytes: &[u8]| {
+            let (samples, _) = side(bytes);
+            let (mut low_lp, mut high_lp) = (0.0f32, 0.0f32);
+            let (low_coef, high_coef) = (
+                1.0 - (-std::f32::consts::TAU * 300.0 / RATE as f32).exp(),
+                1.0 - (-std::f32::consts::TAU * 2_000.0 / RATE as f32).exp(),
+            );
+            let (mut low, mut high, mut all) = (0.0f64, 0.0f64, 0.0f64);
+            for &x in &samples {
+                low_lp += (x - low_lp) * low_coef;
+                high_lp += (x - high_lp) * high_coef;
+                low += f64::from(low_lp * low_lp);
+                high += f64::from((x - high_lp) * (x - high_lp));
+                all += f64::from(x * x);
+            }
+            let n = samples.len() as f64;
+            ((low / n).sqrt() as f32, (high / n).sqrt() as f32, (all / n).sqrt() as f32)
+        };
+        let (_, wind_high, wind_all) = bands(&render(&WIND));
+        let (storm_low, storm_high, storm_all) = bands(&render(&STORM));
+        assert!(
+            storm_high / storm_all > wind_high / wind_all * 1.15,
+            "more of it is moving: {} of {} against {} of {}",
+            storm_high,
+            storm_all,
+            wind_high,
+            wind_all
+        );
+        assert!(storm_low > storm_high * 2.5, "and it is still a storm: {storm_low} down low against {storm_high} up top");
+        assert!(storm_all > wind_all * 0.9, "with as much of it to hear: {storm_all} against {wind_all}");
+        assert!(STORM.pan > WIND.pan * 2.0, "and its whoosh the bigger one: {} against {}", STORM.pan, WIND.pan);
+    }
+
     /// Each variation is offered by name, and asking for one that is not there answers nothing.
     #[test]
     fn a_variation_is_found_by_its_file() {
@@ -540,7 +633,7 @@ mod tests {
         assert_eq!(flavour.file, DEEP);
         assert!(path.exists());
         assert!(super::variant(&dir, "wind-nothing.wav").expect("made").is_none());
-        assert_eq!(FLAVOURS.len(), 3);
+        assert_eq!(FLAVOURS.len(), 4);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

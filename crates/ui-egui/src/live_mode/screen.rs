@@ -396,6 +396,7 @@ fn pads(app: &mut SoundApp, ui: &mut Ui, act: &mut Option<Act>) {
                 let label = match flavour.file {
                     crate::live_mode::wind::CALM => text("Calmer"),
                     crate::live_mode::wind::DEEP => text("Deeper"),
+                    crate::live_mode::wind::SNOWSTORM => text("Snowstorm"),
                     _ => text("More air"),
                 };
                 if small_pill(ui, label)

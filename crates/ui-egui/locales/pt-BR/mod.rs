@@ -2474,6 +2474,7 @@ error_templates! {
     "Calmer" => "Mais calmo",
     "Deeper" => "Mais profundo",
     "More air" => "Mais ar",
+    "Snowstorm" => "Nevasca",
     "hearing {name}" => "ouvindo {name}",
     "Plays on its own: the pads and the show are not changed" =>
         "Toca sozinho: as pads e o show não mudam",

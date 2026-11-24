@@ -288,11 +288,11 @@ impl LiveState {
         self.touch();
     }
 
-    /// A song of its own for the wind's variations, with one on each of the controller's first three
+    /// A song of its own for the wind's variations, with one on each of the controller's first four
     /// pads, looping and set to start and stop on a hit. The song is made once and kept up to date:
     /// the song that is played is not touched, and nothing is selected or staged by asking.
     pub fn wind_song(&mut self, sounds: &[(&'static wind::Flavour, PathBuf)]) -> usize {
-        let notes: [u8; 3] = [40, 41, 42];
+        let notes: [u8; 4] = [40, 41, 42, 43];
         let pads: Vec<LivePadSpec> = sounds
             .iter()
             .zip(notes)
@@ -640,9 +640,9 @@ mod tests {
         assert_eq!(state.show.songs[0].pads[0].sound, "kick.wav");
         let pads = &state.show.songs[1].pads;
         assert_eq!(state.show.songs[1].name, WIND_SONG);
-        assert_eq!(pads.len(), 3);
-        assert_eq!(pads.iter().map(|p| p.note).collect::<Vec<_>>(), vec![40, 41, 42], "the first three pads");
-        assert_eq!(pads.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), vec!["Calmer", "Deeper", "More air"]);
+        assert_eq!(pads.len(), 4);
+        assert_eq!(pads.iter().map(|p| p.note).collect::<Vec<_>>(), vec![40, 41, 42, 43], "the first four pads");
+        assert_eq!(pads.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), vec!["Calmer", "Deeper", "More air", "Snowstorm"]);
         assert!(pads.iter().all(|p| p.looping && p.toggle), "each is held by a hit");
         assert!(pads.iter().all(|p| p.sound.ends_with(".wav")));
         assert_eq!(state.wind_song(&sounds), 1, "asked for again, it is the same song");
