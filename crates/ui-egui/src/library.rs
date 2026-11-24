@@ -336,8 +336,9 @@ fn fetch(_url: &str) -> Result<Vec<u8>, String> {
     Err("downloads need the desktop app".into())
 }
 
-/// Make a new instrument track that plays `sound`, named after it. The sample is copied into the
-/// session, so the session keeps working if the library folder goes away.
+/// Make a new instrument track that plays `sound`, named after it, with a bar to program so the
+/// editor opens on a clip. The sample is copied into the session, so the session keeps working if
+/// the library folder goes away.
 pub fn new_track(app: &mut SoundApp, sound: &InstalledSound) {
     let params = if sound.one_shot {
         // A drum is one hit: it plays through, unpitched by the key.
@@ -350,7 +351,7 @@ pub fn new_track(app: &mut SoundApp, sound: &InstalledSound) {
         app.ui.status = e;
         return;
     }
-    match app.run("mix.sampler_load", serde_json::json!({"path": sound.path, "params": params})) {
+    match app.run("mix.sampler_load", serde_json::json!({"path": sound.path, "params": params, "clip": true})) {
         Ok(v) => {
             app.ui.status =
                 crate::localized_format!("{name}: new track playing {sound}", name = sound.name, sound = v["name"].as_str().unwrap_or_default())
@@ -620,7 +621,7 @@ mod tests {
         std::fs::write(path, &wav).unwrap();
     }
 
-    /// A downloaded sound becomes an instrument track of its own, playing the file.
+    /// A downloaded sound becomes an instrument track of its own, playing the file, with a clip.
     #[test]
     fn a_sound_makes_a_named_instrument_track() {
         let dir = scratch("track");
@@ -644,6 +645,10 @@ mod tests {
         assert!(ins.sample.is_some(), "the sample is in the session");
         assert_eq!(ins.params.get("play_mode"), Some(&1.0), "a drum plays as a one shot");
         assert_eq!(ins.params.get("root_note"), Some(&36.0));
+        // The sound comes with a bar to program, so the editor is not blank on a new track.
+        let clip = track.clips().iter().find(|c| matches!(c.content, soundcraft_model::ClipContent::Midi { .. }));
+        let clip = clip.expect("the sound brings a clip with it");
+        assert_eq!(crate::panels::midi_editor::target_clip(&app), Some(clip.id), "the editor targets the sound's clip");
     }
 
     /// A pack downloaded before the catalogue named its pads still makes a kit.

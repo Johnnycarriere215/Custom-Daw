@@ -30,6 +30,7 @@ pub const EFFECTS: &[Effect] = &[
     Effect { name: "Compressor", about: "Evens out the loud and quiet parts", plugin: "compressor" },
     Effect { name: "EQ", about: "Shapes the tone: less rumble, more air", plugin: "eq_7band" },
     Effect { name: "Saturation", about: "Adds warmth and grit", plugin: "saturator" },
+    Effect { name: "Pitch Shifter", about: "Moves the sound up or down, an octave each way", plugin: "pitch_shifter" },
     Effect { name: "Gate", about: "Silences the bleed between hits", plugin: "expander_gate" },
 ];
 
@@ -109,13 +110,10 @@ pub fn panel(app: &mut SoundApp, ui: &mut Ui, id: TrackId) {
         }
     }
     match free_slot(app, id) {
-        Some(slot) => {
-            if ui
-                .button(text("More effects…"))
-                .on_hover_text(text("Every built-in and installed plugin, by category"))
-                .clicked()
-            {
-                crate::mix_window::plugin_menu(app, ui, id, slot, false);
+        Some(_) => {
+            if ui.button(text("More effects…")).on_hover_text(text("Every built-in and installed plugin, by category")).clicked() {
+                open_picker(app, id);
+                ui.close();
             }
         }
         None => {
@@ -124,7 +122,7 @@ pub fn panel(app: &mut SoundApp, ui: &mut Ui, id: TrackId) {
     }
 }
 
-/// The list itself: an effect per row, then the full plugin picker for anything not named here.
+/// The list itself: an effect per row, then the full plugin window for anything not named here.
 pub fn menu(app: &mut SoundApp, ui: &mut Ui, id: TrackId) {
     ui.label(egui::RichText::new(text("Add an effect")).font(bold(12.0)));
     for effect in EFFECTS {
@@ -135,18 +133,53 @@ pub fn menu(app: &mut SoundApp, ui: &mut Ui, id: TrackId) {
     }
     ui.separator();
     match free_slot(app, id) {
-        Some(slot) => {
-            if ui
-                .button(text("More effects…"))
-                .on_hover_text(text("Every built-in and installed plugin, by category"))
-                .clicked()
-            {
-                crate::mix_window::plugin_menu(app, ui, id, slot, false);
+        Some(_) => {
+            if ui.button(text("More effects…")).on_hover_text(text("Every built-in and installed plugin, by category")).clicked() {
+                open_picker(app, id);
+                ui.close();
             }
         }
         None => {
             ui.weak(text("Every effect slot on this track is in use"));
         }
+    }
+}
+
+/// **More effects…** opens the complete list in a window of its own, adding to the track's next
+/// free slot. A window rather than a submenu of the panel: the list's own categories are menus,
+/// and a menu inside the FX panel closed as soon as the pointer left it for the category.
+pub fn open_picker(app: &mut SoundApp, id: TrackId) {
+    app.ui.insert_picker = Some(id);
+}
+
+/// Draw the complete effect list for the track `open_picker` chose; picking one closes the window.
+/// It targets whatever slot is free when it draws, so it is never letting an effect replace an
+/// effect it just added.
+pub fn picker_window(app: &mut SoundApp, ctx: &egui::Context) {
+    let Some(id) = app.ui.insert_picker else { return };
+    let Some(name) = app.engine.session().track(id).map(|t| t.name.clone()) else {
+        app.ui.insert_picker = None;
+        return;
+    };
+    let before = current(app, id).len();
+    let mut open = true;
+    egui::Window::new(format!("{} · {name}", text("Add an effect")))
+        .id(egui::Id::unique("insert_picker"))
+        .open(&mut open)
+        .collapsible(false)
+        .default_width(260.0)
+        .show(ctx, |ui| {
+            ui.set_min_width(240.0);
+            match free_slot(app, id) {
+                Some(slot) => crate::mix_window::plugin_menu(app, ui, id, slot, false),
+                None => {
+                    ui.weak(text("Every effect slot on this track is in use"));
+                }
+            }
+        });
+    // The effect has landed on the track: the window's work is done and its own window is open.
+    if !open || current(app, id).len() != before {
+        app.ui.insert_picker = None;
     }
 }
 

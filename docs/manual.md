@@ -129,7 +129,9 @@ Every downloaded sound has a **Preview** key that plays it through the outputs o
 track, no transport, nothing added to the session — so you can hear it before deciding. **New
 track** makes an instrument track named after the sound whose **Sampler** plays that recording:
 drums load as one-shots, so a hit sounds the same however long the key is held, and pitched sounds
-are set to their recorded note so they play in tune across the keys.
+are set to their recorded note so they play in tune across the keys. The new track comes with a
+bar-long clip, so the MIDI editor and the step grid open on something to play instead of a blank
+"add a clip" state; **Clip › New MIDI Clip** makes more when one bar is not enough.
 
 A drum pack also has **New drum kit**: one instrument track playing the whole pack as a **Sample
 Kit**, so its drums open in the **step grid** exactly like the built-in kits. Each drum fills its
@@ -140,7 +142,9 @@ one bar is not enough. In the kit's instrument window the pad start sliders say 
 each drum begins in the packed recording, so a pad's part can be trimmed there. The recording is copied into the session when you use it, so a session still plays its
 sounds on another machine; the library folder is only the source. Its `CREDITS.txt` names each
 pack's licence and homepage, and `index.json` is the list the window shows. Pack files are WAV,
-and downloading needs the desktop app (the web build has no folder to keep them in).
+and downloading needs the desktop app (the web build has no folder to keep them in). **File ›
+Save** keeps the kit — the recordings travel inside the session file — so it is there next time
+the app opens.
 
 The sixteen keyboard sounds are **settings for the built-in Subtractive Synth** and the eleven drum
 kits are **settings for the built-in Drum Synth** (its **Kit** setting chooses Studio, Tabla, 808 or
@@ -253,10 +257,13 @@ see it appear.
 You can also select a track and click **Add effect** in the DAW bar, or right-click any track
 header and choose **Add an Effect…**. The list says what each effect does rather than what
 it is called: **Reverb**, **Plate Reverb**, **Delay**, **Chorus**, **Phaser**, **Compressor**,
-**EQ**, **Saturation**, **Gate**. Pick one and it drops onto the track's next free insert and opens
-its window, so you can hear it and adjust it at once; the reverb arrives at a gentle 25–30% mix,
-not fully wet. **More effects…** opens the complete plugin list, including installed CLAP, VST3
-and Audio Unit plugins. To remove or bypass an effect later, click its slot in the Mix window.
+**EQ**, **Saturation**, **Pitch Shifter**, **Gate**. Pick one and it drops onto the track's next free
+insert and opens its window, so you can hear it and adjust it at once; the reverb arrives at a
+gentle 25–30% mix, not fully wet. **Pitch Shifter** moves the whole track up or down — an
+octave down and an octave up are one drag each, two octaves each way is the limit — with **Mix** to
+blend the dry signal back in, so it works on a whole part as well as on a single hit. **More effects…** opens the complete plugin list in a window of its own,
+including installed CLAP, VST3 and Audio Unit plugins; picking one adds it to the next free slot and
+closes the window. To remove or bypass an effect later, click its slot in the Mix window.
 
 - **Sends** feed busses and aux inputs; create one with **Track › New Aux Input** or the send slot.
 - **Groups**: select tracks and **Track › Group** to move their faders together.

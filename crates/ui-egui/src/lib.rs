@@ -111,6 +111,9 @@ pub struct UiState {
     /// The track in the Output window.
     #[serde(skip)]
     pub output_window: Option<TrackId>,
+    /// The track the **More effects…** window adds to.
+    #[serde(skip)]
+    pub insert_picker: Option<TrackId>,
     pub audiosuite: Option<String>,
     pub status: String,
     pub show_automation: bool,
@@ -193,6 +196,7 @@ impl Default for UiState {
             plugin_windows: Vec::new(),
             send_window: None,
             output_window: None,
+            insert_picker: None,
             audiosuite: None,
             status: String::new(),
             show_automation: false,

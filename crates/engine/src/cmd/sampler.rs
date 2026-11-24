@@ -4,13 +4,13 @@
 //! The source is saved in `Audio Files/` with the session like any other audio, so a session that
 //! uses a sample reopens with it. Sampler parameters (root note, key range, ADSR, loop…) are set
 //! with `mix.instrument_param`, or all at once with `params` here.
-use super::{CommandSpec, bad, has_selection, str_param, tracks_required};
+use super::{CommandSpec, bad, bool_or, has_selection, str_param, tracks_required};
 
 use crate::{Engine, EngineError, Result, cmd};
 use craft_audio::AudioBuffer;
 use serde_json::{Value, json};
 use soundcraft_midi::Sequence;
-use soundcraft_model::{Clip, ClipContent, Insert, TrackId, TrackKind};
+use soundcraft_model::{Clip, ClipContent, ClipId, Insert, TrackId, TrackKind};
 use soundcraft_time::{GridValue, NoteValue};
 use std::path::Path;
 
@@ -26,7 +26,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Load Sampler Sample",
             [],
             None,
-            "{track?, path, params?: {root_note, key_low, key_high, attack, loop_mode, …}}: an instrument track plays the file through the built-in Sampler (made its instrument if it is not already) → {track, source, name, frames, channels, sample_rate}",
+            "{track?, path, params?: {root_note, key_low, key_high, attack, loop_mode, …}, clip?: true}: an instrument track plays the file through the built-in Sampler (made its instrument if it is not already); `clip` gives a track with no MIDI clip a bar to program → {track, source, name, frames, channels, sample_rate, clip?}",
             has_selection,
             load
         ),
@@ -69,7 +69,28 @@ fn load(e: &mut Engine, p: &Value) -> Result<Value> {
     }
     let bytes = crate::io::read_file(&path)?;
     let name = Path::new(&path).file_name().and_then(std::ffi::OsStr::to_str).unwrap_or("Sample").to_string();
-    attach(e, t, &name, &bytes, Some(&path), values)
+    let mut out = attach(e, t, &name, &bytes, Some(&path), values)?;
+    // A pitched sound with nothing to play would open a blank editor, so a caller that is making a
+    // track to play it can have a bar to program, which is what the piano roll draws.
+    if bool_or(p, "clip", false) {
+        out["clip"] = json!(ensure_midi_clip(e, t, &name).map(|c| c.0));
+    }
+    Ok(out)
+}
+
+/// A bar-long MIDI clip for a track that has no MIDI clip yet, so the editor opens on something to
+/// play; a track that already has one keeps it, and gets nothing back.
+fn ensure_midi_clip(e: &mut Engine, t: TrackId, name: &str) -> Option<ClipId> {
+    if e.session().track(t).is_none_or(|tr| tr.clips().iter().any(|c| matches!(c.content, ClipContent::Midi { .. }))) {
+        return None;
+    }
+    let s = e.session_mut();
+    let bar = GridValue::Note { value: NoteValue::Bar, dotted: false, triplet: false };
+    let start = bar.line_at_or_before(0, s.sample_rate, &s.tempo, s.frame_rate);
+    let end = bar.next_line(start, s.sample_rate, &s.tempo, s.frame_rate);
+    let cid = s.new_clip_id();
+    crate::edit::place_clip(s, t, Clip::midi(cid, name.to_string(), start, (end - start).max(1), Sequence::default()));
+    Some(cid)
 }
 
 /// Decodes `bytes` (a file called `name`, for the format hint) into a new session source and
@@ -193,17 +214,7 @@ fn load_kit(e: &mut Engine, p: &Value) -> Result<Value> {
     tr.instrument = Some(ins);
     // A kit with nowhere to play would open a blank editor, so a track with no MIDI clip gets a
     // bar to program, which is what the step grid draws.
-    let clip = if e.session().track(t).is_some_and(|tr| tr.clips().iter().all(|c| !matches!(c.content, ClipContent::Midi { .. }))) {
-        let s = e.session_mut();
-        let bar = GridValue::Note { value: NoteValue::Bar, dotted: false, triplet: false };
-        let start = bar.line_at_or_before(0, s.sample_rate, &s.tempo, s.frame_rate);
-        let end = bar.next_line(start, s.sample_rate, &s.tempo, s.frame_rate);
-        let cid = s.new_clip_id();
-        crate::edit::place_clip(s, t, Clip::midi(cid, name.clone(), start, (end - start).max(1), Sequence::default()));
-        Some(cid)
-    } else {
-        None
-    };
+    let clip = ensure_midi_clip(e, t, &name);
     e.push_undo("Load Sample Kit", before);
     Ok(json!({"track": t, "source": src, "name": name, "frames": frames, "pads": starts, "clip": clip.map(|c| c.0)}))
 }
@@ -331,6 +342,36 @@ mod tests {
         let audio = e.session().tracks.last().unwrap().id;
         assert!(crate::io::load_sampler_bytes(&mut e, audio, "tone.wav", &bytes).is_err(), "an audio track");
         assert!(e.session().sources.is_empty());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// A pitched library sound gets a bar to play, so the editor is never blank, and asking again
+    /// leaves the track's own clip alone.
+    #[test]
+    fn a_sampler_load_can_give_the_track_a_clip() {
+        let d = dir("clip");
+        let wav = d.join("pluck.wav");
+        tone_wav(&wav, 330.0, 48_000, 1.0, 1);
+        let mut e = Engine::default();
+        let t = instrument_track(&mut e);
+        let r =
+            e.execute("mix.sampler_load", &json!({"track": t.0, "path": wav.to_string_lossy(), "params": {"root_note": 60}, "clip": true})).unwrap();
+        let clip = r["clip"].as_u64().expect("the sound brings a clip: {r}");
+        let clips = e.session().track(t).unwrap().clips().to_vec();
+        assert_eq!(clips.len(), 1);
+        assert_eq!(clips[0].id.0, clip);
+        assert!(matches!(clips[0].content, soundcraft_model::ClipContent::Midi { .. }));
+        assert_eq!(clips[0].range().len(), 96_000, "a bar at 120 bpm");
+        add_notes(&mut e, t, &[(60, 0, 2)]);
+        assert!(peak(&render(&e, 1)[0]) > 0.05, "the notes play through the sampler");
+        let again = e.execute("mix.sampler_load", &json!({"track": t.0, "path": wav.to_string_lossy(), "clip": true})).unwrap();
+        assert_eq!(again["clip"], json!(null), "a track that already has a clip keeps it");
+        assert_eq!(e.session().track(t).unwrap().clips().len(), 1);
+        // Without `clip`, a load stays what it always was: no clip appears.
+        let plain = instrument_track(&mut e);
+        let r = e.execute("mix.sampler_load", &json!({"track": plain.0, "path": wav.to_string_lossy()})).unwrap();
+        assert!(r.get("clip").is_none(), "no clip unless asked: {r}");
+        assert!(e.session().track(plain).unwrap().clips().is_empty());
         let _ = std::fs::remove_dir_all(d);
     }
 
