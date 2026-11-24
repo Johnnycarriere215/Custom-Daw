@@ -8,13 +8,18 @@
 //! A long clip has more steps than fit across the window, so the grid scrolls sideways and its
 //! steps can be zoomed in and out: every step stays reachable however long the clip is. The sound
 //! names stay in their own column, so a row is always named while the steps move.
+//!
+//! A press and a drag across the steps paints: an empty step fills as the pointer passes over it, a
+//! filled one clears, so a whole run of hits (or a whole row to clear) is one gesture and one undo
+//! step. Each hit is heard as it is added, through the track's own kit.
 
 use crate::SoundApp;
 use crate::theme::{Tokens, bold, regular};
 use egui::{Align2, Color32, Rect, Sense, Stroke, Ui, pos2, vec2};
 use serde_json::json;
-use soundcraft_model::ClipId;
+use soundcraft_model::{ClipId, TrackId};
 use soundcraft_time::TICKS_PER_QUARTER;
+use std::sync::Arc;
 
 /// Width of the row-name column on the left.
 const NAME_W: f32 = 92.0;
@@ -26,6 +31,10 @@ const MIN_CELL: f32 = 7.0;
 /// comfortable editing size.
 const MIN_ZOOM: f32 = 0.35;
 const MAX_ZOOM: f32 = 6.0;
+/// Block size the audition renders in, the same short block a host gives a plugin.
+const AUDITION_BLOCK: usize = 512;
+/// Longest a pad may ring when it is auditioned, so a long crash still ends.
+const AUDITION_SECONDS: f64 = 4.0;
 
 /// Ticks in one grid step: a sixteenth unless the clip's tempo map says otherwise (a step is a
 /// musical unit, so it is ticks all the way down).
@@ -43,23 +52,116 @@ fn hit_at(notes: &[soundcraft_midi::Note], pitch: u8, step: i64, step_ticks: i64
 /// Put a hit on `step` for `pitch`, or take the one there off: the click a cell takes, as one
 /// undoable edit (`midi.note_add` / `midi.note_delete`).
 pub fn toggle_hit(app: &mut SoundApp, clip: ClipId, pitch: u8, step: i64, step_ticks: i64) {
-    let hit = {
+    let Some(track) = app.engine.session().find_clip(clip).map(|(t, _)| t) else { return };
+    let adding = {
         let s = app.engine.session();
         let Some((_, c)) = s.find_clip(clip) else { return };
         let soundcraft_model::ClipContent::Midi { sequence } = &c.content else { return };
+        hit_at(&sequence.notes, pitch, step, step_ticks).is_none()
+    };
+    paint_hit(app, track, clip, pitch, step, step_ticks, adding, None);
+}
+
+/// Fill (`adding`) or clear the step for `pitch`, as part of a press or a drag across the grid.
+/// `merge` joins the whole drag into one undo step; `None` makes the edit stand on its own. A hit
+/// that is added is heard at once, through the track's own kit. Returns whether anything changed.
+#[allow(clippy::too_many_arguments)]
+fn paint_hit(app: &mut SoundApp, track: TrackId, clip: ClipId, pitch: u8, step: i64, step_ticks: i64, adding: bool, merge: Option<&str>) -> bool {
+    let hit = {
+        let s = app.engine.session();
+        let Some((_, c)) = s.find_clip(clip) else { return false };
+        let soundcraft_model::ClipContent::Midi { sequence } = &c.content else { return false };
         hit_at(&sequence.notes, pitch, step, step_ticks)
     };
-    match hit {
-        Some(index) => {
-            let _ = app.run("midi.note_delete", json!({ "clip": clip.0, "indices": [index] }));
-        }
-        None => {
+    let run = |app: &mut SoundApp, id: &str, p: serde_json::Value| match merge {
+        Some(key) => app.engine.execute_merged(id, &p, key).is_ok(),
+        None => app.run(id, p).is_ok(),
+    };
+    match (adding, hit) {
+        (true, None) => {
             let at = step * step_ticks;
-            let _ = app.run(
+            let added = run(
+                app,
                 "midi.note_add",
                 json!({ "clip": clip.0, "pitch": pitch, "start_ticks": at, "length_ticks": step_ticks.max(1), "velocity": 100 }),
             );
+            // The step is heard as it is drawn, so a beat can be made by ear.
+            if added {
+                audition(app, track, pitch, 100);
+            }
+            added
         }
+        (false, Some(index)) => run(app, "midi.note_delete", json!({ "clip": clip.0, "indices": [index] })),
+        _ => false,
+    }
+}
+
+/// Plays one hit of `track`'s kit for `pitch` through the speakers. The instrument is rendered here
+/// for a moment on its own and auditioned like a library sound: the session, the transport and the
+/// track's own voices are untouched.
+fn audition(app: &SoundApp, track: TrackId, pitch: u8, velocity: u8) {
+    let Some(player) = &app.player else { return };
+    let Some(ins) = app.engine.session().track(track).and_then(|t| t.instrument.clone()) else { return };
+    let Some(info) = soundcraft_dsp::plugin_info(&ins.plugin) else { return };
+    if !info.is_instrument {
+        return;
+    }
+    let Some(mut plugin) = soundcraft_dsp::create(&ins.plugin) else { return };
+    let rate = app.engine.session().sample_rate.hz() as f32;
+    plugin.prepare(rate, AUDITION_BLOCK, 2);
+    for p in info.params {
+        plugin.set_param(p.id, ins.params.get(p.id).copied().unwrap_or(p.default));
+    }
+    // A sample-playing kit is handed the session audio it plays, as the mixer does.
+    if let Some(audio) = ins.sample.and_then(|s| app.engine.session().pool.get(s)) {
+        plugin.set_sample(Some(Arc::new(AuditionSample(Arc::clone(audio)))));
+    }
+    plugin.reset();
+    plugin.note_on(0, pitch, velocity);
+    let frames = ((f64::from(rate) * AUDITION_SECONDS) as usize).max(AUDITION_BLOCK);
+    let mut out = vec![vec![0.0_f32; frames]; 2];
+    let mut block = vec![vec![0.0_f32; AUDITION_BLOCK]; 2];
+    let (mut start, mut quiet) = (0, 0);
+    while start < frames {
+        let n = (frames - start).min(AUDITION_BLOCK);
+        for c in block.iter_mut() {
+            c[..n].fill(0.0);
+        }
+        plugin.process(&mut block, n);
+        for (c, b) in out.iter_mut().zip(&block) {
+            c[start..start + n].copy_from_slice(&b[..n]);
+        }
+        start += n;
+        // A short hit need not render the rest: half a second of silence ends it.
+        let now_quiet = block.iter().all(|c| c[..n].iter().all(|x| x.abs() < 1e-4));
+        quiet = if now_quiet { quiet + n } else { 0 };
+        if quiet >= (rate as usize) / 2 {
+            break;
+        }
+    }
+    out.iter_mut().for_each(|c| c.truncate(start));
+    // Cut what the hit leaves behind, so the audition ends when the sound does.
+    let last = out[0].iter().zip(&out[1]).rposition(|(l, r)| l.abs() > 1e-4 || r.abs() > 1e-4);
+    let Some(last) = last else { return };
+    out.iter_mut().for_each(|c| c.truncate(last + 1));
+    let preview = soundcraft_playback::Preview::trimmed(out, f64::from(rate), AUDITION_SECONDS);
+    player.preview(Some(Arc::new(preview)));
+}
+
+/// Session audio handed to an audition's plugin, as the mixer hands it to the track's instrument.
+struct AuditionSample(Arc<soundcraft_model::SourceAudio>);
+
+impl soundcraft_dsp::SampleSource for AuditionSample {
+    fn sample_rate(&self) -> f32 {
+        self.0.buffer.sample_rate as f32
+    }
+
+    fn num_channels(&self) -> usize {
+        self.0.buffer.channels.len()
+    }
+
+    fn channel(&self, ch: usize) -> Option<&[f32]> {
+        self.0.channel(ch)
     }
 }
 
@@ -99,7 +201,10 @@ pub fn show(app: &mut SoundApp, ui: &mut Ui, full: Rect, header: Rect, clip: Cli
         let soundcraft_model::ClipContent::Midi { sequence } = &c.content else { return };
         sequence.clone()
     };
-    let hits: Vec<(u8, i64)> = sequence.notes.iter().map(|n| (n.pitch, n.start / step_ticks)).collect();
+    let mut hits: Vec<(u8, i64)> = sequence.notes.iter().map(|n| (n.pitch, n.start / step_ticks)).collect();
+    // The press the pointer is dragging with, if one is: `Some(true)` fills, `Some(false)` clears.
+    let paint_id = egui::Id::unique(("drum_paint", clip.0));
+    let merge = format!("drum:{}", clip.0);
     // The fixed column: what this is, the zoom keys, and one name per row.
     let painter = ui.painter().with_clip_rect(body);
     painter.text(
@@ -154,14 +259,30 @@ pub fn show(app: &mut SoundApp, ui: &mut Ui, full: Rect, header: Rect, clip: Cli
                     t.panel_bg
                 };
                 painter.rect_filled(cell, 1.0, base);
-                let resp = ui.interact(cell, ui.scope_id().with(("drum_cell", clip.0, *pitch, step)), Sense::click());
+                let resp = ui.interact(cell, ui.scope_id().with(("drum_cell", clip.0, *pitch, step)), Sense::click_and_drag());
                 let label = format!("{} · {}", name, step + 1);
                 resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), &label));
+                // A press paints from its own cell: an empty step fills, a filled one clears, and
+                // the drag that follows does the same wherever it goes, so a run of steps is one
+                // gesture and one undo step.
+                let (down, pressed) = ui.input(|i| (i.pointer.primary_down(), i.pointer.primary_pressed()));
+                let mut paint = ui.data(|d| d.get_temp::<Option<bool>>(paint_id)).flatten();
+                if resp.hovered() && pressed {
+                    let adding = hit_at(&sequence.notes, *pitch, step, step_ticks).is_none();
+                    paint = Some(adding);
+                    ui.data_mut(|d| d.insert_temp(paint_id, Some(adding)));
+                }
+                if let Some(adding) = paint.filter(|_| resp.hovered() && down)
+                    && paint_hit(app, track, clip, *pitch, step, step_ticks, adding, Some(&merge))
+                {
+                    if adding {
+                        hits.push((*pitch, step));
+                    } else {
+                        hits.retain(|h| h != &(*pitch, step));
+                    }
+                }
                 if resp.hovered() {
                     painter.rect_filled(cell, 1.0, base.lerp_to_gamma(t.accent, 0.28));
-                }
-                if resp.clicked() {
-                    toggle_hit(app, clip, *pitch, step, step_ticks);
                 }
                 if hits.contains(&(*pitch, step)) {
                     let ink = t.accent;
@@ -172,6 +293,11 @@ pub fn show(app: &mut SoundApp, ui: &mut Ui, full: Rect, header: Rect, clip: Cli
             }
         }
     });
+    // Letting go ends the gesture, so the next press is its own undo step.
+    if ui.input(|i| i.pointer.any_released()) {
+        ui.data_mut(|d| d.remove_temp::<Option<bool>>(paint_id));
+        app.engine.end_merge();
+    }
 }
 
 /// The two zoom keys in the fixed column. Returns the zoom they ask for, if one was clicked.
@@ -198,7 +324,7 @@ fn zoom_buttons(ui: &mut Ui, names: Rect, zoom: f32) -> Option<f32> {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_ZOOM, MIN_CELL, MIN_ZOOM, cell_width, step_ticks, toggle_hit};
+    use super::{MAX_ZOOM, MIN_CELL, MIN_ZOOM, cell_width, paint_hit, step_ticks, toggle_hit};
     use crate::SoundApp;
     use serde_json::json;
     use soundcraft_model::{ClipContent, ClipId};
@@ -233,6 +359,35 @@ mod tests {
         toggle_hit(&mut app, clip, 36, 2, step);
         toggle_hit(&mut app, clip, 38, 2, step);
         assert_eq!(notes(&app, clip), [(36, step, step), (36, 2 * step, step), (38, 2 * step, step)]);
+    }
+
+    /// A drag across the steps paints them all, and the whole gesture is one undo step: a run of
+    /// hits is drawn in one go rather than one click per step.
+    #[test]
+    fn a_drag_paints_a_run_of_hits_as_one_undo_step() {
+        let _palette = crate::theme::lock_test_palette();
+        let mut app = SoundApp::new(soundcraft_engine::Engine::default(), None, crate::Services::default());
+        let clip = drum_clip(&mut app);
+        let track = app.engine.session().find_clip(clip).unwrap().0;
+        let step = step_ticks();
+        for s in 0..4 {
+            paint_hit(&mut app, track, clip, 36, s, step, true, Some("drum:test"));
+        }
+        app.engine.end_merge();
+        assert_eq!(notes(&app, clip).len(), 4, "one press and drag, four hits");
+        app.run("edit.undo", json!({})).unwrap();
+        assert!(notes(&app, clip).is_empty(), "and the whole drag is one undo step");
+        // A drag that starts on a filled step clears the run it crosses.
+        for s in 0..4 {
+            paint_hit(&mut app, track, clip, 36, s, step, true, Some("drum:fill"));
+        }
+        app.engine.end_merge();
+        for s in 0..4 {
+            assert!(paint_hit(&mut app, track, clip, 36, s, step, false, Some("drum:erase")));
+        }
+        assert!(notes(&app, clip).is_empty(), "the run is cleared");
+        // Painting over a step that already has what it wants changes nothing.
+        assert!(!paint_hit(&mut app, track, clip, 36, 0, step, false, None));
     }
 
     /// A clip longer than the window must scroll rather than be cut: the steps are drawn at their

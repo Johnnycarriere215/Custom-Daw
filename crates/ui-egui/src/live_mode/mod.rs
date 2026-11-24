@@ -1,0 +1,477 @@
+//! Live mode: a sound on every pad, one row per song, a setlist per show.
+//!
+//! A Live show is its own file (`.dawlive`), not a session: each song holds the recordings its
+//! pads play, the MIDI note each pad answers to, and the song's own level and tone. Nothing here
+//! needs a session, a track or the transport, so a show can be built at home and played on stage
+//! with the same pads and the same sounds. A song may also name the MIDI device it was built for;
+//! when that device is plugged in, its notes land on those pads, and when it is not, another
+//! controller's notes do (the mapping is by note, so an old keyboard works while the new pad is
+//! still in the post).
+
+pub mod screen;
+pub mod wind;
+
+use crate::SoundApp;
+use serde_json::json;
+use soundcraft_playback::{LivePad, LiveSet, LiveSound};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+/// File extension of a Live show, without the leading dot.
+pub const EXTENSION: &str = "dawlive";
+
+/// The note a new pad offers first: the first pad of most controllers.
+pub const FIRST_NOTE: u8 = 36;
+
+/// An ordered setlist of Live songs.
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct LiveShow {
+    pub name: String,
+    pub songs: Vec<LiveSong>,
+}
+
+/// One song: the pads it needs on stage.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct LiveSong {
+    pub name: String,
+    /// The controller this song was built on, by name. Empty for "any controller".
+    pub device: String,
+    pub pads: Vec<LivePadSpec>,
+    pub master_db: f32,
+    pub low_db: f32,
+    pub high_db: f32,
+}
+
+impl Default for LiveSong {
+    fn default() -> Self {
+        LiveSong { name: String::new(), device: String::new(), pads: Vec::new(), master_db: 0.0, low_db: 0.0, high_db: 0.0 }
+    }
+}
+
+/// One pad: which note plays it, what it plays and how.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct LivePadSpec {
+    pub note: u8,
+    /// Shown on the pad: the recording's name unless it was renamed.
+    pub name: String,
+    /// The recording, absolute: a show's sounds travel with it.
+    pub sound: String,
+    pub gain_db: f32,
+    /// Loops until the pad is hit again (the wind).
+    pub looping: bool,
+}
+
+impl Default for LivePadSpec {
+    fn default() -> Self {
+        LivePadSpec { note: FIRST_NOTE, name: String::new(), sound: String::new(), gain_db: 0.0, looping: false }
+    }
+}
+
+impl LiveShow {
+    /// Read a show file. A show without a name takes its file's name.
+    pub fn load(path: &Path) -> Result<LiveShow, String> {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let mut show: LiveShow = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+        if show.name.trim().is_empty() {
+            show.name = path.file_stem().and_then(std::ffi::OsStr::to_str).unwrap_or("Live").to_owned();
+        }
+        Ok(show)
+    }
+
+    /// Write the show as pretty JSON with a trailing newline, so a text diff stays readable.
+    pub fn save(&self, path: &Path) -> Result<(), String> {
+        if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+            std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        }
+        let mut text = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
+        text.push('\n');
+        std::fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))
+    }
+}
+
+/// Live mode's state: the show, which song is on stage, the sounds it has loaded and the level
+/// it was last saved at.
+#[derive(Debug)]
+pub struct LiveState {
+    pub show: LiveShow,
+    pub path: Option<PathBuf>,
+    /// The song whose pads the screen shows and the player holds.
+    pub song: usize,
+    /// Where shows live (`<config>/Live`); the app sets it at launch.
+    pub dir: Option<PathBuf>,
+    /// The song the player currently holds, if Live is on stage.
+    pub staged: Option<usize>,
+    /// Recordings already decoded, by path: a song change loads only what it needs.
+    pub sounds: HashMap<String, Arc<LiveSound>>,
+    /// The last thing that happened, shown on the screen.
+    pub message: String,
+    /// Bumped by every edit, so the screen can write the show back once after a change.
+    pub revision: u64,
+    saved_revision: u64,
+    /// The note the add-a-pad row offers.
+    pub new_note: u8,
+    /// The pad (by index in the song in front) whose sound is being chosen, when the picker is open.
+    pub picking: Option<usize>,
+    /// The last note the player heard, for "is my pad seen" on stage.
+    pub last_note: Option<u8>,
+}
+
+impl Default for LiveState {
+    fn default() -> Self {
+        LiveState {
+            show: LiveShow::default(),
+            path: None,
+            song: 0,
+            dir: None,
+            staged: None,
+            sounds: HashMap::new(),
+            message: String::new(),
+            revision: 0,
+            saved_revision: 0,
+            new_note: FIRST_NOTE,
+            picking: None,
+            last_note: None,
+        }
+    }
+}
+
+impl LiveState {
+    /// A show with nothing but a place to start: one song, one name, no pads yet.
+    pub fn starter() -> LiveShow {
+        LiveShow { name: "Live".into(), songs: vec![LiveSong { name: "Song 1".into(), ..LiveSong::default() }] }
+    }
+
+    /// Read the show saved with the app (`<dir>/show.dawlive`), or start one. A show that cannot
+    /// be read is kept as an empty one and said so, so the screen still works.
+    pub fn open_default(&mut self) {
+        let Some(dir) = self.dir.clone() else {
+            self.show = Self::starter();
+            return;
+        };
+        let path = dir.join("show.dawlive");
+        if path.exists() {
+            match LiveShow::load(&path) {
+                Ok(show) => {
+                    self.show = show;
+                    self.path = Some(path);
+                }
+                Err(e) => {
+                    self.show = Self::starter();
+                    self.message = format!("{e}");
+                }
+            }
+        } else {
+            self.show = Self::starter();
+            self.path = Some(path);
+        }
+        if self.show.songs.is_empty() {
+            self.show.songs.push(LiveSong { name: "Song 1".into(), ..LiveSong::default() });
+        }
+        self.saved_revision = self.revision;
+    }
+
+    /// Load another show file.
+    pub fn load(&mut self, path: &Path) {
+        match LiveShow::load(path) {
+            Ok(show) => {
+                self.show = show;
+                if self.show.songs.is_empty() {
+                    self.show.songs.push(LiveSong { name: "Song 1".into(), ..LiveSong::default() });
+                }
+                self.path = Some(path.to_path_buf());
+                self.song = 0;
+                self.revision += 1;
+                self.message = format!("{}: {}", crate::localization::text("show loaded"), path.display());
+            }
+            Err(e) => self.message = crate::localization::error_text(&e),
+        }
+    }
+
+    /// Write the show where it lives, asking for a place the first time.
+    pub fn save(&mut self) {
+        let path = match self.path.clone() {
+            Some(path) => Some(path),
+            None => {
+                let name = if self.show.name.trim().is_empty() { "Live" } else { self.show.name.trim() };
+                let suggested = Path::new(name).with_extension(EXTENSION);
+                self.pick_save(&suggested)
+            }
+        };
+        let Some(path) = path else { return };
+        match self.show.save(&path) {
+            Ok(()) => {
+                self.path = Some(path.clone());
+                self.saved_revision = self.revision;
+                self.message = format!("{}: {}", crate::localization::text("show saved"), path.display());
+            }
+            Err(e) => self.message = crate::localization::error_text(&e),
+        }
+    }
+
+    fn pick_save(&self, suggested: &Path) -> Option<PathBuf> {
+        let dir = self.dir.clone()?;
+        let _ = std::fs::create_dir_all(&dir);
+        Some(dir.join(suggested.file_name().unwrap_or(std::ffi::OsStr::new("show.dawlive"))))
+    }
+
+    /// Write the show back after an edit, once, into the file it came from.
+    pub fn autosave(&mut self) {
+        if self.revision == self.saved_revision {
+            return;
+        }
+        let Some(path) = self.path.clone() else { return };
+        if self.show.save(&path).is_ok() {
+            self.saved_revision = self.revision;
+        }
+    }
+
+    /// An edit was made: the show is different from the file.
+    pub fn touch(&mut self) {
+        self.revision += 1;
+    }
+
+    pub fn song(&self) -> Option<&LiveSong> {
+        self.show.songs.get(self.song)
+    }
+
+    pub fn song_mut(&mut self) -> Option<&mut LiveSong> {
+        self.show.songs.get_mut(self.song)
+    }
+
+    /// Add a song after the one in front and show it.
+    pub fn add_song(&mut self) {
+        let name = format!("{} {}", crate::localization::text("Song"), self.show.songs.len() + 1);
+        self.show.songs.insert((self.song + 1).min(self.show.songs.len()), LiveSong { name, ..LiveSong::default() });
+        self.song = (self.song + 1).min(self.show.songs.len() - 1);
+        self.touch();
+    }
+
+    /// A fresh pad on the song in front, on the first note that is still free.
+    pub fn add_pad(&mut self) -> Option<&mut LivePadSpec> {
+        let note = self.free_note();
+        let index = {
+            let song = self.song_mut()?;
+            song.pads.push(LivePadSpec { note, ..LivePadSpec::default() });
+            song.pads.sort_by_key(|p| p.note);
+            song.pads.iter().position(|p| p.note == note)?
+        };
+        self.revision += 1;
+        self.show.songs.get_mut(self.song)?.pads.get_mut(index)
+    }
+
+    /// The lowest note from [`FIRST_NOTE`] up that this song does not use yet.
+    pub fn free_note(&self) -> u8 {
+        let used: Vec<u8> = self.song().map(|s| s.pads.iter().map(|p| p.note).collect()).unwrap_or_default();
+        (FIRST_NOTE..=127).find(|n| !used.contains(n)).unwrap_or(FIRST_NOTE)
+    }
+
+    /// The recording at `path`, decoded once and kept.
+    pub fn sound(&mut self, path: &str) -> Option<Arc<LiveSound>> {
+        if let Some(sound) = self.sounds.get(path) {
+            return Some(Arc::clone(sound));
+        }
+        let sound = load_sound(path)?;
+        self.sounds.insert(path.to_string(), Arc::clone(&sound));
+        Some(sound)
+    }
+
+    /// The wind loop, made once into the Live folder. Its pads are ordinary pads: the recording
+    /// loops until the pad is hit again.
+    pub fn wind(&mut self) -> Option<String> {
+        let dir = self.dir.clone()?;
+        match wind::ensure(&dir) {
+            Ok(path) => Some(path.to_string_lossy().to_string()),
+            Err(e) => {
+                self.message = crate::localization::error_text(&e);
+                None
+            }
+        }
+    }
+
+    /// The song in front as the player wants it: its pads, their recordings and its level.
+    pub fn set(&mut self) -> Option<Arc<LiveSet>> {
+        let song = self.song()?.clone();
+        let mut pads = Vec::with_capacity(song.pads.len());
+        let mut missing = 0;
+        for spec in &song.pads {
+            let sound = if spec.sound.trim().is_empty() { None } else { self.sound(&spec.sound) };
+            if sound.is_none() && !spec.sound.trim().is_empty() {
+                missing += 1;
+            }
+            pads.push(LivePad { note: spec.note, sound, gain_db: spec.gain_db, looping: spec.looping });
+        }
+        if missing > 0 {
+            self.message = crate::localized_format!("{missing} pad sound files are missing", missing = missing);
+        }
+        Some(Arc::new(LiveSet { name: song.name.clone(), pads, master_db: song.master_db, low_db: song.low_db, high_db: song.high_db }))
+    }
+}
+
+impl SoundApp {
+    /// Put the song in front on stage: the pads are mixed by the audio callback from now on.
+    pub fn stage_live(&mut self) {
+        let Some(set) = self.live.set() else { return };
+        if let Some(player) = &self.player {
+            player.live_set(Some(set));
+        }
+        self.live.staged = Some(self.live.song);
+    }
+
+    /// Take Live off stage: the output goes back to the session.
+    pub fn unstake_live(&mut self) {
+        if let Some(player) = &self.player {
+            player.live_set(None);
+        }
+        self.live.staged = None;
+    }
+
+    /// Hit a pad from the screen, as its controller would.
+    pub fn hit_pad(&mut self, note: u8) {
+        if let Some(player) = &self.player {
+            player.live_note(note, 100);
+        } else if let Some(set) = self.live.set() {
+            // No device to play through: at least say whether the pad has a sound.
+            let _ = set;
+            self.ui.status = crate::localized_format!("note {note} sent", note = note);
+        }
+    }
+
+    /// The note the player last heard, for the "is my pad seen" readout.
+    pub fn live_note(&mut self) -> Option<u8> {
+        let note = self.player.as_ref().and_then(soundcraft_playback::Player::take_live_note);
+        if note.is_some() {
+            self.live.last_note = note;
+        }
+        note.or(self.live.last_note)
+    }
+
+    /// Draw Live mode's screen.
+    pub fn live_screen(&mut self, ui: &mut egui::Ui) {
+        crate::live_mode::screen::show(self, ui);
+    }
+}
+
+/// Decode one recording for a pad (WAV, AIFF, FLAC, MP3 or OGG), as a Live sound.
+pub fn load_sound(path: &str) -> Option<Arc<LiveSound>> {
+    let bytes = std::fs::read(path).ok()?;
+    let ext = Path::new(path).extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
+    let (_, buffer) = craft_audio::decode(&bytes, ext.as_deref()).ok()?;
+    if buffer.frames() == 0 || buffer.num_channels() == 0 {
+        return None;
+    }
+    let name = Path::new(path).file_stem().map_or_else(|| path.to_owned(), |n| n.to_string_lossy().to_string());
+    Some(Arc::new(LiveSound { name, channels: buffer.channels, rate: f64::from(buffer.sample_rate) }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::SoundApp;
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("live-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// A show writes its songs and their pads, and reads them back with each song's own pads.
+    #[test]
+    fn a_show_round_trips_its_pads() {
+        let dir = scratch("show");
+        let path = dir.join("set.dawlive");
+        let show = LiveShow {
+            name: "Tour".into(),
+            songs: vec![
+                LiveSong {
+                    name: "Opener".into(),
+                    device: "DONNER DMK25Pro".into(),
+                    pads: vec![LivePadSpec { note: 38, name: "Wind".into(), sound: "wind.wav".into(), gain_db: -6.0, looping: true }],
+                    ..LiveSong::default()
+                },
+                LiveSong { name: "Closer".into(), ..LiveSong::default() },
+            ],
+        };
+        show.save(&path).unwrap();
+        let back = LiveShow::load(&path).unwrap();
+        assert_eq!(back.name, "Tour");
+        assert_eq!(back.songs.len(), 2);
+        assert_eq!(back.songs[0].device, "DONNER DMK25Pro", "the controller it was built on");
+        assert_eq!(back.songs[0].pads[0].note, 38);
+        assert_eq!(back.songs[0].pads[0].gain_db, -6.0);
+        assert!(back.songs[0].pads[0].looping, "the wind loops");
+        assert!(back.songs[1].pads.is_empty(), "the next song has its own pads");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Two songs of one show keep separate pads, and a new pad takes the first free note, so the
+    /// same controller reaches different sounds in each song without re-mapping anything.
+    #[test]
+    fn each_song_keeps_its_own_pads() {
+        let mut state = LiveState::default();
+        state.show = LiveShow {
+            name: "Set".into(),
+            songs: vec![LiveSong { name: "One".into(), ..LiveSong::default() }, LiveSong { name: "Two".into(), ..LiveSong::default() }],
+        };
+        state.dir = Some(scratch("songs"));
+        state.add_pad();
+        state.add_pad();
+        assert_eq!(state.song().unwrap().pads.iter().map(|p| p.note).collect::<Vec<_>>(), vec![36, 37]);
+        state.song = 1;
+        assert_eq!(state.free_note(), 36, "the second song starts from the first pad again");
+        state.add_pad();
+        assert_eq!(state.song().unwrap().pads.len(), 1);
+        state.song = 0;
+        assert_eq!(state.song().unwrap().pads.len(), 2, "the first song is untouched");
+        std::fs::remove_dir_all(state.dir.unwrap()).ok();
+    }
+
+    /// The wind is made once, is a real WAV, and reaches the player as a looping pad.
+    #[test]
+    fn the_wind_is_a_looping_pad_sound() {
+        let dir = scratch("wind");
+        let mut state = LiveState::default();
+        state.dir = Some(dir.clone());
+        state.show = LiveShow { name: "S".into(), songs: vec![LiveSong { name: "Windy".into(), ..LiveSong::default() }] };
+        let first = state.wind().expect("the wind is made");
+        let bytes = std::fs::read(&first).unwrap();
+        assert_eq!(&bytes[..4], b"RIFF");
+        assert_eq!(state.wind().as_deref(), Some(first.as_str()), "made once");
+        let song = state.song_mut().unwrap();
+        song.pads.push(LivePadSpec { note: 40, name: "Wind".into(), sound: first, gain_db: -6.0, looping: true });
+        let set = state.set().expect("the song stages");
+        let pad = set.pad(40).expect("the wind pad is on the set");
+        assert!(pad.looping);
+        assert!(pad.sound.as_ref().is_some_and(|s| s.frames() > 48_000), "a long recording, not a blip");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Opening or creating another session closes the effect picker: it was adding to a track of
+    /// the old document, which the new one can match by id.
+    #[test]
+    fn another_document_closes_the_effect_picker() {
+        let mut app = SoundApp::new(soundcraft_engine::Engine::default(), None, crate::Services::default());
+        app.ui.insert_picker = Some(soundcraft_model::TrackId(1));
+        app.document_replaced();
+        assert_eq!(app.ui.insert_picker, None);
+    }
+}
+
+/// The command-line face of a show, for the control channel and the MCP server.
+pub fn show_json(state: &LiveState) -> serde_json::Value {
+    json!({
+        "show": state.show.name,
+        "path": state.path.as_ref().map(|p| p.to_string_lossy().to_string()),
+        "song": state.song,
+        "staged": state.staged,
+        "songs": state.show.songs.iter().map(|s| json!({
+            "name": s.name,
+            "device": s.device,
+            "pads": s.pads.len(),
+        })).collect::<Vec<_>>(),
+    })
+}

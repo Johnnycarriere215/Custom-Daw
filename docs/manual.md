@@ -19,7 +19,7 @@ The app reopens the screen you left it on; **Home** is one pill away in the top 
 |---|---|
 | **Home** | Start or reopen a session, add a track in one tap, see the session you have open. |
 | **Studio** | The arrangement, the transport, the mixer and the editors. This is where you make music. |
-| **Live** | Play a setlist of saved songs, one after another. |
+| **Live** | Play samples from MIDI pads, song by song, with no session needed. |
 
 The menu bar above everything holds the full command set (`File`, `Edit`, `Track`, `Clip`,
 `Event`, `AudioSuite`, `Options`, `Setup`, `Window`). Nothing in the friendly screens is the only
@@ -231,7 +231,10 @@ notes from the on-screen keyboard at the insertion point as you click.
 the piano roll: one row per pad of that kit (**Kick**, **Snare**, **Clap**, **Closed Hat**, … and
 **Cowbell** on the electronic kits; **Ge**, **Na**, **Tin** … on the tabla) and one column per
 sixteenth of a bar, numbered along the top with the bar count where a bar starts. Click a square to
-put a hit on that step, click it again to take it off. The hits are ordinary MIDI notes, so the
+put a hit on that step, click it again to take it off, and each hit is heard as you add it through
+the kit on that track. Hold the left button and drag across the steps to paint a whole run at once:
+a press on an empty step fills every step the pointer crosses, a press on a filled one clears them,
+and the whole drag is one undo step. The hits are ordinary MIDI notes, so the
 piano roll, quantize, transpose and undo see them too, and a hit added in the grid plays at exactly
 that step.
 
@@ -297,18 +300,50 @@ and a `Palette`/`ThemeMode` arm.
   speaks JSON lines, and the MCP server exposes them to agents. See
   [control-protocol.md](control-protocol.md) and [midi-input.md](midi-input.md).
 
-## 11. Files and logs
+## 11. Live mode
+
+**Live** is a stage, not a session. It plays recordings from MIDI pads: the pads are mixed in the
+audio callback itself, so a hit is heard one device buffer after it arrives and the session's
+tracks, transport and plugins are not involved at all. No session needs to be open.
+
+- **Show** — one `.dawlive` file holds the setlist: a list of **songs**. The show is saved in the
+  app's `Live` folder and written back whenever you change it; **Save show** writes it again, and
+  **Open…** loads another.
+- **A song is its own set of pads.** Each pad is a MIDI **note** and the recording it plays, with a
+  **Level** trim and a **Loop** switch. Because every song carries its own pads, a sound that only
+  exists to get from one song to the next lives in that song, in that setlist, and nowhere else.
+- **Choose a pad's sound** from your sound library (**Sounds**) or with **Choose a file…** for any
+  WAV, AIFF, FLAC, MP3 or OGG on disk. **Play** auditions it.
+- **Controller** — the song remembers the controller it was built on, by name. Notes are mapped by
+  note, so any controller plays the pads while the named one is unplugged: build the show at home,
+  plug the pad in at the venue, and it answers the same notes.
+- **Add wind loop** puts one long, synthesised wind on the next free note, already looping. Hit
+  that pad once and the wind plays until you hit it again — the gust stays under the song rather
+  than stopping at the end of a sample.
+- **Take live** puts the selected song on the output; **Stop all** releases everything. Leaving
+  **Live** hands the output back to the session. The **last note** readout shows what the player
+  heard last, so you can see a pad arrive before you trust the mapping.
+- **Song output** sets the song's level and two tone bands, **Low** and **High**, shelving around
+  700 Hz for a boomy or a dull room.
+- **Session setlist…** opens the older setlist of session files (`.dawshow`) — songs that open a
+  whole session, with its tempo and mutes — from the same Live screen.
+
+## 12. Files and logs
 
 Sessions are single files (or bundles with media). Settings, autosaves, presets and logs live in
 the platform settings directory; **Help › About** shows the version. When something goes wrong,
 the log file named in the README's *Logs* section is what to attach to a report.
 
-## 12. Known limits
+## 13. Known limits
 
 - MIDI input has been exercised on Linux; on macOS and Windows it builds and is wired the same way
   but has not been tried with a device in this repository's test runs.
 - There is no MIDI input on FreeBSD or the web build.
 - Builds are unsigned.
+- Live pads play a whole recording once (or loop, for the wind): a pad released early still rings
+  out, which is what a drum sample wants but a sustained pad would not. Live maps notes only, not
+  control changes, and its pads have a level and the song's two tone bands rather than their own
+  EQ.
 - The built-in keyboard sounds and drum kits are synthesised presets, not samples. The tabla kit
   is synthesised strokes too, not the recorded Tabla collection in the roadmap. The Sampler plays
   one file across the whole range.

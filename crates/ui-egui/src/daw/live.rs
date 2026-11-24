@@ -49,6 +49,9 @@ fn header(app: &mut SoundApp, ui: &mut Ui) {
                     ui.label(RichText::new(format!("{} · {path}", songs(count))).font(regular(10.5)).color(t.text_dim));
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if pill(ui, text("Live sounds"), false, true).clicked() {
+                        app.ui.daw.session_setlist = false;
+                    }
                     if pill(ui, text("Save Show…"), false, has_show).clicked() {
                         save_show(app);
                     }

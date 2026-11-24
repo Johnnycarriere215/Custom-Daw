@@ -12,6 +12,9 @@ impl SoundApp {
         // The Output window shows a track of the old session: a track of the new one can have
         // the same id.
         self.ui.output_window = None;
+        // The effect picker adds to a track of the session it was opened on, which the new
+        // document can match by id while being a different track.
+        self.ui.insert_picker = None;
     }
 
     /// The session is modified, or a plugin editor gesture still holds a state the session hasn't

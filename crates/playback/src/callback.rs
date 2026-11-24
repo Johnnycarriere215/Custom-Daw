@@ -129,6 +129,8 @@ pub(crate) struct AudioState {
     /// The sound the library window is auditioning, if one is: it plays over the output without
     /// any track or transport, so hearing a sound never changes the session.
     preview: Option<PreviewVoice>,
+    /// Live mode's pads: the song on stage, mixed straight into the device buffer.
+    live: super::live::LiveMixer,
     /// Retired plugin instances go back to the UI thread to be dropped there.
     garbage: Sender<Vec<Box<dyn Plugin>>>,
     old_sessions: Option<SyncSender<Arc<Session>>>,
@@ -195,6 +197,7 @@ impl AudioState {
             #[cfg(test)]
             before_capture: None,
             preview: None,
+            live: super::live::LiveMixer::default(),
             unsent: MeterSnapshot::default(),
             forget_shared: Vec::new(),
         }
@@ -205,6 +208,12 @@ impl AudioState {
         while let Ok(c) = self.rx.try_recv() {
             match c {
                 Cmd::Input(r) => self.input = Some(r),
+                Cmd::Live(set) => self.live.set(set, self.device_rate as f32),
+                Cmd::LiveNote(note, velocity) => {
+                    self.live.note_on(note, velocity);
+                    self.shared.last_note.store(note, Ordering::Relaxed);
+                }
+                Cmd::LiveAllOff => self.live.all_off(),
                 Cmd::Midi(f) => {
                     self.mix.midi_ports = Some(Arc::clone(f.ports()));
                     self.midi = Some(f);
@@ -660,6 +669,11 @@ impl AudioState {
     /// Fill an interleaved device buffer.
     pub(crate) fn fill(&mut self, out: &mut [f32], channels: usize) {
         let channels = channels.max(1);
+        // Live mode owns the output: its pads are the whole mix, with no session behind them.
+        if self.shared.live.load(Ordering::Relaxed) || self.live.active() {
+            self.live_fill(out, channels);
+            return;
+        }
         let callback_frames = out.len() / channels;
         // The speed is read once: the callback renders at the speed it keeps for the ages of
         // the events the next one takes.
@@ -777,6 +791,46 @@ impl AudioState {
                 _ => sample(c),
             });
             self.read += step;
+        }
+    }
+}
+
+impl AudioState {
+    /// Fill the device buffer with the song on stage: every pad, the tone and the master level,
+    /// and the notes that arrived since the last buffer, taken straight from the MIDI feed so a
+    /// hit is heard one device buffer later rather than one UI frame later.
+    fn live_fill(&mut self, out: &mut [f32], channels: usize) {
+        self.drain();
+        if !self.live.active() {
+            // The UI left Live while this buffer was waiting: it is silence, not the session
+            // playing over the top of the stage.
+            out.fill(0.0);
+            return;
+        }
+        let feed = self.midi.clone();
+        if let Some(feed) = &feed {
+            while let Some((_, e)) = feed.next() {
+                match e.status & 0xF0 {
+                    0x90 if e.data2 > 0 => {
+                        self.live.note_on(e.data1, e.data2);
+                        self.shared.last_note.store(e.data1, Ordering::Relaxed);
+                    }
+                    // All Notes Off and All Sound Off, then the stop key's panic.
+                    0xB0 if e.data1 == 120 || e.data1 == 123 => self.live.all_off(),
+                    _ => {}
+                }
+            }
+        }
+        for frame in out.chunks_mut(channels) {
+            let (l, r) = self.live.next_frame();
+            for (c, o) in frame.iter_mut().enumerate() {
+                *o = match c {
+                    0 if channels == 1 => out_sample(0.5 * (l + r)),
+                    0 => out_sample(l),
+                    1 => out_sample(r),
+                    _ => 0.0,
+                };
+            }
         }
     }
 }

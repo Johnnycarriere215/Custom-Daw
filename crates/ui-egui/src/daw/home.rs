@@ -31,8 +31,9 @@ pub fn show(app: &mut SoundApp, ui: &mut Ui) {
     workspace(app, ui);
 }
 
-/// The narrow icon rail: the three screens, drawn as glyphs.
-fn rail(app: &mut SoundApp, ui: &mut Ui) {
+/// The narrow icon rail: the three screens, drawn as glyphs. Live mode draws the same rail, so
+/// moving between the two screens never moves the way out.
+pub(crate) fn rail(app: &mut SoundApp, ui: &mut Ui) {
     let t = Tokens::current();
     egui::Panel::left("daw_home_rail")
         .exact_size(RAIL)

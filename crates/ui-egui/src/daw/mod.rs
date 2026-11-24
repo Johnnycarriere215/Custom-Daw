@@ -4,9 +4,9 @@
 //! [`SoundApp::run`], so undo, the command line and the MCP server keep seeing the same edits as
 //! the rest of the application.
 
-mod chrome;
+pub(crate) mod chrome;
 pub(crate) mod effects;
-mod home;
+pub(crate) mod home;
 pub(crate) mod keyboard;
 mod live;
 mod mixer;
@@ -126,6 +126,9 @@ pub struct DawState {
     pub mixer_float: bool,
     /// The floating Mixer's last rectangle as `[x, y, width, height]`.
     pub mixer_rect: Option<[f32; 4]>,
+    /// Live shows the session setlist (the `.dawshow` screen) instead of the Live sound sets.
+    #[serde(default)]
+    pub session_setlist: bool,
     /// The show read from `show_path`; loaded on the first Live frame.
     #[serde(skip)]
     pub show: Option<Show>,
@@ -143,10 +146,22 @@ pub fn add_track(app: &mut SoundApp, kind: &str, name: &str) {
 
 /// Draw the screen in front, then the windows that float over every screen.
 pub fn show(app: &mut SoundApp, ui: &mut egui::Ui) {
+    // Live mode's pads own the output; the session takes it back the moment Live is left.
+    if app.ui.daw.screen != Screen::Live && app.live.staged.is_some() {
+        app.unstake_live();
+    }
     match app.ui.daw.screen {
         Screen::Home => home::show(app, ui),
         Screen::Studio => studio(app, ui),
-        Screen::Live => live::show(app, ui),
+        Screen::Live => {
+            // Live mode is its own thing: the sound sets and the pads. The session setlist the
+            // shell was built with is still there, one pill away.
+            if app.ui.daw.session_setlist {
+                live::show(app, ui);
+            } else {
+                app.live_screen(ui);
+            }
+        }
     }
     if app.ui.daw.mixer_float && app.ui.daw.screen != Screen::Home {
         mixer::show(app, ui.ctx());

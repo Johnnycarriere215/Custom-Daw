@@ -268,6 +268,9 @@ fn main() -> eframe::Result {
             app.preset_dir = env.config_dir.as_ref().map(|d| d.join("Presets"));
             // One sound library for every session the app opens.
             app.library.set_root(env.config_dir.as_ref().map(|d| d.join("Sound Library")));
+            // Live mode's shows and its wind, in the app's own folder.
+            app.live.dir = env.config_dir.as_ref().map(|d| d.join("Live"));
+            app.live.open_default();
             app.extra.ui_scale = prefs.ui_scale;
             app.ui = prefs;
             let last = if first_run { soundcraft_ui_egui::daw::Screen::Home } else { app.ui.daw.screen };

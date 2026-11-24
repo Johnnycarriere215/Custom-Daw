@@ -33,13 +33,14 @@ pub mod midi;
 pub mod record;
 
 pub use devices::AudioConfig;
+pub use live::{LivePad, LiveSet, LiveSound};
 
 use soundcraft_dsp::{Plugin, PluginEditor, PluginStateReader};
 use soundcraft_mix::{MAX_CHANNELS, MixEngine, PreparedInstance, StripMeter, itu_stereo_fold, main_channels};
 use soundcraft_model::{Session, TrackId};
 use soundcraft_time::{Range, Samples};
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU8, AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, Sender, SyncSender, channel, sync_channel};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -53,6 +54,7 @@ const OLD_SESSIONS: usize = 16;
 pub use soundcraft_mix::{mark_audio_thread, on_audio_thread};
 
 mod callback;
+pub mod live;
 mod stream;
 
 use callback::{AudioState, Fault, Side, take_meter_snapshot};
@@ -138,6 +140,12 @@ enum Cmd {
     Locate(Samples),
     /// A sound to audition on its own, or `None` to stop the one playing.
     Preview(Option<Arc<Preview>>),
+    /// Live mode's song, or `None` to give the output back to the session.
+    Live(Option<Arc<live::LiveSet>>),
+    /// A Live pad hit from the UI (a click on its row), which has no MIDI message behind it.
+    LiveNote(u8, u8),
+    /// Stop every Live pad (the stop key, and All Notes Off).
+    LiveAllOff,
     /// Tracks the latest session no longer has (worked out on the UI thread): their meters go.
     Forget(Vec<TrackId>),
 }
@@ -148,6 +156,10 @@ struct Shared {
     /// Speed × 1000.
     speed: AtomicU32,
     meters: Mutex<MeterSnapshot>,
+    /// Live mode is on stage: the callback mixes the pads instead of the session.
+    live: AtomicBool,
+    /// The last note a Live pad was hit with, for the UI's "is my pad seen" readout.
+    last_note: AtomicU8,
 }
 
 /// What stopped the audio output.
@@ -246,6 +258,8 @@ impl Player {
             playing: AtomicBool::new(false),
             speed: AtomicU32::new(1000),
             meters: Mutex::new(MeterSnapshot::default()),
+            live: AtomicBool::new(false),
+            last_note: AtomicU8::new(u8::MAX),
         });
         let want = session.sample_rate.hz();
         let want_ch = u16::try_from(main_channels(&session)).unwrap_or(2);
@@ -539,6 +553,31 @@ impl Player {
     /// and the transport alone.
     pub fn preview(&self, preview: Option<Arc<Preview>>) {
         let _ = self.tx.send(Cmd::Preview(preview));
+    }
+
+    /// Put a song's pads on stage (`None`: Live is off and the session plays as usual). The pads
+    /// are mixed in the device callback, with no session, no track and no transport.
+    pub fn live_set(&self, set: Option<Arc<live::LiveSet>>) {
+        // The flag is set here, before the command is read, so the callback does not mix one
+        // more block of the session into the first hit.
+        self.shared.live.store(set.is_some(), Ordering::Relaxed);
+        let _ = self.tx.send(Cmd::Live(set));
+    }
+
+    /// Hit a Live pad from the UI: what a click on its row does, with no MIDI message behind it.
+    pub fn live_note(&self, note: u8, velocity: u8) {
+        let _ = self.tx.send(Cmd::LiveNote(note, velocity));
+    }
+
+    /// Stop every Live pad.
+    pub fn live_all_off(&self) {
+        let _ = self.tx.send(Cmd::LiveAllOff);
+    }
+
+    /// The last note a Live pad was hit with since the last read, if one was.
+    pub fn take_live_note(&self) -> Option<u8> {
+        let note = self.shared.last_note.swap(u8::MAX, Ordering::Relaxed);
+        (note != u8::MAX).then_some(note)
     }
 
     pub fn set_speed(&self, speed: f32) {
