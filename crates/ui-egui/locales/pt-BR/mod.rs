@@ -2470,6 +2470,13 @@ error_templates! {
     "Seconds to fade out once the pad is stopped: a loop's second hit, or Stop all" =>
         "Segundos de fade quando o pad é parado: o segundo toque de um loop, ou Parar tudo",
     "Wind (loop)" => "Vento (loop)",
+    "Wind variations" => "Variações de vento",
+    "Calmer" => "Mais calmo",
+    "Deeper" => "Mais profundo",
+    "More air" => "Mais ar",
+    "hearing {name}" => "ouvindo {name}",
+    "Plays on its own: the pads and the show are not changed" =>
+        "Toca sozinho: as pads e o show não mudam",
     "Song" => "Música",
     "{missing} pad sound files are missing" => "faltam os arquivos de som de {missing} pads",
     "songs" => "músicas",

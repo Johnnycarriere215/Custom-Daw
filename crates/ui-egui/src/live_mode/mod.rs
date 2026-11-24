@@ -388,6 +388,37 @@ impl SoundApp {
         self.live.staged_revision = self.live.revision;
     }
 
+    /// Hear one of the wind's variations on its own: the recording plays over the output for half
+    /// its loop, so the variations can be compared by ear, and the pads, their sounds and the show
+    /// are left exactly as they are.
+    pub fn preview_wind(&mut self, file: &str) {
+        let Some(player) = &self.player else {
+            self.live.message = crate::localization::text("no audio output to preview through").to_owned();
+            return;
+        };
+        let Some(dir) = self.live.dir.clone() else { return };
+        let (flavour, path) = match wind::variant(&dir, file) {
+            Ok(Some(found)) => found,
+            Ok(None) => return,
+            Err(e) => {
+                self.live.message = crate::localization::error_text(&e);
+                return;
+            }
+        };
+        let decoded =
+            std::fs::read(&path).map_err(|e| e.to_string()).and_then(|bytes| craft_audio::decode(&bytes, Some("wav")).map_err(|e| e.to_string()));
+        match decoded {
+            Ok((_, buffer)) => {
+                // Half the recording: long enough to hear the one that moves cross the ears.
+                let clip = soundcraft_playback::Preview::trimmed(buffer.channels, f64::from(buffer.sample_rate), 18.0);
+                player.preview(Some(Arc::new(clip)));
+                self.live.message =
+                    crate::localized_format!("hearing {name}", name = crate::localization::text(flavour.label));
+            }
+            Err(e) => self.live.message = crate::localization::error_text(&e),
+        }
+    }
+
     /// Take Live off stage: the output goes back to the session.
     pub fn unstake_live(&mut self) {
         if let Some(player) = &self.player {

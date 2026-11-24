@@ -26,6 +26,7 @@ enum Act {
     StopMapping,
     AddPad,
     AddWind,
+    Wind(&'static str),
     Stage,
     Unstage,
     StopAll,
@@ -387,6 +388,25 @@ fn pads(app: &mut SoundApp, ui: &mut Ui, act: &mut Option<Act>) {
             });
             ui.add_space(2.0);
         }
+        ui.add_space(6.0);
+        // The wind's variations, to compare by ear: each plays on its own and changes nothing.
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(text("Wind variations")).font(regular(10.0)).color(t.text_dim));
+            for flavour in crate::live_mode::wind::FLAVOURS {
+                let label = match flavour.file {
+                    crate::live_mode::wind::CALM => text("Calmer"),
+                    crate::live_mode::wind::DEEP => text("Deeper"),
+                    _ => text("More air"),
+                };
+                if small_pill(ui, label)
+                    .on_hover_text(text("Plays on its own: the pads and the show are not changed"))
+                    .clicked()
+                {
+                    *act = Some(Act::Wind(flavour.file));
+                }
+                ui.add_space(4.0);
+            }
+        });
     });
 }
 
@@ -597,6 +617,7 @@ fn apply(app: &mut SoundApp, act: Act) {
             app.live.touch();
         }
         Act::Hit(note) => app.hit_pad(note),
+        Act::Wind(file) => app.preview_wind(file),
         Act::Learn(index) => app.learn_pad(index),
         Act::MapAll => app.map_pads(0),
         Act::StopMapping => app.stop_mapping(),

@@ -570,6 +570,20 @@ fn handle(app: &mut SoundApp, ctx: &egui::Context, req: &ControlRequest) -> Opti
             app.live.autosave();
             ok(json!({"note": note, "pads": app.live.song().map(|s| s.pads.len()).unwrap_or(0)}))
         }
+        // The wind's variations: written once into the Live folder, beside the wind the pads play.
+        "live.winds" => {
+            let Some(dir) = app.live.dir.clone() else { return Some(err("Live has no folder yet")) };
+            match crate::live_mode::wind::variants(&dir) {
+                Ok(made) => ok(json!({
+                    "made": made.iter().map(|(flavour, path)| json!({
+                        "name": flavour.label,
+                        "file": flavour.file,
+                        "sound": path.to_string_lossy(),
+                    })).collect::<Vec<_>>(),
+                })),
+                Err(e) => err(&e),
+            }
+        }
         "live.learn" => {
             let index = p.get("pad").and_then(Value::as_u64).unwrap_or(0) as usize;
             app.learn_pad(index);

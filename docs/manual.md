@@ -351,6 +351,14 @@ tracks, transport and plugins are not involved at all. No session needs to be op
   over four seconds, or over a quarter of one. The recording is made once and then kept; when the
   built-in wind itself changes, an older one is remade on the next launch, so a show built on it
   hears the new storm.
+- **Wind variations** — three more recordings are made in the same `Live` folder, to compare by ear:
+  **Calmer** (darker, further away and quieter), **Deeper** (more weight low down) and **More air**
+  (the same weight with more of the cold moving over it). Press one and it plays over the output on
+  its own for eighteen seconds — the pads, their sounds and the show are not touched, and `wind.wav`
+  is never overwritten. Each carries a quiet whoosh of its own that crosses from the right ear to
+  the left, so the storm moves instead of sitting in the middle. The files are `wind-calm.wav`,
+  `wind-deep.wav` and `wind-air.wav`, so any of them can also be given to a pad with **Choose a
+  file…** when one of them is the one you want on stage.
 - **Take live** puts the selected song on the output; **Stop all** releases everything. Leaving
   **Live** hands the output back to the session. The **last note** readout shows what the player
   heard last, so you can see a pad arrive before you trust the mapping.
