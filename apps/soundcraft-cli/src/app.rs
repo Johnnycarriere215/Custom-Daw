@@ -25,6 +25,15 @@ fn is_control_method(method: &str) -> bool {
             | "ui.key"
             | "ui.text"
             | "ui.screenshot"
+            | "live.state"
+            | "live.song"
+            | "live.pad"
+            | "live.wind"
+            | "live.learn"
+            | "live.stage"
+            | "live.off"
+            | "live.hit"
+            | "midi.send"
             | "app.quit"
     )
 }

@@ -118,6 +118,10 @@ pub struct LiveState {
     pub picking: Option<usize>,
     /// The last note the player heard, for "is my pad seen" on stage.
     pub last_note: Option<u8>,
+    /// A note the player heard on this frame, taken by Learn.
+    pub fresh: Option<u8>,
+    /// The pad armed to learn the next note, by index in the song in front.
+    pub learning: Option<usize>,
 }
 
 impl Default for LiveState {
@@ -135,6 +139,8 @@ impl Default for LiveState {
             new_note: FIRST_NOTE,
             picking: None,
             last_note: None,
+            fresh: None,
+            learning: None,
         }
     }
 }
@@ -345,8 +351,23 @@ impl SoundApp {
         let note = self.player.as_ref().and_then(soundcraft_playback::Player::take_live_note);
         if note.is_some() {
             self.live.last_note = note;
+            self.live.fresh = note;
         }
         note.or(self.live.last_note)
+    }
+
+    /// Arm a pad to learn the next note the player hears. The song goes on stage, because that is
+    /// where the player listens: mapping a controller means hearing it.
+    pub fn learn_pad(&mut self, index: usize) {
+        if index >= self.live.song().map_or(0, |s| s.pads.len()) {
+            return;
+        }
+        self.live.fresh = None;
+        if self.live.staged != Some(self.live.song) {
+            self.stage_live();
+        }
+        self.live.learning = Some(index);
+        self.live.message = crate::localization::text("Hit the pad on your controller now").to_owned();
     }
 
     /// Draw Live mode's screen.

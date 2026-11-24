@@ -458,6 +458,134 @@ fn handle(app: &mut SoundApp, ctx: &egui::Context, req: &ControlRequest) -> Opti
         "session.inspect" | "document.inspect" => {
             ok(soundcraft_engine::inspect::session(&app.engine, p.get("detail").and_then(Value::as_str) == Some("full")))
         }
+        // Live mode, from a script: enough to build a show, map its pads and see it play.
+        "live.state" => ok(json!({
+            "show": app.live.show.name,
+            "path": app.live.path.as_ref().map(|p| p.display().to_string()),
+            "songs": app.live.show.songs.iter().map(|s| s.name.clone()).collect::<Vec<_>>(),
+            "song": app.live.song,
+            "pads": app.live.song().map(|s| s.pads.iter().map(|p| json!({
+                "note": p.note, "name": p.name, "sound": p.sound,
+                "gain_db": p.gain_db, "looping": p.looping,
+            })).collect::<Vec<_>>()).unwrap_or_default(),
+            "staged": app.live.staged,
+            "learning": app.live.learning,
+            "last_note": app.live.last_note,
+            "meter": app.player.as_ref().map(soundcraft_playback::Player::live_meter).map(|(v, p)| json!({"voices": v, "peak": p})),
+            "message": app.live.message,
+        })),
+        "live.song" => {
+            let index = p.get("song").and_then(Value::as_u64).map(|i| i as usize).or_else(|| {
+                let name = p.get("name").and_then(Value::as_str)?;
+                app.live.show.songs.iter().position(|s| s.name == name)
+            });
+            match index {
+                Some(i) if i < app.live.show.songs.len() => {
+                    app.live.song = i;
+                    app.live.picking = None;
+                    app.live.learning = None;
+                    if app.live.staged.is_some() {
+                        app.stage_live();
+                    }
+                    ok(json!({"song": i, "name": app.live.show.songs[i].name}))
+                }
+                _ => err("live.song needs a song index or name that the show has"),
+            }
+        }
+        "live.pad" => {
+            let note = p.get("note").and_then(Value::as_u64).map(|n| n.clamp(0, 127) as u8);
+            let sound = p.get("sound").and_then(Value::as_str).map(str::to_owned);
+            let name = p.get("name").and_then(Value::as_str).map(str::to_owned);
+            let gain = p.get("gain_db").and_then(Value::as_f64).map(|g| g as f32);
+            let looping = p.get("looping").and_then(Value::as_bool);
+            let note = match note {
+                Some(n) => n,
+                None => match app.live.song() {
+                    Some(song) => {
+                        let used: Vec<u8> = song.pads.iter().map(|p| p.note).collect();
+                        match (0..=127u8).find(|n| !used.contains(n)) {
+                            Some(n) => n,
+                            None => return Some(err("this song has no free note left")),
+                        }
+                    }
+                    None => return Some(err("the show has no song in front")),
+                },
+            };
+            let Some(song) = app.live.song_mut() else { return Some(err("the show has no song in front")) };
+            if !song.pads.iter().any(|pad| pad.note == note) {
+                song.pads.push(crate::live_mode::LivePadSpec { note, ..Default::default() });
+            }
+            let Some(pad) = song.pads.iter_mut().find(|pad| pad.note == note) else { return Some(err("the pad could not be made")) };
+            if let Some(sound) = sound {
+                pad.sound = sound;
+            }
+            if let Some(name) = name {
+                pad.name = name;
+            }
+            if let Some(gain) = gain {
+                pad.gain_db = gain;
+            }
+            if let Some(looping) = looping {
+                pad.looping = looping;
+            }
+            if pad.name.is_empty() {
+                pad.name = std::path::Path::new(&pad.sound).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+            }
+            song.pads.sort_by_key(|p| p.note);
+            app.live.touch();
+            app.live.autosave();
+            if app.live.staged.is_some() {
+                app.stage_live();
+            }
+            ok(json!({"note": note, "pads": app.live.song().map(|s| s.pads.len()).unwrap_or(0)}))
+        }
+        "live.wind" => {
+            let Some(wind) = app.live.wind() else { return Some(err("the wind could not be made")) };
+            let Some(note) = p.get("note").and_then(Value::as_u64).map(|n| n.clamp(0, 127) as u8) else { return Some(err("live.wind needs a note")) };
+            let Some(song) = app.live.song_mut() else { return Some(err("the show has no song in front")) };
+            song.pads.retain(|pad| pad.note != note);
+            song.pads.push(crate::live_mode::LivePadSpec {
+                note,
+                name: crate::localization::text("Wind (loop)").to_owned(),
+                sound: wind,
+                gain_db: -8.0,
+                looping: true,
+            });
+            song.pads.sort_by_key(|p| p.note);
+            app.live.touch();
+            app.live.autosave();
+            if app.live.staged.is_some() {
+                app.stage_live();
+            }
+            ok(json!({"note": note, "pads": app.live.song().map(|s| s.pads.len()).unwrap_or(0)}))
+        }
+        "live.learn" => {
+            let index = p.get("pad").and_then(Value::as_u64).unwrap_or(0) as usize;
+            app.learn_pad(index);
+            ok(json!({"learning": app.live.learning, "staged": app.live.staged}))
+        }
+        "live.stage" => {
+            app.stage_live();
+            ok(json!({"staged": app.live.staged}))
+        }
+        "live.off" => {
+            app.unstake_live();
+            ok(json!({"staged": null}))
+        }
+        "live.hit" => {
+            let note = p.get("note").and_then(Value::as_u64).unwrap_or(36).clamp(0, 127) as u8;
+            app.hit_pad(note);
+            ok(json!({"note": note}))
+        }
+        // A note into the same feed the hardware writes to, for a controller that is not here.
+        "midi.send" => {
+            let note = p.get("note").and_then(Value::as_u64).unwrap_or(36).clamp(0, 127) as u8;
+            let velocity = p.get("velocity").and_then(Value::as_u64).unwrap_or(100).clamp(1, 127) as u8;
+            let port = p.get("port").and_then(Value::as_u64).unwrap_or(0).clamp(0, 255) as u8;
+            let Some(inputs) = &app.midi_inputs else { return Some(err("no MIDI inputs are open")) };
+            inputs.feed().receive(port, &[0x90, note, velocity]);
+            ok(json!({"note": note, "velocity": velocity, "port": port}))
+        }
         "ui.inspect" => {
             let mut v = app.inspect(ctx);
             v["edit_layout"] = json!(app.edit_layout);

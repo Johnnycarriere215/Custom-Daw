@@ -160,6 +160,10 @@ struct Shared {
     live: AtomicBool,
     /// The last note a Live pad was hit with, for the UI's "is my pad seen" readout.
     last_note: AtomicU8,
+    /// How many Live pads are sounding right now, as the callback last left it.
+    live_voices: AtomicU32,
+    /// The peak of the last Live buffer, as f32 bits, so playing can be seen as well as heard.
+    live_peak: AtomicU32,
 }
 
 /// What stopped the audio output.
@@ -260,6 +264,8 @@ impl Player {
             meters: Mutex::new(MeterSnapshot::default()),
             live: AtomicBool::new(false),
             last_note: AtomicU8::new(u8::MAX),
+            live_voices: AtomicU32::new(0),
+            live_peak: AtomicU32::new(0),
         });
         let want = session.sample_rate.hz();
         let want_ch = u16::try_from(main_channels(&session)).unwrap_or(2);
@@ -578,6 +584,13 @@ impl Player {
     pub fn take_live_note(&self) -> Option<u8> {
         let note = self.shared.last_note.swap(u8::MAX, Ordering::Relaxed);
         (note != u8::MAX).then_some(note)
+    }
+
+    /// What Live is putting out right now: how many pads are sounding and the last buffer's peak.
+    pub fn live_meter(&self) -> (u32, f32) {
+        let voices = self.shared.live_voices.load(Ordering::Relaxed);
+        let peak = f32::from_bits(self.shared.live_peak.load(Ordering::Relaxed));
+        (voices, peak)
     }
 
     pub fn set_speed(&self, speed: f32) {

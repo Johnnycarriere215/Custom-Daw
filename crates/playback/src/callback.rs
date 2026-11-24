@@ -821,8 +821,10 @@ impl AudioState {
                 }
             }
         }
+        let mut peak = 0.0f32;
         for frame in out.chunks_mut(channels) {
             let (l, r) = self.live.next_frame();
+            peak = peak.max(l.abs()).max(r.abs());
             for (c, o) in frame.iter_mut().enumerate() {
                 *o = match c {
                     0 if channels == 1 => out_sample(0.5 * (l + r)),
@@ -832,6 +834,9 @@ impl AudioState {
                 };
             }
         }
+        // The UI reads this to say whether a pad is actually playing.
+        self.shared.live_voices.store(self.live.voices() as u32, Ordering::Relaxed);
+        self.shared.live_peak.store(peak.to_bits(), Ordering::Relaxed);
     }
 }
 

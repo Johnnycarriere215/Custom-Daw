@@ -21,6 +21,7 @@ enum Act {
     Clear(usize),
     Remove(usize),
     Hit(u8),
+    Learn(usize),
     AddPad,
     AddWind,
     Stage,
@@ -56,6 +57,18 @@ pub fn show(app: &mut SoundApp, ui: &mut Ui) {
     app.live.autosave();
     // The player follows the song in front, and the note readout follows the player.
     app.live_note();
+    // Learn: the next note the player hears this frame goes on the armed pad, so a controller is
+    // mapped by playing it instead of by looking up note numbers.
+    if let Some(index) = app.live.learning {
+        if let Some(note) = app.live.fresh.take() {
+            if let Some(pad) = app.live.song_mut().and_then(|s| s.pads.get_mut(index)) {
+                pad.note = note;
+                app.live.learning = None;
+                app.live.touch();
+                app.live.message = crate::localized_format!("pad on note {note}", note = note);
+            }
+        }
+    }
 }
 
 /// The setlist: one card per song, then the ways a show is opened or started.
@@ -263,6 +276,13 @@ fn pads(app: &mut SoundApp, ui: &mut Ui, act: &mut Option<Act>) {
                     pad.looping = looping;
                     edited = true;
                 }
+                let armed = live.learning == Some(index);
+                if small_pill(ui, if armed { text("Listening…") } else { text("Learn") })
+                    .on_hover_text(text("Arm this pad, then hit it on the controller"))
+                    .clicked()
+                {
+                    *act = Some(Act::Learn(index));
+                }
                 if small_pill(ui, text("Play")).clicked() {
                     *act = Some(Act::Hit(pad.note));
                 }
@@ -411,6 +431,7 @@ fn apply(app: &mut SoundApp, act: Act) {
             app.live.touch();
         }
         Act::Hit(note) => app.hit_pad(note),
+        Act::Learn(index) => app.learn_pad(index),
         Act::AddPad => {
             app.live.add_pad();
             app.live.touch();

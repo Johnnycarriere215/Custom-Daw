@@ -317,6 +317,10 @@ tracks, transport and plugins are not involved at all. No session needs to be op
 - **Controller** — the song remembers the controller it was built on, by name. Notes are mapped by
   note, so any controller plays the pads while the named one is unplugged: build the show at home,
   plug the pad in at the venue, and it answers the same notes.
+- **Learn** — the quick way to map a pad: arm it with **Learn**, hit the pad on the controller, and
+  the note that arrives is written on that pad. **Learn** puts the song on stage first, because
+  that is where the player listens, so you are mapping by playing rather than by looking up note
+  numbers. The **last note** readout shows what came in either way.
 - **Add wind loop** puts one long, synthesised wind on the next free note, already looping. Hit
   that pad once and the wind plays until you hit it again — the gust stays under the song rather
   than stopping at the end of a sample.

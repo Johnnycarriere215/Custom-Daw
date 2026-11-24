@@ -242,8 +242,7 @@ impl LiveMixer {
         (l, r)
     }
 
-    /// How many pads are sounding (0 in silence), for tests.
-    #[cfg(test)]
+    /// How many pads are sounding (0 in silence).
     pub(crate) fn voices(&self) -> usize {
         self.voices.len()
     }
