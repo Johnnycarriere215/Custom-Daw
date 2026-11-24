@@ -27,12 +27,12 @@ const FADE_SECONDS: f32 = 2.0;
 pub const FILE: &str = "wind.wav";
 /// Which wind the recording holds. Bumped when the sound itself changes, so a machine that already
 /// has an older wind makes this one instead of keeping it.
-const VERSION: &str = "snowstorm-4";
+const VERSION: &str = "snowstorm-5";
 /// Where [`VERSION`] is kept, beside the recording.
 const STAMP: &str = "wind.version";
 /// The variations' own stamp, and its version.
 const VARIANTS_STAMP: &str = "wind-variants.version";
-const VARIANTS_VERSION: &str = "3";
+const VARIANTS_VERSION: &str = "5";
 /// The variations, by file name inside the Live folder.
 pub const CALM: &str = "wind-calm.wav";
 pub const DEEP: &str = "wind-deep.wav";
@@ -80,10 +80,13 @@ pub const WIND: Flavour = Flavour {
     air_lull: 300.0,
     air_rush: 850.0,
     air_gain: 0.55,
-    body_hz: 480.0,
+    // A little darker than it was before the whoosh: the air crossing the ears is brighter now, and
+    // the storm under it gives up a little of its upper middle so the whole thing keeps the weight
+    // it had.
+    body_hz: 370.0,
     body_gain: 9.0,
     deep_hz: 95.0,
-    deep_gain: 0.8,
+    deep_gain: 0.80,
     top_hz: 4_500.0,
     top_gain: 0.012,
     swell: 4.0,
@@ -291,9 +294,15 @@ fn pan_layer(len: usize) -> Vec<f32> {
     let span = SECONDS;
     let mut noise = Noise::new(0x51ED_2701);
     let mut out = vec![0.0f32; len];
-    let (mut rumble, mut air, mut air2) = (0.0f32, 0.0f32, 0.0f32);
-    let rumble_coef = 1.0 - (-tau * 180.0 / rate as f32).exp();
-    let breath_coef = 1.0 - (-tau * 2_600.0 / rate as f32).exp();
+    let (mut rumble, mut air, mut air2, mut edge_pole, mut edge) = (0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32);
+    // The whoosh keeps out of the storm's weight: nothing of it below a few hundred hertz, so it
+    // can sit in the recording without making the wind heavier or muddier than it was.
+    let rumble_coef = 1.0 - (-tau * 1_300.0 / rate as f32).exp();
+    // Brighter than the storm it sits under: air at the ear has an edge to it, and that edge is
+    // what carries the move across the ears.
+    let breath_coef = 1.0 - (-tau * 3_800.0 / rate as f32).exp();
+    let edge_coef = 1.0 - (-tau * 2_500.0 / rate as f32).exp();
+    let edge_top = 1.0 - (-tau * 7_000.0 / rate as f32).exp();
     for (i, out) in out.iter_mut().enumerate() {
         let t = i as f32 / rate as f32;
         let white = noise.next();
@@ -310,7 +319,11 @@ fn pan_layer(len: usize) -> Vec<f32> {
         let breath = white - rumble;
         air += (breath - air) * breath_coef;
         air2 += (air - air2) * breath_coef;
-        *out = air2 * (0.25 + 0.75 * swell) * flutter;
+        // The screech of it: the top of the air, banded to where a hiss bites, so the whoosh has
+        // an edge instead of being only soft breath.
+        edge_pole += (breath - edge_pole) * edge_coef;
+        edge += ((breath - edge_pole) - edge) * edge_top;
+        *out = (air2 + 0.45 * edge) * (0.25 + 0.75 * swell) * flutter;
     }
     out
 }

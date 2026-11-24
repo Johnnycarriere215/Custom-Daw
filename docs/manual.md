@@ -346,7 +346,8 @@ tracks, transport and plugins are not involved at all. No session needs to be op
   under a song rather than to be listened to on its own: a low body with a wide band of moving air
   over it and only a little of the top kept, so it gusts and swells like a storm heard from a
   window rather than whistling — nothing in it rings at a pitch. Under it, quietly, is a whoosh of
-  its own: wind right at the ear, fluttering like broken-up air, crossing from the right ear to the
+  its own: wind right at the ear, fluttering like broken-up air with a scratch of hiss over it,
+  crossing from the right ear to the
   left and back over the loop. Hit that pad once and the storm rises under the song until you hit
   it again, when it dies away instead of stopping dead. Those seconds are the pad's own **Fade in**
   and **Fade out**: change them and the same pad creeps in over four seconds, or over a quarter of
