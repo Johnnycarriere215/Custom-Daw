@@ -67,6 +67,8 @@ pub struct LivePadSpec {
     pub gain_db: f32,
     /// Loops until the pad is hit again (the wind).
     pub looping: bool,
+    /// A hit starts it and the next hit fades it out, whatever the recording does at its end.
+    pub toggle: bool,
     /// Seconds to reach full level after a hit.
     pub fade_in: f32,
     /// Seconds to die away once the pad is stopped: the next hit on a looping pad, the end of a
@@ -82,6 +84,7 @@ impl Default for LivePadSpec {
             sound: String::new(),
             gain_db: 0.0,
             looping: false,
+            toggle: false,
             fade_in: DEFAULT_FADE_IN,
             fade_out: DEFAULT_FADE_OUT,
         }
@@ -331,6 +334,7 @@ impl LiveState {
                 sound,
                 gain_db: spec.gain_db,
                 looping: spec.looping,
+                toggle: spec.toggle,
                 fade_in: spec.fade_in,
                 fade_out: spec.fade_out,
             });
@@ -472,6 +476,7 @@ mod tests {
                         sound: "wind.wav".into(),
                         gain_db: -6.0,
                         looping: true,
+                        toggle: true,
                         fade_in: 2.5,
                         fade_out: 1.5,
                     }],
@@ -488,6 +493,7 @@ mod tests {
         assert_eq!(back.songs[0].pads[0].note, 38);
         assert_eq!(back.songs[0].pads[0].gain_db, -6.0);
         assert!(back.songs[0].pads[0].looping, "the wind loops");
+        assert!(back.songs[0].pads[0].toggle, "and a hit stops it");
         assert_eq!((back.songs[0].pads[0].fade_in, back.songs[0].pads[0].fade_out), (2.5, 1.5), "and its fades are kept");
         assert!(back.songs[1].pads.is_empty(), "the next song has its own pads");
         let _ = std::fs::remove_dir_all(&dir);

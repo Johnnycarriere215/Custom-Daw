@@ -2461,6 +2461,9 @@ error_templates! {
         "Pad {n} de {count} mapeado para a nota {note}: toque no próximo pad",
     "All {count} pads mapped" => "Todos os {count} pads mapeados",
     "Mapping stopped" => "Mapeamento parado",
+    "Start/stop" => "Iniciar/parar",
+    "A hit starts it and the next hit fades it out" =>
+        "Um toque inicia e o próximo faz o fade de saída",
     "Fade in" => "Fade de entrada",
     "Fade out" => "Fade de saída",
     "Seconds to fade in when the pad is hit" => "Segundos de fade ao tocar no pad",

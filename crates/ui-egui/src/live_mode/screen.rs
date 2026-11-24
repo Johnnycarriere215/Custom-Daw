@@ -291,7 +291,7 @@ fn pads(app: &mut SoundApp, ui: &mut Ui, act: &mut Option<Act>) {
             return;
         }
         ui.horizontal(|ui| {
-            for label in ["Note", "Pad", "Sound", "Level", "Loop", "Fade in", "Fade out", ""] {
+            for label in ["Note", "Pad", "Sound", "Level", "Loop", "Start/stop", "Fade in", "Fade out", ""] {
                 ui.label(RichText::new(text(label)).font(regular(9.5)).color(t.text_dim));
                 ui.add_space(if label == "Sound" {
                     120.0
@@ -341,6 +341,16 @@ fn pads(app: &mut SoundApp, ui: &mut Ui, act: &mut Option<Act>) {
                 let mut looping = pad.looping;
                 if ui.checkbox(&mut looping, "").on_hover_text(text("Loops until the pad is hit again")).changed() {
                     pad.looping = looping;
+                    edited = true;
+                }
+                // Any sound can be held: a hit starts it, the next hit fades it out.
+                let mut toggle = pad.toggle;
+                if ui
+                    .checkbox(&mut toggle, "")
+                    .on_hover_text(text("A hit starts it and the next hit fades it out"))
+                    .changed()
+                {
+                    pad.toggle = toggle;
                     edited = true;
                 }
                 // The pad's own fades: in when it is hit, out once it is stopped.
@@ -585,6 +595,7 @@ fn apply(app: &mut SoundApp, act: Act) {
                     sound: wind,
                     gain_db: -6.0,
                     looping: true,
+                    toggle: true,
                     // A wind that fades in and out is what its pad is for.
                     fade_in: 2.0,
                     fade_out: 2.0,

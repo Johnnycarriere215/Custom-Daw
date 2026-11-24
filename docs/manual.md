@@ -313,6 +313,10 @@ tracks, transport and plugins are not involved at all. No session needs to be op
   **Level** trim, a **Loop** switch and its own **Fade in** and **Fade out**. Because every song
   carries its own pads, a sound that only exists to get from one song to the next lives in that
   song, in that setlist, and nowhere else.
+- **Start/stop** makes any sound behave like the wind's pad: a hit starts it and the next hit fades
+  it out, instead of the next hit starting it over. It is the setting for a one-shot you want to
+  hold under the song — a drone, a held chord, a texture — and it is on for every **Loop** pad
+  already, because a loop is played the same way.
 - **Fade in** is how long a pad takes to reach full level after a hit, in seconds; **Fade out** is
   how long it takes to die away once it is stopped — the second hit on a **Loop** pad, the end of a
   one-shot's recording, or **Stop all**. The default 0.002 s and 0.008 s are just enough that a
@@ -335,9 +339,11 @@ tracks, transport and plugins are not involved at all. No session needs to be op
   already written; the last pad takes the set live again, so mapping never cuts off what is
   sounding in between. Use it after a bank change or a transpose, which move every pad to another
   note at once.
-- **Add wind loop** puts one long, synthesised wind on the next free note, already looping and
-  already fading in and out over two seconds. Hit that pad once and the wind rises under the song
-  until you hit it again, when it dies away instead of stopping dead.
+- **Add wind loop** puts one long, synthesised wind on the next free note, already looping, already
+  set to start and stop on a hit, and already fading in and out over two seconds. Hit that pad once
+  and the wind rises under the song until you hit it again, when it dies away instead of stopping
+  dead. Those seconds are the pad's own **Fade in** and **Fade out**: change them and the same pad
+  creeps in over four seconds, or over a quarter of one.
 - **Take live** puts the selected song on the output; **Stop all** releases everything. Leaving
   **Live** hands the output back to the session. The **last note** readout shows what the player
   heard last, so you can see a pad arrive before you trust the mapping.

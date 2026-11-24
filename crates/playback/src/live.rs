@@ -52,6 +52,9 @@ pub struct LivePad {
     pub gain_db: f32,
     /// Loops until the pad is hit again (the wind), instead of playing once.
     pub looping: bool,
+    /// A hit starts the pad and the next hit fades it out, whatever the recording does at its end:
+    /// a one-shot that is held under the song until the pad is hit again.
+    pub toggle: bool,
     /// Seconds the pad takes to reach full level after a hit: its fade in.
     pub fade_in: f32,
     /// Seconds it takes to die away once it is stopped: the next hit on a looping pad, the end of
@@ -69,6 +72,7 @@ impl LivePad {
             looping: false,
             fade_in: FADE_IN_MS / 1000.0,
             fade_out: FADE_OUT_MS / 1000.0,
+            toggle: false,
         }
     }
 
@@ -183,15 +187,16 @@ impl LiveMixer {
         self.set.as_ref()
     }
 
-    /// A pad was hit. A looping pad toggles: the wind starts on the first hit and stops on the
-    /// next. One-shot pads always start, however often they are hit.
+    /// A pad was hit. A pad that holds (`toggle`, and every looping pad) starts on the first hit
+    /// and fades out on the next one, whatever its recording does at its end: the wind, and any
+    /// one-shot set to be held under the song. Other one-shot pads always start again.
     pub(crate) fn note_on(&mut self, note: u8, velocity: u8) {
         let sr = self.sr;
         let Some(set) = self.set.clone() else { return };
         let Some(pad) = set.pad(note).cloned() else { return };
         let Some(sound) = pad.sound.clone() else { return };
-        if pad.looping && self.voices.iter().any(|v| v.note == note && v.looping && !v.stopping) {
-            for v in self.voices.iter_mut().filter(|v| v.note == note && v.looping) {
+        if (pad.toggle || pad.looping) && self.voices.iter().any(|v| v.note == note && !v.stopping) {
+            for v in self.voices.iter_mut().filter(|v| v.note == note) {
                 v.stopping = true;
             }
             return;
@@ -376,6 +381,31 @@ mod tests {
             m.next_frame();
         }
         assert_eq!(m.voices(), 0, "gone once the fade is over");
+    }
+
+    /// Any one-shot can be held the same way a loop is: a hit starts it, the next hit fades it out
+    /// instead of retriggering it.
+    #[test]
+    fn a_one_shot_set_to_start_and_stop_latches() {
+        let mut m = LiveMixer::default();
+        // A second long: far longer than the hits below, so its own end is not what silences it.
+        let held = LivePad { toggle: true, fade_in: 0.002, fade_out: 0.05, ..pad(50, sound(48_000.0, 48_000, 0.5), false, 0.0) };
+        m.set(Some(set(vec![held])), 48_000.0);
+        m.note_on(50, 127);
+        for _ in 0..1_000 {
+            m.next_frame();
+        }
+        assert_eq!(m.voices(), 1, "it is held under the song, not left to end");
+        m.note_on(50, 127);
+        let mut audible = 0.0f32;
+        for _ in 0..1_000 {
+            audible = audible.max(m.next_frame().0.abs());
+        }
+        assert!(audible > 0.0, "the next hit is a fade, not a cut");
+        for _ in 0..3_000 {
+            m.next_frame();
+        }
+        assert_eq!(m.voices(), 0, "and it is gone once the fade is over");
     }
 
     /// A song change stops the last song's loops: the wind of song one does not play through

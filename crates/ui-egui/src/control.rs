@@ -466,7 +466,7 @@ fn handle(app: &mut SoundApp, ctx: &egui::Context, req: &ControlRequest) -> Opti
             "song": app.live.song,
             "pads": app.live.song().map(|s| s.pads.iter().map(|p| json!({
                 "note": p.note, "name": p.name, "sound": p.sound,
-                "gain_db": p.gain_db, "looping": p.looping,
+                "gain_db": p.gain_db, "looping": p.looping, "toggle": p.toggle,
                 "fade_in": p.fade_in, "fade_out": p.fade_out,
             })).collect::<Vec<_>>()).unwrap_or_default(),
             "staged": app.live.staged,
@@ -500,6 +500,7 @@ fn handle(app: &mut SoundApp, ctx: &egui::Context, req: &ControlRequest) -> Opti
             let name = p.get("name").and_then(Value::as_str).map(str::to_owned);
             let gain = p.get("gain_db").and_then(Value::as_f64).map(|g| g as f32);
             let looping = p.get("looping").and_then(Value::as_bool);
+            let toggle = p.get("toggle").and_then(Value::as_bool);
             let fade_in = p.get("fade_in").and_then(Value::as_f64).map(|f| f as f32);
             let fade_out = p.get("fade_out").and_then(Value::as_f64).map(|f| f as f32);
             let note = match note {
@@ -532,6 +533,9 @@ fn handle(app: &mut SoundApp, ctx: &egui::Context, req: &ControlRequest) -> Opti
             if let Some(looping) = looping {
                 pad.looping = looping;
             }
+            if let Some(toggle) = toggle {
+                pad.toggle = toggle;
+            }
             if let Some(fade) = fade_in {
                 pad.fade_in = fade.clamp(0.0, 10.0);
             }
@@ -559,6 +563,7 @@ fn handle(app: &mut SoundApp, ctx: &egui::Context, req: &ControlRequest) -> Opti
                 sound: wind,
                 gain_db: -8.0,
                 looping: true,
+                toggle: true,
                 fade_in: 2.0,
                 fade_out: 2.0,
             });

@@ -179,7 +179,7 @@ impl Shared {
     /// UI and never misses a frame's worth of audio.
     fn push_live_note(&self, note: u8) {
         let bytes = u64::from(note);
-        let _ = self.live_notes.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |packed| {
+        let _ = self.live_notes.try_update(Ordering::Relaxed, Ordering::Relaxed, |packed| {
             let count = (packed >> 56) as u32;
             let kept = packed & 0x00FF_FFFF_FFFF_FFFF;
             Some(if count >= Self::LIVE_NOTE_SLOTS {
