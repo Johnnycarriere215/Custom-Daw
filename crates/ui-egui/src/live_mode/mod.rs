@@ -24,6 +24,10 @@ pub const EXTENSION: &str = "dawlive";
 /// The note a new pad offers first: the first pad of most controllers.
 pub const FIRST_NOTE: u8 = 36;
 
+/// The song the wind's variations are put on pads in, so they can be compared on the controller
+/// without touching the song that is played.
+pub const WIND_SONG: &str = "Wind tests";
+
 /// The fades a pad starts with, in seconds: just enough that a hit has no click in it.
 pub const DEFAULT_FADE_IN: f32 = 0.002;
 pub const DEFAULT_FADE_OUT: f32 = 0.008;
@@ -282,6 +286,35 @@ impl LiveState {
         self.show.songs.insert((self.song + 1).min(self.show.songs.len()), LiveSong { name, ..LiveSong::default() });
         self.song = (self.song + 1).min(self.show.songs.len() - 1);
         self.touch();
+    }
+
+    /// A song of its own for the wind's variations, with one on each of the controller's first three
+    /// pads, looping and set to start and stop on a hit. The song is made once and kept up to date:
+    /// the song that is played is not touched, and nothing is selected or staged by asking.
+    pub fn wind_song(&mut self, sounds: &[(&'static wind::Flavour, PathBuf)]) -> usize {
+        let notes: [u8; 3] = [40, 41, 42];
+        let pads: Vec<LivePadSpec> = sounds
+            .iter()
+            .zip(notes)
+            .map(|((flavour, path), note)| LivePadSpec {
+                note,
+                name: flavour.label.to_owned(),
+                sound: path.to_string_lossy().to_string(),
+                gain_db: 0.0,
+                looping: true,
+                toggle: true,
+                fade_in: 1.0,
+                fade_out: 1.0,
+            })
+            .collect();
+        self.touch();
+        if let Some(index) = self.show.songs.iter().position(|s| s.name == WIND_SONG) {
+            self.show.songs[index].pads = pads;
+            return index;
+        }
+        let index = (self.song + 1).min(self.show.songs.len());
+        self.show.songs.insert(index, LiveSong { name: WIND_SONG.to_owned(), pads, ..LiveSong::default() });
+        index
     }
 
     /// A fresh pad on the song in front, on the first note that is still free. Pads keep the order
@@ -581,6 +614,39 @@ mod tests {
         assert_eq!(state.song().unwrap().pads.len(), 1);
         state.song = 0;
         assert_eq!(state.song().unwrap().pads.len(), 2, "the first song is untouched");
+        std::fs::remove_dir_all(state.dir.unwrap()).ok();
+    }
+
+    /// The wind's variations get a song of their own, once, and the song that is played is left
+    /// exactly as it was, so they can be compared on the controller.
+    #[test]
+    fn the_wind_variations_get_their_own_song() {
+        let mut state = LiveState::default();
+        state.dir = Some(scratch("wind-song"));
+        state.show = LiveShow {
+            name: "S".into(),
+            songs: vec![LiveSong {
+                name: "Mine".into(),
+                pads: vec![LivePadSpec { note: 40, sound: "kick.wav".into(), ..LivePadSpec::default() }],
+                ..LiveSong::default()
+            }],
+        };
+        let sounds: Vec<(&'static wind::Flavour, PathBuf)> =
+            wind::FLAVOURS.iter().map(|f| (f, PathBuf::from(format!("{}.wav", f.file)))).collect();
+        let index = state.wind_song(&sounds);
+        assert_eq!(index, 1, "after the song in front");
+        assert_eq!(state.show.songs.len(), 2);
+        assert_eq!(state.show.songs[0].pads.len(), 1, "the song that is played is untouched");
+        assert_eq!(state.show.songs[0].pads[0].sound, "kick.wav");
+        let pads = &state.show.songs[1].pads;
+        assert_eq!(state.show.songs[1].name, WIND_SONG);
+        assert_eq!(pads.len(), 3);
+        assert_eq!(pads.iter().map(|p| p.note).collect::<Vec<_>>(), vec![40, 41, 42], "the first three pads");
+        assert_eq!(pads.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), vec!["Calmer", "Deeper", "More air"]);
+        assert!(pads.iter().all(|p| p.looping && p.toggle), "each is held by a hit");
+        assert!(pads.iter().all(|p| p.sound.ends_with(".wav")));
+        assert_eq!(state.wind_song(&sounds), 1, "asked for again, it is the same song");
+        assert_eq!(state.show.songs.len(), 2, "and not a second one");
         std::fs::remove_dir_all(state.dir.unwrap()).ok();
     }
 

@@ -584,6 +584,18 @@ fn handle(app: &mut SoundApp, ctx: &egui::Context, req: &ControlRequest) -> Opti
                 Err(e) => err(&e),
             }
         }
+        // The wind's variations on pads, in a song of their own: compare them from the controller.
+        "live.wind_song" => {
+            let Some(dir) = app.live.dir.clone() else { return Some(err("Live has no folder yet")) };
+            let made = match crate::live_mode::wind::variants(&dir) {
+                Ok(made) => made,
+                Err(e) => return Some(err(&e)),
+            };
+            let index = app.live.wind_song(&made);
+            app.live.autosave();
+            let song = &app.live.show.songs[index];
+            ok(json!({"song": index, "name": song.name, "pads": song.pads.len()}))
+        }
         "live.learn" => {
             let index = p.get("pad").and_then(Value::as_u64).unwrap_or(0) as usize;
             app.learn_pad(index);

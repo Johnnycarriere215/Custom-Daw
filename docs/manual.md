@@ -345,12 +345,13 @@ tracks, transport and plugins are not involved at all. No session needs to be op
   set to start and stop on a hit, and already fading in and out over two seconds. It is made to sit
   under a song rather than to be listened to on its own: a low body with a wide band of moving air
   over it and only a little of the top kept, so it gusts and swells like a storm heard from a
-  window rather than whistling — nothing in it rings at a pitch. Hit that pad once and the storm
-  rises under the song until you hit it again, when it dies away instead of stopping dead. Those
-  seconds are the pad's own **Fade in** and **Fade out**: change them and the same pad creeps in
-  over four seconds, or over a quarter of one. The recording is made once and then kept; when the
-  built-in wind itself changes, an older one is remade on the next launch, so a show built on it
-  hears the new storm.
+  window rather than whistling — nothing in it rings at a pitch. Under it, quietly, is a whoosh of
+  its own: wind right at the ear, fluttering like broken-up air, crossing from the right ear to the
+  left and back over the loop. Hit that pad once and the storm rises under the song until you hit
+  it again, when it dies away instead of stopping dead. Those seconds are the pad's own **Fade in**
+  and **Fade out**: change them and the same pad creeps in over four seconds, or over a quarter of
+  one. The recording is made once and then kept; when the built-in wind itself changes, an older one
+  is remade on the next launch, so a show built on it hears the new storm.
 - **Wind variations** — three more recordings are made in the same `Live` folder, to compare by ear:
   **Calmer** (darker, further away and quieter), **Deeper** (more weight low down) and **More air**
   (the same weight with more of the cold moving over it). Press one and it plays over the output on
@@ -358,7 +359,9 @@ tracks, transport and plugins are not involved at all. No session needs to be op
   is never overwritten. Each carries a quiet whoosh of its own that crosses from the right ear to
   the left, so the storm moves instead of sitting in the middle. The files are `wind-calm.wav`,
   `wind-deep.wav` and `wind-air.wav`, so any of them can also be given to a pad with **Choose a
-  file…** when one of them is the one you want on stage.
+  file…** when one of them is the one you want on stage. The same three are also put on the first
+  three pads of a song of their own, **Wind tests**, in the setlist: select it, take it live, and
+  hit those three pads to compare them on the controller. Your own song is left exactly as it is.
 - **Take live** puts the selected song on the output; **Stop all** releases everything. Leaving
   **Live** hands the output back to the session. The **last note** readout shows what the player
   heard last, so you can see a pad arrive before you trust the mapping.

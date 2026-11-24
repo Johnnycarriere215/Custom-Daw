@@ -8,10 +8,12 @@
 //! that loops it can play for a whole song without a click. The file is written once and then it is
 //! an ordinary sample like any other.
 //!
+//! Under every one of them is a quieter whoosh of its own: wind right at the ear, fluttering as
+//! turbulence does, crossing from the right ear to the left and back over the loop.
+//!
 //! Beside the wind its pads play, there are a few variations ([`FLAVOURS`]) in their own files: the
 //! same storm calmer and further away, deeper and heavier, and with more air. They are made to be
-//! compared by ear — each one also carries a quiet whoosh of its own, wind right at the ear that
-//! crosses from the right to the left — and nothing that uses the wind is changed by making them.
+//! compared by ear, and nothing that uses the wind is changed by making them.
 
 use std::path::{Path, PathBuf};
 
@@ -25,7 +27,7 @@ const FADE_SECONDS: f32 = 2.0;
 pub const FILE: &str = "wind.wav";
 /// Which wind the recording holds. Bumped when the sound itself changes, so a machine that already
 /// has an older wind makes this one instead of keeping it.
-const VERSION: &str = "snowstorm-3";
+const VERSION: &str = "snowstorm-4";
 /// Where [`VERSION`] is kept, beside the recording.
 const STAMP: &str = "wind.version";
 /// The variations' own stamp, and its version.
@@ -88,7 +90,9 @@ pub const WIND: Flavour = Flavour {
     drift: 9.0,
     floor: 0.30,
     level: 0.30,
-    pan: 0.0,
+    // The whoosh at the ear is in the wind itself too, well under it: the storm it was before, with
+    // air crossing from the right to the left behind it.
+    pan: 0.22,
     spread: 1.0,
 };
 
@@ -422,6 +426,8 @@ mod tests {
         }
         let low = rms_of(low_energy, samples.len());
         let high = rms_of(high_energy, samples.len());
+        // The whoosh at the ear is in it too, and stays under it.
+        assert!(super::WIND.pan > 0.0 && super::WIND.pan < 0.30, "the wind carries the whoosh: {}", super::WIND.pan);
         assert!(low > high * 3.0, "bassy: {low} down low against {high} up top");
         assert!(high < total * 0.25, "and not screechy: {high} up top of {total} in all");
         let window = RATE as usize / 2;
