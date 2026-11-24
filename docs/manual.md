@@ -325,7 +325,9 @@ tracks, transport and plugins are not involved at all. No session needs to be op
 - **Pads keep the order you put them in**, top to bottom: that is the order **Map pads** walks them
   in, so arrange the rows the way the controller's pads are laid out.
 - **Choose a pad's sound** from your sound library (**Sounds**) or with **Choose a file…** for any
-  WAV, AIFF, FLAC, MP3 or OGG on disk. **Play** auditions it.
+  WAV, AIFF, FLAC, MP3 or OGG on disk. **Play** auditions it. A pad you have put on stage takes
+  the new recording at once, from the very next hit; the song keeps its level and its fades, and a
+  pad that is sounding right now is left alone until it is played again.
 - **Controller** — the song remembers the controller it was built on, by name. Notes are mapped by
   note, so any controller plays the pads while the named one is unplugged: build the show at home,
   plug the pad in at the venue, and it answers the same notes.
@@ -340,10 +342,15 @@ tracks, transport and plugins are not involved at all. No session needs to be op
   sounding in between. Use it after a bank change or a transpose, which move every pad to another
   note at once.
 - **Add wind loop** puts one long, synthesised wind on the next free note, already looping, already
-  set to start and stop on a hit, and already fading in and out over two seconds. Hit that pad once
-  and the wind rises under the song until you hit it again, when it dies away instead of stopping
-  dead. Those seconds are the pad's own **Fade in** and **Fade out**: change them and the same pad
-  creeps in over four seconds, or over a quarter of one.
+  set to start and stop on a hit, and already fading in and out over two seconds. It is made to sit
+  under a song rather than to be listened to on its own: a low body with a wide band of moving air
+  over it and only a little of the top kept, so it gusts and swells like a storm heard from a
+  window rather than whistling — nothing in it rings at a pitch. Hit that pad once and the storm
+  rises under the song until you hit it again, when it dies away instead of stopping dead. Those
+  seconds are the pad's own **Fade in** and **Fade out**: change them and the same pad creeps in
+  over four seconds, or over a quarter of one. The recording is made once and then kept; when the
+  built-in wind itself changes, an older one is remade on the next launch, so a show built on it
+  hears the new storm.
 - **Take live** puts the selected song on the output; **Stop all** releases everything. Leaving
   **Live** hands the output back to the session. The **last note** readout shows what the player
   heard last, so you can see a pad arrive before you trust the mapping.
