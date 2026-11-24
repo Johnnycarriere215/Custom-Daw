@@ -342,12 +342,12 @@ tracks, transport and plugins are not involved at all. No session needs to be op
   sounding in between. Use it after a bank change or a transpose, which move every pad to another
   note at once.
 - **Add wind loop** puts one long, synthesised wind on the next free note, already looping, already
-  set to start and stop on a hit, and already fading in and out over two seconds. It is made to sit
+  set to start and stop on a hit, and already fading in over three and a half seconds and out over four
+  and a half. It is made to sit
   under a song rather than to be listened to on its own: a low body with a wide band of moving air
   over it and only a little of the top kept, so it gusts and swells like a storm heard from a
   window rather than whistling — nothing in it rings at a pitch. Under it, quietly, is a whoosh of
-  its own: wind right at the ear, fluttering like broken-up air with a scratch of hiss over it,
-  crossing from the right ear to the
+  its own: wind right at the ear, fluttering like broken-up air, crossing from the right ear to the
   left and back over the loop. Hit that pad once and the storm rises under the song until you hit
   it again, when it dies away instead of stopping dead. Those seconds are the pad's own **Fade in**
   and **Fade out**: change them and the same pad creeps in over four seconds, or over a quarter of

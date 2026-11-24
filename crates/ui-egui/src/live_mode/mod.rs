@@ -303,8 +303,8 @@ impl LiveState {
                 gain_db: 0.0,
                 looping: true,
                 toggle: true,
-                fade_in: 1.0,
-                fade_out: 1.0,
+                fade_in: 2.5,
+                fade_out: 3.5,
             })
             .collect();
         self.touch();

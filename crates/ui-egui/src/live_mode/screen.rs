@@ -637,9 +637,10 @@ fn apply(app: &mut SoundApp, act: Act) {
                     gain_db: -6.0,
                     looping: true,
                     toggle: true,
-                    // A wind that fades in and out is what its pad is for.
-                    fade_in: 2.0,
-                    fade_out: 2.0,
+                    // A wind that fades in and out is what its pad is for, and a storm takes its
+                    // time coming up and going away.
+                    fade_in: 3.5,
+                    fade_out: 4.5,
                 });
                 app.live.touch();
             }
