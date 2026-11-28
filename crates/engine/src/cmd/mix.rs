@@ -601,8 +601,8 @@ fn curve_lane(e: &mut Engine, p: &Value) -> Result<Value> {
             for i in 1..lane.points.len() - 1 {
                 let prev_gap = lane.points[cur_end].at - lane.points[cur_end - 1].at;
                 let new_gap = lane.points[i + 1].at - lane.points[i].at;
-                let extends =
-                    prev_gap > 0 && new_gap <= RUN_GAP && new_gap >= (prev_gap as f64 * 0.5) as i64 && new_gap <= (prev_gap as f64 * 2.0) as i64;
+                let ratio = if prev_gap > 0 { new_gap as f64 / prev_gap as f64 } else { f64::INFINITY };
+                let extends = prev_gap > 0 && new_gap <= RUN_GAP && ratio >= 0.5 && ratio <= 2.0;
                 if extends {
                     cur_end = i + 1;
                 } else {
