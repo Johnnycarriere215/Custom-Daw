@@ -19,6 +19,8 @@ pub struct MidiEditorState {
     pub clip: Option<ClipId>,
     /// Rubber-band selection start (screen position).
     pub band: Option<egui::Pos2>,
+    /// The lane under the roll: `None` shows velocities, `Some(cc)` a MIDI controller.
+    pub lane: Option<u8>,
 }
 
 impl MidiEditorState {
@@ -81,6 +83,8 @@ struct Roll<'a> {
     scroll: f32,
     grid_ticks: i64,
     rows: i32,
+    /// Pitch classes of the session's key at the clip's start, for scale highlighting.
+    scale: Option<[bool; 12]>,
 }
 
 impl Roll<'_> {
@@ -122,10 +126,12 @@ pub fn show(app: &mut SoundApp, ui: &mut Ui) {
     ui.painter().rect_filled(full, 0.0, t.panel_bg);
     let header = Rect::from_min_size(full.min, vec2(full.width(), 22.0));
     ui.painter().rect_filled(header, 0.0, t.panel_bg2);
+    // A track that plays a kit gets the step grid, so the pane says which editor it is.
+    let drum = target_clip(app).is_some_and(|cid| app.engine.session().find_clip(cid).is_some_and(|(track, _)| crate::daw::plays_kit(app, track)));
     ui.painter().text(
         pos2(header.min.x + 8.0, header.center().y),
         Align2::LEFT_CENTER,
-        crate::localization::text("MIDI EDITOR"),
+        crate::localization::text(if drum { "DRUM EDITOR" } else { "MIDI EDITOR" }),
         bold(11.5),
         t.header_text,
     );
@@ -136,7 +142,7 @@ pub fn show(app: &mut SoundApp, ui: &mut Ui) {
     let Some((track, clip)) = app.engine.session().find_clip(cid).map(|(t, c)| (t, c.clone())) else { return };
     let ClipContent::Midi { sequence } = &clip.content else { return };
     // A drum kit gets a step grid instead of a piano roll: one row per pad, a sixteenth per step.
-    if crate::daw::plays_kit(app, track) {
+    if drum {
         let len_ticks = {
             let s = app.engine.session();
             let sr = s.sample_rate;
@@ -145,6 +151,9 @@ pub fn show(app: &mut SoundApp, ui: &mut Ui) {
         crate::panels::drum_grid::show(app, ui, full, header, cid, track, len_ticks);
         return;
     }
+    // A second header row holds the note tools, so they stay clear of the clip description.
+    let tools = Rect::from_min_size(pos2(full.min.x, header.max.y), vec2(full.width(), 22.0));
+    ui.painter().rect_filled(tools, 0.0, t.panel_bg2);
     let track_color = app.engine.session().track(track).map_or([120, 120, 200], |t| t.color);
     ui.painter().text(
         pos2(header.min.x + 110.0, header.center().y),
@@ -159,12 +168,15 @@ pub fn show(app: &mut SoundApp, ui: &mut Ui) {
         t.text_dim,
     );
     let grid_ticks = grid_ticks_of(app);
-    midi_toolbar(app, ui, header, cid, grid_ticks);
     let s = app.engine.session_arc();
     let sr = s.sample_rate;
     let base_tick = s.tempo.samples_to_ticks(clip.start, sr);
     let len_ticks = (s.tempo.samples_to_ticks(clip.end(), sr) - base_tick).max(1);
-    let roll = Rect::from_min_max(pos2(full.min.x + KEY_W, header.max.y), pos2(full.max.x - 4.0, full.max.y - VEL_H - 4.0));
+    // Scale highlighting follows the key signature the clip starts in.
+    let key = s.key_signatures.iter().rev().find(|(at, _)| s.tempo.samples_to_ticks(*at, sr) <= base_tick).map(|(_, k)| k.clone());
+    let scale = key.as_deref().and_then(scale_pitches);
+    midi_toolbar(app, ui, tools, cid, grid_ticks, key.clone());
+    let roll = Rect::from_min_max(pos2(full.min.x + KEY_W, tools.max.y), pos2(full.max.x - 4.0, full.max.y - VEL_H - 4.0));
     let keys = Rect::from_min_max(pos2(full.min.x, roll.min.y), pos2(roll.min.x, roll.max.y));
     let vel = Rect::from_min_max(pos2(roll.min.x, roll.max.y + 4.0), pos2(roll.max.x, full.max.y - 2.0));
     // Vertical range: centre on the notes the first time.
@@ -181,7 +193,7 @@ pub fn show(app: &mut SoundApp, ui: &mut Ui) {
     app.midi.scroll = app.midi.scroll.clamp(0.0, (128.0 * ROW_H - roll.height()).max(0.0));
     let scroll = app.midi.scroll;
     let px_per_tick = roll.width() / len_ticks as f32;
-    let g = Roll { sequence, roll, keys, vel, px_per_tick, len_ticks, scroll, grid_ticks, rows };
+    let g = Roll { sequence, roll, keys, vel, px_per_tick, len_ticks, scroll, grid_ticks, rows, scale };
     let painter = ui.painter().with_clip_rect(roll.union(keys));
     draw_roll_background(&painter, &g);
     // Notes.
@@ -235,28 +247,70 @@ fn grid_ticks_of(app: &SoundApp) -> i64 {
     }
 }
 
-/// The header toolbar: whole-clip MIDI operations.
-fn midi_toolbar(app: &mut SoundApp, ui: &mut Ui, header: Rect, cid: ClipId, grid_ticks: i64) {
-    // Header toolbar: whole-clip MIDI operations.
-    let bar = Rect::from_min_max(pos2(header.max.x - 330.0, header.min.y + 1.0), pos2(header.max.x - 6.0, header.max.y - 1.0));
-    let mut tb = ui.new_child(egui::UiBuilder::new().max_rect(bar).layout(egui::Layout::right_to_left(egui::Align::Center)));
+/// The MIDI tools row: whole-clip note operations, humanize/ramp and the key scale highlighting follows.
+fn midi_toolbar(app: &mut SoundApp, ui: &mut Ui, tools: Rect, cid: ClipId, grid_ticks: i64, key: Option<String>) {
+    let mut tb = ui.new_child(
+        egui::UiBuilder::new().max_rect(tools.shrink2(vec2(6.0, 2.0))).layout(egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true)),
+    );
     tb.spacing_mut().item_spacing.x = 4.0;
-    let mut op: Option<(&str, serde_json::Value)> = None;
+    // `clips` applies to the whole clip through the Event operations; the note commands name it directly.
+    let mut op: Option<(&str, serde_json::Value, bool)> = None;
+    let selected = app.midi.selected.clone();
+    if tb.small_button(crate::localization::text("Quantize")).on_hover_text(crate::localization::text("Quantize to the grid")).clicked() {
+        op = Some(("event.quantize", json!({"grid": grid_ticks, "strength": 100}), true));
+    }
     if tb.small_button(crate::localization::text("Legato")).clicked() {
-        op = Some(("event.change_duration", json!({"legato": 0})));
+        op = Some(("event.change_duration", json!({"legato": 0}), true));
     }
     if tb.small_button(crate::localization::text("Vel −10")).clicked() {
-        op = Some(("event.change_velocity", json!({"add": -10})));
+        op = Some(("event.change_velocity", json!({"add": -10}), true));
     }
     if tb.small_button(crate::localization::text("Vel +10")).clicked() {
-        op = Some(("event.change_velocity", json!({"add": 10})));
+        op = Some(("event.change_velocity", json!({"add": 10}), true));
     }
-    if tb.small_button(crate::localization::text("Quantize")).on_hover_text(crate::localization::text("Quantize to the grid")).clicked() {
-        op = Some(("event.quantize", json!({"grid": grid_ticks, "strength": 100})));
+    if tb
+        .small_button(crate::localization::text("Ramp"))
+        .on_hover_text(crate::localization::text("Ramp the selected notes' velocity from the first to the last"))
+        .clicked()
+    {
+        op = Some(("midi.velocity_ramp", json!({"clip": cid.0, "indices": selected}), false));
     }
-    if let Some((id, mut p)) = op {
-        p["clips"] = json!([cid.0]);
+    if tb
+        .small_button(crate::localization::text("Humanize"))
+        .on_hover_text(crate::localization::text("Nudge the selected notes' timing and velocity"))
+        .clicked()
+    {
+        // A fresh seed each press, so pressing again varies the performance.
+        let seed = (tb.input(|i| i.time) * 1000.0) as u64;
+        op = Some(("midi.humanize", json!({"clip": cid.0, "indices": selected, "seed": seed}), false));
+    }
+    let label = match &key {
+        Some(k) => crate::localized_format!("Key: {key}", key = k),
+        None => crate::localization::text("Key: none").into(),
+    };
+    let mut chosen: Option<String> = None;
+    tb.menu_button(label, |ui| {
+        for (mode, name) in [("major", "Major"), ("minor", "Minor")] {
+            ui.menu_button(crate::localization::text(name), |ui| {
+                for root in ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"] {
+                    if ui.button(root).clicked() {
+                        chosen = Some(format!("{root} {mode}"));
+                    }
+                }
+            });
+        }
+    })
+    .response
+    .on_hover_text(crate::localization::text("Highlight the rows in the session's key"));
+    if let Some((id, mut p, clips)) = op {
+        if clips {
+            p["clips"] = json!([cid.0]);
+        }
         let _ = app.run(id, p);
+    }
+    if let Some(k) = chosen {
+        let at = app.engine.session().find_clip(cid).map(|(_, c)| c.start).unwrap_or(0);
+        let _ = app.run("event.add_key_change", json!({"key": k, "at": at}));
     }
 }
 
@@ -269,9 +323,19 @@ fn draw_roll_background(painter: &egui::Painter, g: &Roll<'_>) {
         let pitch = top - r;
         let y = g.y_of(pitch);
         let row = Rect::from_min_size(pos2(roll.min.x, y), vec2(roll.width(), ROW_H));
+        // Rows in the session's key are tinted over the black/white pattern, so the scale reads at a
+        // glance while the octave pattern still does.
+        let in_key = g.scale.is_some_and(|s| s[pitch.rem_euclid(12) as usize]);
         painter.rect_filled(row, 0.0, if is_black(pitch) { Color32::from_rgb(30, 30, 32) } else { Color32::from_rgb(40, 40, 42) });
+        if in_key {
+            painter.rect_filled(row, 0.0, Color32::from_rgba_unmultiplied(96, 158, 255, 22));
+        }
         let key = Rect::from_min_size(pos2(keys.min.x, y), vec2(KEY_W - 2.0, ROW_H - 1.0));
         painter.rect_filled(key, 1.0, if is_black(pitch) { Color32::from_rgb(20, 20, 20) } else { Color32::from_rgb(225, 225, 225) });
+        if in_key {
+            let strip = Rect::from_min_max(pos2(key.max.x - 3.0, y + 1.0), pos2(key.max.x, y + ROW_H - 1.0));
+            painter.rect_filled(strip, 0.0, Color32::from_rgb(120, 170, 255));
+        }
         if pitch.rem_euclid(12) == 0 && (0..=127).contains(&pitch) {
             painter.text(
                 pos2(key.max.x - 3.0, key.center().y),
@@ -295,6 +359,43 @@ fn draw_roll_background(painter: &egui::Painter, g: &Roll<'_>) {
         );
         tick = tick.saturating_add(step);
     }
+}
+
+/// The pitch classes of the scale a key signature names, for example `"C major"` or `"A minor"`.
+/// Sharps and flats are both understood; anything but major or minor has no highlighting.
+pub fn scale_pitches(key: &str) -> Option<[bool; 12]> {
+    let lower = key.trim().to_ascii_lowercase();
+    let minor = lower.contains("minor");
+    if !minor && !lower.contains("major") {
+        return None;
+    }
+    let root = key.split_whitespace().next()?;
+    let mut chars = root.chars();
+    let base = match chars.next()?.to_ascii_uppercase() {
+        'C' => 0,
+        'D' => 2,
+        'E' => 4,
+        'F' => 5,
+        'G' => 7,
+        'A' => 9,
+        'B' => 11,
+        _ => return None,
+    };
+    let mut pc: i32 = base;
+    for c in chars {
+        match c {
+            '#' | '\u{266f}' => pc += 1,
+            'b' | '\u{266d}' => pc -= 1,
+            _ => return None,
+        }
+    }
+    let pc = pc.rem_euclid(12);
+    let steps: [i32; 7] = if minor { [0, 2, 3, 5, 7, 8, 10] } else { [0, 2, 4, 5, 7, 9, 11] };
+    let mut out = [false; 12];
+    for s in steps {
+        out[((pc + s).rem_euclid(12)) as usize] = true;
+    }
+    Some(out)
 }
 
 /// Closest lines the grid draws, in points.
@@ -498,28 +599,91 @@ fn note_keys(app: &mut SoundApp, ui: &mut Ui, g: &Roll<'_>, cid: ClipId, roll_id
     }
 }
 
-/// The velocity lane under the roll.
+/// The lane under the roll: note velocities, or a MIDI controller drawn as a curve.
 fn velocity_lane(app: &mut SoundApp, ui: &mut Ui, g: &Roll<'_>, cid: ClipId, base: Color32, label_x: f32) {
     let Roll { sequence, vel, .. } = *g;
-    let t = Tokens::current();
-    // Velocity lane.
     ui.painter().rect_filled(vel, 0.0, Color32::from_rgb(28, 28, 30));
-    ui.painter().text(pos2(label_x, vel.center().y), Align2::LEFT_CENTER, crate::localization::text("Velocity"), regular(10.0), t.text_dim);
+    // Lane picker in the key gutter: velocities, or one of the controllers a synth reads.
+    let gutter = Rect::from_min_max(pos2(label_x, vel.min.y), pos2(vel.min.x - 2.0, vel.max.y));
+    let mut gu = ui.new_child(egui::UiBuilder::new().max_rect(gutter).layout(egui::Layout::top_down(egui::Align::Min)));
+    gu.add_space(2.0);
+    gu.spacing_mut().button_padding.x = 2.0;
+    gu.menu_button(lane_short(app.midi.lane), |ui| {
+        ui.selectable_value(&mut app.midi.lane, None, crate::localization::text("Velocity"));
+        ui.selectable_value(&mut app.midi.lane, Some(1), crate::localization::text("Mod (CC 1)"));
+        ui.selectable_value(&mut app.midi.lane, Some(11), crate::localization::text("Expression (CC 11)"));
+        ui.selectable_value(&mut app.midi.lane, Some(64), crate::localization::text("Sustain (CC 64)"));
+        ui.selectable_value(&mut app.midi.lane, Some(7), crate::localization::text("Volume (CC 7)"));
+    });
     let vresp = ui.interact(vel, ui.scope_id().with(("vel", cid.0)), Sense::click_and_drag());
-    for (i, n) in sequence.notes.iter().enumerate() {
-        let x = g.x_of(n.start);
-        let h = (vel.height() - 4.0) * f32::from(n.velocity) / 127.0;
-        let col = if app.midi.selected.contains(&i) { Color32::WHITE } else { base };
-        ui.painter().line_segment([pos2(x + 1.0, vel.max.y - 2.0), pos2(x + 1.0, vel.max.y - 2.0 - h)], Stroke::new(3.0, col));
-        ui.painter().circle_filled(pos2(x + 1.0, vel.max.y - 2.0 - h), 2.5, col);
+    let Some(cc) = app.midi.lane else {
+        for (i, n) in sequence.notes.iter().enumerate() {
+            let x = g.x_of(n.start);
+            let h = (vel.height() - 4.0) * f32::from(n.velocity) / 127.0;
+            let col = if app.midi.selected.contains(&i) { Color32::WHITE } else { base };
+            ui.painter().line_segment([pos2(x + 1.0, vel.max.y - 2.0), pos2(x + 1.0, vel.max.y - 2.0 - h)], Stroke::new(3.0, col));
+            ui.painter().circle_filled(pos2(x + 1.0, vel.max.y - 2.0 - h), 2.5, col);
+        }
+        if (vresp.clicked() || vresp.dragged())
+            && let Some(p) = vresp.interact_pointer_pos()
+            && let Some((i, n)) = sequence.notes.iter().enumerate().min_by_key(|(_, n)| ((g.x_of(n.start) - p.x).abs() * 10.0) as i64)
+            && (g.x_of(n.start) - p.x).abs() < 8.0
+        {
+            let v = (((vel.max.y - 2.0 - p.y) / (vel.height() - 4.0)) * 127.0).round().clamp(1.0, 127.0) as i64;
+            let _ = app.engine.execute_merged("midi.note_edit", &json!({"clip": cid.0, "index": i, "velocity": v}), &format!("vel:{}", cid.0));
+        }
+        return;
+    };
+    controller_lane(app, ui, g, cid, cc, &vresp, base);
+}
+
+/// A MIDI controller lane: existing points joined as a step curve, drawn and erased with the pointer.
+fn controller_lane(app: &mut SoundApp, ui: &mut Ui, g: &Roll<'_>, cid: ClipId, cc: u8, resp: &egui::Response, base: Color32) {
+    let Roll { sequence, vel, .. } = *g;
+    let y_of = |v: i32| vel.max.y - 2.0 - (vel.height() - 4.0) * (v.clamp(0, 127) as f32 / 127.0);
+    let kind = soundcraft_midi::CtrlKind::Cc(cc);
+    let events: Vec<soundcraft_midi::CtrlEvent> = sequence.ctrls.iter().copied().filter(|c| c.kind == kind).collect();
+    let mut prev: Option<egui::Pos2> = None;
+    for e in &events {
+        let p = pos2(g.x_of(e.tick) + 1.0, y_of(e.value));
+        if let Some(q) = prev {
+            // Hold the last value until the next point, the way a controller behaves.
+            ui.painter().line_segment([q, pos2(p.x, q.y)], Stroke::new(1.5, base));
+            ui.painter().line_segment([pos2(p.x, q.y), p], Stroke::new(1.5, base));
+        }
+        ui.painter().circle_filled(p, 2.5, base);
+        prev = Some(p);
     }
-    if (vresp.clicked() || vresp.dragged())
-        && let Some(p) = vresp.interact_pointer_pos()
-        && let Some((i, n)) = sequence.notes.iter().enumerate().min_by_key(|(_, n)| ((g.x_of(n.start) - p.x).abs() * 10.0) as i64)
-        && (g.x_of(n.start) - p.x).abs() < 8.0
+    if (resp.clicked() || resp.dragged())
+        && let Some(p) = resp.interact_pointer_pos()
+        && vel.contains(p)
     {
-        let v = (((vel.max.y - 2.0 - p.y) / (vel.height() - 4.0)) * 127.0).round().clamp(1.0, 127.0) as i64;
-        let _ = app.engine.execute_merged("midi.note_edit", &json!({"clip": cid.0, "index": i, "velocity": v}), &format!("vel:{}", cid.0));
+        let value = (((vel.max.y - 2.0 - p.y) / (vel.height() - 4.0)) * 127.0).round().clamp(0.0, 127.0) as i64;
+        let tick = g.snap((p.x - vel.min.x) / g.px_per_tick).max(0);
+        let _ = app.engine.execute_merged(
+            "midi.cc_set",
+            &json!({"clip": cid.0, "cc": cc, "tick": tick, "value": value}),
+            &format!("cc:{}:{}", cid.0, cc),
+        );
+    }
+    if resp.secondary_clicked()
+        && let Some(p) = resp.interact_pointer_pos()
+        && let Some(e) = events.iter().min_by_key(|e| ((g.x_of(e.tick) + 1.0 - p.x).abs() * 10.0) as i64)
+        && (g.x_of(e.tick) + 1.0 - p.x).abs() < 8.0
+    {
+        let _ = app.run("midi.cc_delete", json!({"clip": cid.0, "cc": cc, "tick": e.tick}));
+    }
+}
+
+/// The lane picker's short label, which has to fit the key gutter.
+fn lane_short(lane: Option<u8>) -> String {
+    match lane {
+        None => crate::localization::text("Vel").into(),
+        Some(1) => crate::localization::text("Mod").into(),
+        Some(11) => crate::localization::text("Expr").into(),
+        Some(64) => crate::localization::text("Sust").into(),
+        Some(7) => crate::localization::text("Vol").into(),
+        Some(n) => format!("CC {n}"),
     }
 }
 
@@ -554,5 +718,23 @@ mod tests {
         assert!(st.selected.is_empty());
         assert!(st.drag.is_none() && st.band.is_none());
         assert_eq!(st.clip, Some(ClipId(2)));
+        assert_eq!(st.lane, None, "the lane picker survives a clip change");
+    }
+
+    #[test]
+    fn a_key_signature_gives_the_rows_to_highlight() {
+        let c_major = scale_pitches("C major").unwrap();
+        let in_scale: Vec<usize> = (0..12).filter(|p| c_major[*p]).collect();
+        assert_eq!(in_scale, [0, 2, 4, 5, 7, 9, 11]);
+        let a_minor = scale_pitches("A minor").unwrap();
+        let in_scale: Vec<usize> = (0..12).filter(|p| a_minor[*p]).collect();
+        assert_eq!(in_scale, [0, 2, 4, 5, 7, 9, 11], "A minor has the notes of C major");
+        // Flats name the same rows as their sharps, and the root moves the whole scale.
+        assert_eq!(scale_pitches("Bb major"), scale_pitches("A# major"));
+        assert!(scale_pitches("F# major").unwrap()[6]);
+        assert!(!scale_pitches("F# major").unwrap()[7]);
+        assert!(scale_pitches("D minor").unwrap()[5], "F natural in D minor");
+        assert_eq!(scale_pitches("no key"), None);
+        assert_eq!(scale_pitches("H major"), None);
     }
 }
