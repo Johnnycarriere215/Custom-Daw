@@ -42,6 +42,9 @@ impl SoundApp {
                 if id == "track.clear_clip_indicators" {
                     self.meters.values_mut().chain([&mut self.main_meter]).for_each(|m| m.clip = false);
                 }
+                if id.starts_with("session.save") {
+                    self.ui.status = saved_status(&v);
+                }
                 Ok(v)
             }
             Err(e) => {
@@ -50,5 +53,39 @@ impl SoundApp {
                 Err(e.to_string())
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{Services, SoundApp};
+    use serde_json::json;
+
+    /// A save says where it went, so it is never silent.
+    #[test]
+    fn a_save_reports_the_file_it_wrote() {
+        let dir = std::env::temp_dir().join(format!("soundcraft-saved-status-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("Song.scraft");
+        let mut app = SoundApp::new(soundcraft_engine::Engine::default(), None, Services::default());
+        app.run("session.save_as", json!({"path": path.to_string_lossy()})).unwrap();
+        let status = app.ui.status.clone();
+        assert!(status.contains("Song.scraft"), "{status}");
+        assert!(status.contains("Song"), "{status}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// What the status line says after a save: the name it was saved under, the file it went to and
+/// any audio written beside it, so a save is never silent.
+fn saved_status(v: &Value) -> String {
+    let raw = v.get("path").and_then(Value::as_str).unwrap_or_default();
+    let file = soundcraft_engine::io::session_file(raw);
+    let name = file.file_stem().and_then(std::ffi::OsStr::to_str).unwrap_or(raw);
+    let path = file.display().to_string();
+    match v.get("audio_files_written").and_then(Value::as_u64).unwrap_or(0) {
+        0 => crate::localized_format!("Saved “{name}” to {path}", name = name, path = path),
+        1 => crate::localized_format!("Saved “{name}” to {path} (1 new audio file)", name = name, path = path),
+        n => crate::localized_format!("Saved “{name}” to {path} ({n} new audio files)", name = name, path = path, n = n),
     }
 }

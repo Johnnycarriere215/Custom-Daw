@@ -81,7 +81,7 @@ fn save_in_the_question_saves_before_closing() {
         other => panic!("expected Save As, got {other:?}"),
     }
     steps(&mut h);
-    click(&mut h, "OK");
+    click(&mut h, "Save");
     assert!(h.state().engine.session().tracks.is_empty());
 
     h.state_mut().run("session.open", json!({"path": path})).unwrap();
@@ -161,7 +161,7 @@ fn save_in_the_question_saves_before_opening_a_session_read_in_the_browser() {
         other => panic!("expected Save As, got {other:?}"),
     }
     steps(&mut h);
-    click(&mut h, "OK");
+    click(&mut h, "Save");
     assert!(h.state().engine.session().tracks.is_empty());
     h.state_mut().run("session.open", json!({"path": path})).unwrap();
     assert!(h.state().engine.session().track_by_name("Kick").unwrap().mixer.mute);

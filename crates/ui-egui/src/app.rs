@@ -188,6 +188,10 @@ impl SoundApp {
         crate::control::expire_gestures(self);
         crate::control::drain(self, ctx);
         self.note_recent_session();
+        // Path prompts start where sessions are kept: the open session's folder, else the most
+        // recent one's (so Save As comes back there after a restart).
+        let last = self.engine.path.clone().or_else(|| self.ui.recent_sessions.first().cloned());
+        self.dialogs.remember_dir(last.as_deref());
         self.apply_editor_edits();
         // Live's pad hits, Learn and Map, once a tick: a covered window runs no UI pass, and
         // mapping a controller must not stall because the screen is behind another window.

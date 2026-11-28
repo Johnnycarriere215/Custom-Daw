@@ -19,7 +19,7 @@ mod strip_silence;
 use audiosuite::SPEED_RAMP_CHOICES;
 use audiosuite::audiosuite_window;
 pub use files::{NotUnicode, ask_to_save, open_path, open_session_bytes, run_or_ask, takes_path, unicode};
-use files::{OPEN_PENDING, default_dir, open_pending_session, path_dialog};
+use files::{OPEN_PENDING, default_dir, open_pending_session, outer_dir, path_dialog};
 use strip_silence::{AUTO_NAME_LABELS, STRIP_NAME_LABELS, StripRectangles, StripValues, auto_rename_action, strip_name_fields, strip_silence_action};
 pub use strip_silence::{StripRects, strip_silence_rectangles};
 
@@ -84,9 +84,33 @@ pub struct Dialogs {
     strip_rectangles: StripRectangles,
     /// True while a dialog was drawn on the previous frame.
     shown: bool,
+    /// The folder sessions are kept in, so a path prompt starts where the last session was saved
+    /// or opened even after a restart (the host sets it from the recent list).
+    home: Option<String>,
 }
 
 impl Dialogs {
+    /// Where a path prompt starts: the folder the open session is kept in, else the last one a
+    /// session was saved to or opened from, else the home folder.
+    fn start_dir(&mut self, e: &Engine) -> String {
+        match e.path.as_deref().and_then(|p| outer_dir(std::path::Path::new(p))) {
+            Some(dir) => {
+                let dir = dir.display().to_string();
+                self.home = Some(dir.clone());
+                dir
+            }
+            None => self.home.clone().unwrap_or_else(default_dir),
+        }
+    }
+
+    /// Point the next path prompt at the folder `session` (the path of the last session saved or
+    /// opened) is kept in; the host calls this each frame.
+    pub fn remember_dir(&mut self, session: Option<&str>) {
+        if let Some(dir) = session.and_then(|p| outer_dir(std::path::Path::new(p))) {
+            self.home = Some(dir.display().to_string());
+        }
+    }
+
     /// Returns the stable UI identifier of the currently open dialog.
     pub fn open_name(&self) -> Option<&'static str> {
         self.open.as_ref().map(|d| match d {
@@ -175,7 +199,7 @@ impl Dialogs {
     /// Open the dialog for a command; false when the command has no dialog.
     pub fn open_for_command(&mut self, e: &Engine, id: &str) -> bool {
         self.after_save = None;
-        let home = default_dir();
+        let home = self.start_dir(e);
         let name = e.session().name.clone();
         let d = match id {
             "clip.clear" => {
@@ -203,17 +227,28 @@ impl Dialogs {
             "file.import_midi" => Dialog::PathPrompt { cmd: id.into(), title: "Import MIDI".into(), path: home, key: "path".into() },
             "session.open" => Dialog::PathPrompt { cmd: id.into(), title: "Open Session".into(), path: home, key: "path".into() },
             "session.save" if e.path.is_some() => return false,
-            "session.save" | "session.save_as" | "session.save_copy" => Dialog::PathPrompt {
-                cmd: if id == "session.save_copy" { id } else { "session.save_as" }.into(),
-                title: "Save Session As".into(),
-                // The browser has no folders: the name becomes the bundle file's name.
-                path: if home.is_empty() {
+            "session.save" | "session.save_as" | "session.save_copy" => {
+                let copy = id == "session.save_copy";
+                let path = if home.is_empty() {
+                    // The browser has no folders: the name becomes the bundle file's name.
                     format!("{name}.{}", soundcraft_engine::io::BUNDLE_EXTENSION)
+                } else if let Some(current) = e.path.as_deref().filter(|_| !copy) {
+                    // Save As of a session that already has a file starts at that file, so its
+                    // name is edited where it is instead of typed into a new folder.
+                    current.to_string()
+                } else if copy {
+                    // A copy is a session of its own: it gets a folder beside this one, not inside.
+                    format!("{home}/{name} copy/{name} copy.scraft")
                 } else {
                     format!("{home}/{name}/{name}.scraft")
-                },
-                key: "path".into(),
-            },
+                };
+                Dialog::PathPrompt {
+                    cmd: if copy { id } else { "session.save_as" }.into(),
+                    title: "Save Session As".into(),
+                    path,
+                    key: "path".into(),
+                }
+            }
             "edit.repeat" => Dialog::Number { cmd: id.into(), title: "Repeat".into(), key: "count".into(), value: 2.0, suffix: "times".into() },
             "edit.shift" => {
                 Dialog::Number { cmd: id.into(), title: "Shift (seconds)".into(), key: "by_seconds".into(), value: 1.0, suffix: "s".into() }
@@ -340,6 +375,17 @@ fn bounce_file_row(app: &mut SoundApp, ui: &mut egui::Ui, path: &mut String, for
     });
 }
 
+/// The button that carries out a path prompt, named for what it does rather than a bare "OK".
+fn confirm_label(cmd: &str) -> &'static str {
+    match cmd {
+        "session.save" | "session.save_as" | "session.save_copy" | "session.save_template" => "Save",
+        "session.open" => "Open",
+        _ if cmd.starts_with("file.import") => "Import",
+        _ if cmd.starts_with("file.export") => "Export",
+        _ => "OK",
+    }
+}
+
 /// The path prompt's form; the command to run once it is confirmed.
 fn path_prompt_form(app: &mut SoundApp, ui: &mut egui::Ui, cmd: &str, path: &mut String, key: &str, enter: bool) -> Option<(String, Value)> {
     crate::widgets::named_text_field(ui.add(egui::TextEdit::singleline(path).desired_width(420.0)), crate::localization::text("Path"));
@@ -395,7 +441,7 @@ fn path_prompt_form(app: &mut SoundApp, ui: &mut egui::Ui, cmd: &str, path: &mut
     if replaces {
         ui.label(crate::localized_format!("“{}” already exists. Do you want to replace it?", file.file_name().unwrap_or_default().to_string_lossy()));
     }
-    if buttons(ui, crate::localization::text(if replaces { "Replace" } else { "OK" }), enter && !replaces) {
+    if buttons(ui, if replaces { "Replace" } else { confirm_label(cmd) }, enter && !replaces) {
         let mut v = json!({});
         v[key] = json!(path);
         if replaces {
@@ -1230,6 +1276,43 @@ mod tests {
         assert!(!takes_path("edit.copy"));
         assert!(d.open_for_command(&e, "file.score_setup"));
         assert!(matches!(d.open, Some(Dialog::ScoreSetup { bars_per_system: 4, .. })));
+    }
+
+    /// Save As starts at the file the session already has, a copy goes beside that session's own
+    /// folder, and a session saved for the first time goes where the last one is, not in the home
+    /// folder.
+    #[test]
+    fn save_as_starts_at_the_session_and_a_new_session_beside_it() {
+        let mut e = Engine::default();
+        e.session_mut().name = "Song".into();
+        let mut d = Dialogs::default();
+
+        e.path = Some("/Songs/Song/Song.scraft".into());
+        assert!(d.open_for_command(&e, "session.save_as"));
+        assert!(matches!(&d.open, Some(Dialog::PathPrompt { path, .. }) if path == "/Songs/Song/Song.scraft"));
+
+        assert!(d.open_for_command(&e, "session.save_copy"));
+        assert!(matches!(&d.open, Some(Dialog::PathPrompt { path, .. }) if path == "/Songs/Song copy/Song copy.scraft"));
+
+        let mut fresh = Engine::default();
+        fresh.session_mut().name = "Song".into();
+        d.remember_dir(Some("/Songs/Last/Last.scraft"));
+        assert!(d.open_for_command(&fresh, "session.save_as"));
+        assert!(matches!(&d.open, Some(Dialog::PathPrompt { path, .. }) if path == "/Songs/Song/Song.scraft"));
+
+        // A loose session file is already in the folder sessions go in.
+        assert_eq!(super::outer_dir(std::path::Path::new("/Songs/Loose.scraft")), Some(std::path::PathBuf::from("/Songs")));
+    }
+
+    /// The button that saves says so, rather than a bare OK.
+    #[test]
+    fn path_prompts_name_the_action_on_their_button() {
+        assert_eq!(confirm_label("session.save_as"), "Save");
+        assert_eq!(confirm_label("session.save_copy"), "Save");
+        assert_eq!(confirm_label("session.open"), "Open");
+        assert_eq!(confirm_label("file.import_audio"), "Import");
+        assert_eq!(confirm_label("file.export_midi"), "Export");
+        assert_eq!(confirm_label("file.print_score"), "OK");
     }
 
     #[test]

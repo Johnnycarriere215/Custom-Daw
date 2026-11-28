@@ -150,6 +150,15 @@ pub(super) fn path_dialog(id: &str, home: &str, name: &str) -> Option<Dialog> {
     Some(Dialog::PathPrompt { cmd: id.into(), title, path, key: key.into() })
 }
 
+/// The folder sessions are kept in: a session usually lives in a folder of its own name
+/// (`Song/Song.scraft`), so the folder holding that one is where sessions go; a session saved as
+/// a loose file is already there.
+pub(super) fn outer_dir(session: &std::path::Path) -> Option<std::path::PathBuf> {
+    let folder = session.parent().filter(|d| !d.as_os_str().is_empty())?;
+    let own_folder = folder.file_name() == session.file_stem();
+    Some(if own_folder { folder.parent().unwrap_or(folder) } else { folder }.to_path_buf())
+}
+
 pub(super) fn default_dir() -> String {
     #[cfg(not(target_arch = "wasm32"))]
     {
