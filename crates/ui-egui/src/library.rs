@@ -69,6 +69,10 @@ pub struct InstalledPack {
     pub licence: String,
     #[serde(default)]
     pub homepage: String,
+    /// The folder the pack was indexed from when it is the user's own, rather than a download.
+    /// Such a pack is only forgotten when removed: its files are never deleted.
+    #[serde(default)]
+    pub folder: Option<String>,
     pub sounds: Vec<InstalledSound>,
 }
 
@@ -96,6 +100,9 @@ fn middle_c() -> u8 {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Index {
     pub packs: Vec<InstalledPack>,
+    /// Folders of the user's own sounds that are indexed into `packs`.
+    #[serde(default)]
+    pub folders: Vec<String>,
 }
 
 /// A download worker's report.
@@ -110,6 +117,8 @@ enum Message {
 enum Action {
     Download(String),
     Remove(String),
+    AddFolder,
+    Rescan(String),
     NewTrack(InstalledSound),
     NewKit(InstalledPack),
     Preview(InstalledSound),
@@ -122,6 +131,8 @@ pub struct Library {
     root: Option<PathBuf>,
     pub catalogue: Catalogue,
     pub installed: Vec<InstalledPack>,
+    /// Folders of the user's own sounds, indexed as packs named after them.
+    pub folders: Vec<String>,
     /// Whether the Sounds window is open.
     pub open: bool,
     /// The last thing that happened, shown at the bottom of the window.
@@ -141,13 +152,24 @@ impl Library {
     pub fn new() -> Self {
         // A missing or edited catalogue leaves the window empty rather than taking the app down.
         let catalogue = serde_json::from_str(CATALOGUE).inspect_err(|e| log::warn!("library catalogue: {e}")).unwrap_or_default();
-        Self { root: None, catalogue, installed: Vec::new(), open: false, message: String::new(), downloading: None, worker: None }
+        Self {
+            root: None,
+            catalogue,
+            installed: Vec::new(),
+            folders: Vec::new(),
+            open: false,
+            message: String::new(),
+            downloading: None,
+            worker: None,
+        }
     }
 
     /// Point the library at the app's folder (`…/Sound Library`) and read what is already in it.
     pub fn set_root(&mut self, root: Option<PathBuf>) {
         self.root = root;
-        self.installed = self.read_index().packs;
+        let index = self.read_index();
+        self.installed = index.packs;
+        self.folders = index.folders;
         // A pack downloaded before packs had pads gets them back, so it still makes a kit.
         if self.take_pads_from_the_catalogue() {
             self.write_index();
@@ -195,7 +217,7 @@ impl Library {
 
     fn write_index(&self) {
         let Some(root) = &self.root else { return };
-        let index = Index { packs: self.installed.clone() };
+        let index = Index { packs: self.installed.clone(), folders: self.folders.clone() };
         if let Err(e) = std::fs::create_dir_all(root)
             .and_then(|()| std::fs::write(root.join("index.json"), serde_json::to_string_pretty(&index).unwrap_or_default()))
         {
@@ -217,13 +239,44 @@ impl Library {
 
     /// Remove a pack's folder and its place in the index.
     pub fn remove(&mut self, id: &str) {
-        if let Some(root) = &self.root
+        let own_folder = self.installed.iter().find(|p| p.id == id).and_then(|p| p.folder.clone());
+        if let Some(folder) = own_folder {
+            // The user's own folder is only forgotten: the files are theirs and stay where they are.
+            self.folders.retain(|f| f != &folder);
+        } else if let Some(root) = &self.root
             && let Err(e) = std::fs::remove_dir_all(root.join(id))
         {
             self.message = format!("{}: {e}", crate::localization::text("could not remove the pack"));
         }
         self.installed.retain(|p| p.id != id);
         self.write_index();
+    }
+
+    /// Index a folder of the user's own sounds as a pack named after it. The files are read where
+    /// they are, never copied or moved, so a big sample collection costs one scan.
+    pub fn add_folder(&mut self, path: &Path) -> usize {
+        let folder = path.display().to_string();
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| folder.clone());
+        let id = format!("folder-{hash:016x}", hash = path_hash(path));
+        let sounds: Vec<InstalledSound> = scan_folder(path)
+            .into_iter()
+            .map(|(name, file, category)| InstalledSound { name, path: file.display().to_string(), category, root: 60, one_shot: false, pad: None })
+            .collect();
+        let found = sounds.len();
+        self.folders.retain(|f| f != &folder);
+        self.folders.push(folder.clone());
+        self.installed.retain(|p| p.id != id);
+        self.installed.push(InstalledPack {
+            id,
+            name: name.clone(),
+            licence: crate::localization::text("Your own files").to_owned(),
+            homepage: String::new(),
+            folder: Some(folder),
+            sounds,
+        });
+        self.write_index();
+        self.message = crate::localized_format!("{name}: {count} sounds in your library", name = name, count = found);
+        found
     }
 
     /// Download a pack's files into the library, on a worker thread so the window keeps drawing.
@@ -272,7 +325,7 @@ impl Library {
                     pad: sound.pad,
                 });
             }
-            let installed = InstalledPack { id: pack.id, name: pack.name, licence: pack.licence, homepage: pack.homepage, sounds };
+            let installed = InstalledPack { id: pack.id, name: pack.name, licence: pack.licence, homepage: pack.homepage, folder: None, sounds };
             let _ = tx.send(Message::Progress(installed.sounds.len(), installed.sounds.len()));
             let _ = tx.send(Message::Done(Box::new(installed)));
         });
@@ -317,6 +370,51 @@ fn encode_path(path: &str) -> String {
             _ => out.push_str(&format!("%{byte:02X}")),
         }
     }
+    out
+}
+
+/// Most files one folder scan indexes, so a whole drive picked by mistake cannot stall a frame.
+const SCAN_LIMIT: usize = 4000;
+/// Deepest sub-folder a scan walks.
+const SCAN_DEPTH: usize = 6;
+
+/// A stable id for a folder, so indexing it again replaces its pack instead of adding another.
+fn path_hash(path: &Path) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    path.hash(&mut h);
+    h.finish()
+}
+
+/// Every audio file under `root`, as (name, path, the folder it sits in).
+fn scan_folder(root: &Path) -> Vec<(String, PathBuf, String)> {
+    fn walk(dir: &Path, depth: usize, label: &str, out: &mut Vec<(String, PathBuf, String)>) {
+        if depth > SCAN_DEPTH || out.len() >= SCAN_LIMIT {
+            return;
+        }
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        let mut entries: Vec<_> = entries.flatten().collect();
+        entries.sort_by_key(std::fs::DirEntry::file_name);
+        for entry in entries {
+            if out.len() >= SCAN_LIMIT {
+                return;
+            }
+            let path = entry.path();
+            let Ok(kind) = entry.file_type() else { continue };
+            if kind.is_dir() {
+                let next = entry.file_name().to_string_lossy().into_owned();
+                walk(&path, depth + 1, &next, out);
+            } else if kind.is_file() {
+                let ext = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
+                if ext.is_some_and(|ext| craft_audio::DECODE_EXTENSIONS.contains(&ext.as_str())) {
+                    let name = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    out.push((name, path, label.to_owned()));
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(root, 0, "", &mut out);
     out
 }
 
@@ -460,6 +558,25 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
             ui.add_space(4.0);
         }
         ui.separator();
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(crate::localization::text("Your folders")).strong());
+            if ui
+                .button(crate::localization::text("Add a folder…"))
+                .on_hover_text(crate::localization::text("Index a folder of your own sounds; the files stay where they are"))
+                .clicked()
+            {
+                action = Some(Action::AddFolder);
+            }
+        });
+        for folder in &library.folders {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(folder).small().color(ui.visuals().weak_text_color()));
+                if ui.button(crate::localization::text("Scan again")).clicked() {
+                    action = Some(Action::Rescan(folder.clone()));
+                }
+            });
+        }
+        ui.separator();
         ui.label(RichText::new(crate::localization::text("In your library")).strong());
         if library.installed.is_empty() {
             ui.label(crate::localization::text("Nothing downloaded yet."));
@@ -475,6 +592,16 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
                         .clicked()
                 {
                     action = Some(Action::NewKit(pack.clone()));
+                }
+                if ui
+                    .button(crate::localization::text("Remove"))
+                    .on_hover_text(match &pack.folder {
+                        Some(_) => crate::localization::text("Forget this folder; your files are not deleted"),
+                        None => crate::localization::text("Delete the downloaded pack from the library folder"),
+                    })
+                    .clicked()
+                {
+                    action = Some(Action::Remove(pack.id.clone()));
                 }
             });
             for sound in &pack.sounds {
@@ -507,6 +634,25 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
             }
         }
         Some(Action::Remove(id)) => app.library.remove(&id),
+        Some(Action::AddFolder) => {
+            let start = app.library.root().map(Path::to_path_buf).unwrap_or_default();
+            let picked = app.services.pick_folder.as_ref().and_then(|pick| pick(&start));
+            match picked {
+                Some(dir) => {
+                    let found = app.library.add_folder(&dir);
+                    if found == 0 {
+                        app.library.message = crate::localization::text("no audio files in that folder").to_owned();
+                    }
+                }
+                None => {
+                    app.library.message =
+                        crate::localization::text("there is nowhere to look for folders: the app has no folder of its own").to_owned()
+                }
+            }
+        }
+        Some(Action::Rescan(path)) => {
+            app.library.add_folder(Path::new(&path));
+        }
         Some(Action::NewTrack(sound)) => new_track(app, &sound),
         Some(Action::NewKit(pack)) => new_kit(app, &pack),
         Some(Action::Preview(sound)) => preview(app, &sound),
@@ -577,6 +723,7 @@ mod tests {
             name: "Pack".into(),
             licence: "CC0".into(),
             homepage: "https://example.invalid".into(),
+            folder: None,
             sounds: vec![InstalledSound {
                 name: "Kick".into(),
                 path: "k.wav".into(),
@@ -674,6 +821,28 @@ mod tests {
         assert!(saved.contains("\"pad\": 0"), "and stay written down: {saved}");
     }
 
+    /// A folder of the user's own sounds is indexed where it is, and forgetting it never deletes
+    /// the user's files.
+    #[test]
+    fn a_folder_is_indexed_in_place_and_forgotten_without_deleting_it() {
+        let dir = scratch("own-folder");
+        let drums = dir.join("Drums");
+        std::fs::create_dir_all(&drums).unwrap();
+        tone_wav(&drums.join("kick.wav"), 60.0);
+        tone_wav(&dir.join("snare.wav"), 200.0);
+        std::fs::write(dir.join("notes.txt"), "not audio").unwrap();
+        let mut library = Library::new();
+        library.set_root(Some(scratch("own-root")));
+        assert_eq!(library.add_folder(&dir), 2, "only audio files are indexed");
+        let pack = library.installed.last().expect("the folder is a pack").clone();
+        assert_eq!(pack.sounds.len(), 2);
+        assert!(pack.sounds.iter().any(|s| s.category == "Drums"), "a sub-folder names the category");
+        assert_eq!(library.folders.len(), 1);
+        library.remove(&pack.id);
+        assert!(drums.join("kick.wav").exists() && dir.join("snare.wav").exists(), "the user's files were deleted");
+        assert!(library.installed.is_empty() && library.folders.is_empty());
+    }
+
     /// A drum pack's key makes one step-grid track whose pads are the pack's drums, in pad order.
     #[test]
     fn a_drum_pack_becomes_a_step_grid_kit() {
@@ -694,6 +863,7 @@ mod tests {
             name: "Drum Pack".into(),
             licence: "CC0".into(),
             homepage: String::new(),
+            folder: None,
             sounds: vec![sound("Kick", &kick, 0), sound("Snare", &snare, 1)],
         };
         let mut app = SoundApp::new(Engine::default(), None, crate::Services::default());
