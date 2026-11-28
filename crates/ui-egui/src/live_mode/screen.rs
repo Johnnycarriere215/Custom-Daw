@@ -106,12 +106,8 @@ fn map_note(app: &mut SoundApp, index: usize, note: u8) {
     app.live.touch();
     if index + 1 < count {
         app.live.mapping = Some(index + 1);
-        app.live.message = crate::localized_format!(
-            "Pad {n} of {count} mapped to note {note}: hit the next pad",
-            n = index + 1,
-            count = count,
-            note = note
-        );
+        app.live.message =
+            crate::localized_format!("Pad {n} of {count} mapped to note {note}: hit the next pad", n = index + 1, count = count, note = note);
     } else {
         app.live.mapping = None;
         app.live.message = crate::localized_format!("All {count} pads mapped", count = count);
@@ -344,11 +340,7 @@ fn pads(app: &mut SoundApp, ui: &mut Ui, act: &mut Option<Act>) {
                 }
                 // Any sound can be held: a hit starts it, the next hit fades it out.
                 let mut toggle = pad.toggle;
-                if ui
-                    .checkbox(&mut toggle, "")
-                    .on_hover_text(text("A hit starts it and the next hit fades it out"))
-                    .changed()
-                {
+                if ui.checkbox(&mut toggle, "").on_hover_text(text("A hit starts it and the next hit fades it out")).changed() {
                     pad.toggle = toggle;
                     edited = true;
                 }
@@ -399,10 +391,7 @@ fn pads(app: &mut SoundApp, ui: &mut Ui, act: &mut Option<Act>) {
                     crate::live_mode::wind::SNOWSTORM => text("Snowstorm"),
                     _ => text("More air"),
                 };
-                if small_pill(ui, label)
-                    .on_hover_text(text("Plays on its own: the pads and the show are not changed"))
-                    .clicked()
-                {
+                if small_pill(ui, label).on_hover_text(text("Plays on its own: the pads and the show are not changed")).clicked() {
                     *act = Some(Act::Wind(flavour.file));
                 }
                 ui.add_space(4.0);

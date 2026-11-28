@@ -472,10 +472,8 @@ mod tests {
         let total = rms_of(samples.iter().map(|x| f64::from(x * x)).sum(), samples.len());
         // The same noise below 300 Hz, and what is left of it above 2 kHz.
         let (mut low_lp, mut high_lp) = (0.0f32, 0.0f32);
-        let (low_coef, high_coef) = (
-            1.0 - (-std::f32::consts::TAU * 300.0 / RATE as f32).exp(),
-            1.0 - (-std::f32::consts::TAU * 2_000.0 / RATE as f32).exp(),
-        );
+        let (low_coef, high_coef) =
+            (1.0 - (-std::f32::consts::TAU * 300.0 / RATE as f32).exp(), 1.0 - (-std::f32::consts::TAU * 2_000.0 / RATE as f32).exp());
         let (mut low_energy, mut high_energy) = (0.0f64, 0.0f64);
         for &x in &samples {
             low_lp += (x - low_lp) * low_coef;
@@ -514,10 +512,8 @@ mod tests {
             let bytes = std::fs::read(dir.join(file)).expect("the recording");
             let (samples, _) = side(&bytes);
             let (mut low_lp, mut high_lp) = (0.0f32, 0.0f32);
-            let (low_coef, high_coef) = (
-                1.0 - (-std::f32::consts::TAU * 300.0 / RATE as f32).exp(),
-                1.0 - (-std::f32::consts::TAU * 2_000.0 / RATE as f32).exp(),
-            );
+            let (low_coef, high_coef) =
+                (1.0 - (-std::f32::consts::TAU * 300.0 / RATE as f32).exp(), 1.0 - (-std::f32::consts::TAU * 2_000.0 / RATE as f32).exp());
             let (mut low, mut high) = (0.0f64, 0.0f64);
             for &x in &samples {
                 low_lp += (x - low_lp) * low_coef;
@@ -595,10 +591,8 @@ mod tests {
         let bands = |bytes: &[u8]| {
             let (samples, _) = side(bytes);
             let (mut low_lp, mut high_lp) = (0.0f32, 0.0f32);
-            let (low_coef, high_coef) = (
-                1.0 - (-std::f32::consts::TAU * 300.0 / RATE as f32).exp(),
-                1.0 - (-std::f32::consts::TAU * 2_000.0 / RATE as f32).exp(),
-            );
+            let (low_coef, high_coef) =
+                (1.0 - (-std::f32::consts::TAU * 300.0 / RATE as f32).exp(), 1.0 - (-std::f32::consts::TAU * 2_000.0 / RATE as f32).exp());
             let (mut low, mut high, mut all) = (0.0f64, 0.0f64, 0.0f64);
             for &x in &samples {
                 low_lp += (x - low_lp) * low_coef;

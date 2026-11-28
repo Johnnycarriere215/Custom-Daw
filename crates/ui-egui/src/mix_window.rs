@@ -3,8 +3,8 @@
 use crate::SoundApp;
 use crate::theme::{Tokens, bold, regular, rgb};
 use crate::widgets::{
-    PannerEdit, PannerSpeaker, SelectorLabels, db_text, fader, fader_slot, inset, meter, multi_meter, pan_knob, pan_text, plain_selector,
-    rec_toggle, surround_panner, text_toggle,
+    PannerEdit, PannerSpeaker, SelectorLabels, db_text, fader, fader_slot, inset, meter, multi_meter, pan_knob, pan_text, plain_selector, rec_toggle,
+    surround_panner, text_toggle,
 };
 use egui::{Align2, Color32, CornerRadius, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use serde_json::json;

@@ -445,8 +445,7 @@ impl SoundApp {
                 // Half the recording: long enough to hear the one that moves cross the ears.
                 let clip = soundcraft_playback::Preview::trimmed(buffer.channels, f64::from(buffer.sample_rate), 18.0);
                 player.preview(Some(Arc::new(clip)));
-                self.live.message =
-                    crate::localized_format!("hearing {name}", name = crate::localization::text(flavour.label));
+                self.live.message = crate::localized_format!("hearing {name}", name = crate::localization::text(flavour.label));
             }
             Err(e) => self.live.message = crate::localization::error_text(&e),
         }
@@ -512,11 +511,7 @@ impl SoundApp {
             self.stage_live();
         }
         self.live.mapping = Some(from);
-        self.live.message = crate::localized_format!(
-            "Hit the pads left to right: pad {n} of {count} is armed first",
-            n = from + 1,
-            count = count
-        );
+        self.live.message = crate::localized_format!("Hit the pads left to right: pad {n} of {count} is armed first", n = from + 1, count = count);
     }
 
     /// Stop mapping without touching the pads already written.
@@ -631,8 +626,7 @@ mod tests {
                 ..LiveSong::default()
             }],
         };
-        let sounds: Vec<(&'static wind::Flavour, PathBuf)> =
-            wind::FLAVOURS.iter().map(|f| (f, PathBuf::from(format!("{}.wav", f.file)))).collect();
+        let sounds: Vec<(&'static wind::Flavour, PathBuf)> = wind::FLAVOURS.iter().map(|f| (f, PathBuf::from(format!("{}.wav", f.file)))).collect();
         let index = state.wind_song(&sounds);
         assert_eq!(index, 1, "after the song in front");
         assert_eq!(state.show.songs.len(), 2);

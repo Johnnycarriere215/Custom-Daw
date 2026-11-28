@@ -29,14 +29,7 @@ enum Popup {
 fn popup(which: Popup, mode: ThemeMode) -> Harness<'static, SoundApp> {
     let mut app = SoundApp::new(soundcraft_engine::demo::demo_engine(), None, Services::default());
     let bus = app.engine.session().busses.first().map(|b| b.name.clone()).expect("the demo has a bus");
-    let (id, name) = app
-        .engine
-        .session()
-        .tracks
-        .iter()
-        .find(|t| t.kind.has_playlist())
-        .map(|t| (t.id, t.name.clone()))
-        .expect("a track");
+    let (id, name) = app.engine.session().tracks.iter().find(|t| t.kind.has_playlist()).map(|t| (t.id, t.name.clone())).expect("a track");
     // Every strip hidden, so the only fader painted is the one the test is looking at. The Edit
     // window's popup needs its own track's header on screen, so that one track stays visible and
     // the others go: no header, no strip, no second cap.
@@ -157,18 +150,9 @@ fn scale_clears_the_cap(output: &FullOutput) {
         assert!(numbers.iter().any(|(text, _)| text == mark), "the {mark} dB mark is missing: {numbers:?}");
     }
     for (mark, number) in &numbers {
-        assert!(
-            number.max.x <= cap.min.x + 0.5,
-            "the {mark} dB number ends at {:.1}, under the cap starting at {:.1}",
-            number.max.x,
-            cap.min.x
-        );
+        assert!(number.max.x <= cap.min.x + 0.5, "the {mark} dB number ends at {:.1}, under the cap starting at {:.1}", number.max.x, cap.min.x);
         // ...and the numbers keep their own room left of the ticks, not touching them.
-        assert!(
-            number.max.x <= tick_left + 0.5,
-            "the {mark} dB number ends at {:.1}, over the ticks starting at {tick_left:.1}",
-            number.max.x
-        );
+        assert!(number.max.x <= tick_left + 0.5, "the {mark} dB number ends at {:.1}, over the ticks starting at {tick_left:.1}", number.max.x);
     }
 }
 

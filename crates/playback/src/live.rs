@@ -65,15 +65,7 @@ pub struct LivePad {
 impl LivePad {
     /// A pad with no recording and the default fades: silent until a sound is chosen.
     pub fn plain() -> Self {
-        LivePad {
-            note: 0,
-            sound: None,
-            gain_db: 0.0,
-            looping: false,
-            fade_in: FADE_IN_MS / 1000.0,
-            fade_out: FADE_OUT_MS / 1000.0,
-            toggle: false,
-        }
+        LivePad { note: 0, sound: None, gain_db: 0.0, looping: false, fade_in: FADE_IN_MS / 1000.0, fade_out: FADE_OUT_MS / 1000.0, toggle: false }
     }
 
     fn gain(&self) -> f32 {
