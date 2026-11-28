@@ -178,7 +178,42 @@ pub fn sample_strip(app: &mut SoundApp, ui: &mut Ui, tid: TrackId, ins: &Insert)
         return;
     };
     let frames = audio.frames().max(1);
-    let x_of = |pct: f32| r.min.x + r.width() * (pct / 100.0).clamp(0.0, 1.0);
+    // The visible slice of the sound, in percent of its length: wheel zooms around the pointer,
+    // shift-wheel and a middle-button drag pan, and a double click fits it again. Kept per track
+    // for the life of the window.
+    let zoom_id = ui.scope_id().with(("sample_view", tid.0));
+    let mut view = ui.ctx().data(|d| d.get_temp::<[f32; 2]>(zoom_id)).unwrap_or([0.0, 100.0]);
+    if view[1] <= 0.0 || view[0] < 0.0 {
+        view = [0.0, 100.0];
+    }
+    if resp.hovered() {
+        let (scroll, shift) = ui.input(|i| (i.smooth_scroll_delta, i.modifiers.shift));
+        let pointer = resp.hover_pos().map_or(0.5, |h| ((h.x - r.min.x) / r.width().max(1.0)).clamp(0.0, 1.0));
+        if scroll.y.abs() > 0.01 && !shift {
+            let factor = (-scroll.y * 0.004).exp();
+            let len = (view[1] * factor).clamp(0.02, 100.0);
+            let start = (view[0] + pointer * view[1] - pointer * len).clamp(0.0, 100.0 - len);
+            view = [start, len];
+        } else if scroll.x.abs() > 0.01 || scroll.y.abs() > 0.01 {
+            let by = (scroll.x + scroll.y) / r.width().max(1.0) * view[1];
+            view[0] = (view[0] - by).clamp(0.0, 100.0 - view[1]);
+        }
+    }
+    if resp.drag_started_by(egui::PointerButton::Middle) {
+        let x = resp.interact_pointer_pos().map_or(0.0, |p| p.x);
+        ui.ctx().data_mut(|d| d.insert_temp(zoom_id.with("pan"), [view[0], x]));
+    }
+    if resp.dragged_by(egui::PointerButton::Middle)
+        && let (Some(from), Some(pos)) = (ui.ctx().data(|d| d.get_temp::<[f32; 2]>(zoom_id.with("pan"))), resp.interact_pointer_pos())
+    {
+        let by = (pos.x - from[1]) / r.width().max(1.0) * view[1];
+        view[0] = (from[0] - by).clamp(0.0, 100.0 - view[1]);
+    }
+    if resp.double_clicked() {
+        view = [0.0, 100.0];
+    }
+    ui.ctx().data_mut(|d| d.insert_temp(zoom_id, view));
+    let x_of = |pct: f32| r.min.x + r.width() * ((pct - view[0]) / view[1]).clamp(0.0, 1.0);
     // Loop region under the waveform.
     let looping = param(ins, "loop_mode") >= 0.5;
     let (ls, le) = {
@@ -193,17 +228,23 @@ pub fn sample_strip(app: &mut SoundApp, ui: &mut Ui, tid: TrackId, ins: &Insert)
     let lane_h = r.height() / lanes as f32;
     let cols = r.width().max(1.0) as usize;
     let wave = t.text.gamma_multiply(0.8);
+    let first = (f64::from(view[0]) / 100.0 * frames as f64) as usize;
+    let span = ((f64::from(view[1]) / 100.0 * frames as f64) as usize).max(1);
     for (c, peaks) in audio.peaks.iter().take(lanes).enumerate() {
         let mid = r.min.y + lane_h * (c as f32 + 0.5);
         let half = lane_h * 0.45;
         let samples = audio.channel(c).unwrap_or_default();
         for i in 0..cols {
-            let a = frames.saturating_mul(i) / cols;
-            let b = (frames.saturating_mul(i + 1) / cols).max(a + 1);
+            let a = (first + span.saturating_mul(i) / cols).min(frames.saturating_sub(1));
+            let b = (first + span.saturating_mul(i + 1) / cols).max(a + 1).min(frames);
             let (lo, hi) = peaks.minmax(samples, a, b);
             let x = r.min.x + i as f32 + 0.5;
             p.line_segment([pos2(x, mid - hi.clamp(-1.0, 1.0) * half), pos2(x, mid - lo.clamp(-1.0, 1.0) * half)], Stroke::new(1.0, wave));
         }
+    }
+    if view[1] < 99.9 {
+        let x = format!("×{:.1}", 100.0 / view[1].max(0.001));
+        p.text(pos2(r.max.x - 6.0, r.min.y + 4.0), Align2::RIGHT_TOP, x, mono(10.0), t.text_dim);
     }
     // Markers: S (sample start), L and E (loop start and end, when looping).
     let shown: Vec<(&str, f32, Color32, &str)> = MARKERS
@@ -250,7 +291,7 @@ pub fn sample_strip(app: &mut SoundApp, ui: &mut Ui, tid: TrackId, ins: &Insert)
     if resp.dragged()
         && let (Some(id), Some(pos)) = (grabbed.as_deref(), resp.interact_pointer_pos())
     {
-        let pct = ((pos.x - r.min.x) / r.width().max(1.0) * 100.0).clamp(0.0, 100.0);
+        let pct = (view[0] + (pos.x - r.min.x) / r.width().max(1.0) * view[1]).clamp(0.0, 100.0);
         let _ = app.engine.execute_merged(
             "mix.instrument_param",
             &json!({"track": tid.0, "param": id, "value": pct}),

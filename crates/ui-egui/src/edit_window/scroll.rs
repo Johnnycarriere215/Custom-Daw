@@ -30,6 +30,14 @@ pub(super) fn scroll_and_zoom(app: &mut SoundApp, ui: &Ui, area: Rect, tl: Rect)
     }
     app.edit_layout.swipe = swipe;
     let Some(p) = pointer.filter(|_| tl.is_positive() && ui.rect_contains_pointer(area)) else { return };
+    // Alt+wheel scales the waveforms vertically, the way a playlist's wave view does: up to see
+    // the detail inside a quiet take, down to fit a hot one in its lane.
+    let alt = ui.input(|i| i.modifiers.alt);
+    if alt && delta.y != 0.0 {
+        let factor = if delta.y > 0.0 { 1.25 } else { 0.8 };
+        let _ = app.engine.execute("view.waveform_zoom", &json!({"factor": factor}));
+        return;
+    }
     if zoom != 1.0 {
         let _ = app.engine.execute("view.zoom_by", &json!({"factor": zoom, "x": p.x.clamp(tl.min.x, tl.max.x) - tl.min.x}));
     }
