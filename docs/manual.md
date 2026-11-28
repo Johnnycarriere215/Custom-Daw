@@ -337,7 +337,12 @@ step.
 - **Sends** feed busses and aux inputs; create one with **Track › New Aux Input** or the send slot.
 - **Groups**: select tracks and **Track › Group** to move their faders together.
 - **Automation**: pick a mode on the track header or strip (Read, Write, Touch, Latch), play, and
-  move a control to write it. The line is drawn on the track in automation view.
+  move a control to write it. The line is drawn on the track in automation view. Right-click a
+  segment of that line and choose **Automation Curve › Exponential** to hold the value back before
+  it rushes to the next breakpoint, **Logarithmic** to rush it and then settle, or **Linear** to
+  replace whatever lies between two breakpoints with the straight line. A shape is written as
+  breakpoints along the curve, so any of them can still be dragged, and the whole segment is one
+  undo step.
 
 ## 9. Appearance
 

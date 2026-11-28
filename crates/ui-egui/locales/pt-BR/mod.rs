@@ -2560,4 +2560,5 @@ error_templates! {
     "Expr" => "Expr",
     "Sust" => "Sust",
     "Vol" => "Vol",
+    "Automation Curve" => "Curva de automação",
 }
