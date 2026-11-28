@@ -32,6 +32,10 @@ pub const EFFECTS: &[Effect] = &[
     Effect { name: "Saturation", about: "Adds warmth and grit", plugin: "saturator" },
     Effect { name: "Pitch Shifter", about: "Moves the sound up or down, an octave each way", plugin: "pitch_shifter" },
     Effect { name: "Gate", about: "Silences the bleed between hits", plugin: "expander_gate" },
+    Effect { name: "Harmonizer", about: "Two copies tuned to intervals you choose", plugin: "harmonizer" },
+    Effect { name: "Octaver", about: "An octave below and an octave above", plugin: "pitch_octaver" },
+    Effect { name: "Pitch Glide", about: "Bends the pitch with its Pedal control", plugin: "pitch_glide" },
+    Effect { name: "Microshift", about: "Wide doubling that keeps the pitch", plugin: "pitch_detune" },
 ];
 
 /// The track the bar's button acts on: the first one selected.
