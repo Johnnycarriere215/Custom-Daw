@@ -1,7 +1,8 @@
-# Installing DAW
+# Installing SoundCraft
 
-DAW is the application built from this workspace. There is no published release yet, so today it
-installs from a clone. Once a release exists the packaged installers below apply unchanged.
+SoundCraft is the application built from this workspace. Published builds are on the
+[releases page](https://github.com/storytold/soundcraft/releases); the instructions below also cover
+installing from a clone.
 
 ## 1. Requirements
 

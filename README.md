@@ -164,7 +164,23 @@ cd soundcraft
 cargo run --release -p soundcraft -- --demo     # opens the demo song
 ```
 
-Linux needs the ALSA headers (`libasound2-dev` on Debian/Ubuntu, `alsa-lib-devel` on Fedora).
+Linux needs the ALSA headers (`libasound2-dev` on Debian/Ubuntu, `alsa-lib-devel` on Fedora,
+`alsa-lib` on Arch/Omarchy).
+
+On **Omarchy** (and other Arch-based systems) install from the AUR or build from source:
+
+```sh
+# AUR (builds from source, tracks the latest release)
+omarchy pkg add soundcraft-git        # or: yay -S soundcraft-git
+
+# or build from source
+sudo pacman -S --needed base-devel alsa-lib rust
+git clone https://github.com/storytold/soundcraft
+cd soundcraft
+cargo build --release -p soundcraft -p soundcraft-cli
+sudo install -Dm755 target/release/soundcraft /usr/local/bin/soundcraft
+sudo install -Dm755 target/release/soundcraft-cli /usr/local/bin/soundcraft-cli
+```
 
 The web build:
 

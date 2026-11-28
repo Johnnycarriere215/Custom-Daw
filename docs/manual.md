@@ -340,9 +340,10 @@ step.
   move a control to write it. The line is drawn on the track in automation view. Right-click a
   segment of that line and choose **Automation Curve › Exponential** to hold the value back before
   it rushes to the next breakpoint, **Logarithmic** to rush it and then settle, or **Linear** to
-  replace whatever lies between two breakpoints with the straight line. A shape is written as
-  breakpoints along the curve, so any of them can still be dragged, and the whole segment is one
-  undo step.
+  replace whatever lies between two breakpoints with the straight line. Re-applying a shape to an
+  already curved segment reshapes the whole curve, not just the part under the pointer. A shape is
+  written as breakpoints along the curve, so any of them can still be dragged, and the whole
+  segment is one undo step.
 
 ## 9. Appearance
 
