@@ -44,9 +44,15 @@ session file.
 A MIDI or instrument track listens to **all devices on all channels** until told otherwise; its
 input selector reads *All MIDI*.
 
+A track made with **Track › New Tracks…** is bound to its device as it is made: the **MIDI In**
+column of that dialog starts on the first connected keyboard and can name any other device, or
+**All devices**. A track that has never been bound gets the first connected device when it is
+created or clicked, so a new instrument track is never silent for want of a device.
+
 Click the track's input selector (in the Mix window, or the I/O column of the Edit window) to
-choose one device, one channel (1–16), or both. A device the track listens to stays in the list
-while it is unplugged, marked *not connected*.
+tick the devices the track listens to, and a channel (1–16) if you want one. Several devices can be
+ticked at once, so two keyboards play the same track; unticking them all means every device. A
+device the track listens to stays in the list while it is unplugged, marked *not connected*.
 
 Scripts and agents set the same thing with the `track.input` command. The input is written
 `MIDI:<channel>:<device>`, with `*` for all:
@@ -56,6 +62,7 @@ Scripts and agents set the same thing with the `track.input` command. The input 
 | `none` or `MIDI:*:*` | every device, every channel |
 | `MIDI:10:*` | channel 10 of every device |
 | `MIDI:*:Launchkey MK3 MIDI 1` | every channel of that device |
+| `MIDI:*:Keys\|Pad` | both devices, every channel |
 | `MIDI:1:Launchkey MK3 MIDI 1` | channel 1 of that device |
 
 ```json
@@ -69,6 +76,12 @@ channel.
 
 Record-enable the track (its **R** button) or switch its input monitor on. The keyboard now plays
 the track's instrument, with the transport stopped or running.
+
+**Clicking a track is enough.** Clicking a track's header, a clip on it or its Mix strip selects
+that track, switches its input monitor on and points the keyboard at it, so its own instrument and
+inserts are what you hear without arming anything; the track selected before goes back to how it was. Select several of them and
+every one plays from the same keys, each through its own sound — a layer, or a part to single out
+later. Record arm is left alone by this, and a track you switch on by hand keeps its monitor.
 
 - Notes, the sustain pedal, the other controllers, pitch bend, aftertouch and program changes
   reach the instrument.

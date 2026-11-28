@@ -55,7 +55,7 @@ Legend: **Present** · **Partial** · **Missing** · **Blocked** (cannot be veri
 |---|---|---|
 | Device selection, buffer size | **Missing** | cpal default devices, fixed 512-sample blocks |
 | ASIO / WASAPI / CoreAudio / PipeWire / JACK | **Missing** | cpal default backend only; no backend picker |
-| MIDI device discovery | **Partial** | `midir` input list exists; no device manager UI |
+| MIDI device discovery | **Present** (unverified) | `midir` input list; Setup › Playback Engine … lists devices with on/off and Test; a new track binds its device in the **MIDI In** column, and clicking a track points the keyboard (and monitoring) at it |
 | MIDI Learn | **Missing** | no mapping layer |
 | Per-song MIDI routing | **Missing** | no show model |
 | Sound check / monitor vs PA routing | **Missing** | needs Phase 5 |
@@ -103,6 +103,7 @@ Legend: **Present** · **Partial** · **Missing** · **Blocked** (cannot be veri
 | Named palettes: Bright (default), Dark, Light, QWorkspace, Midnight, System | **Done, tested** | `theme.rs` (`Palette`, `Tokens::BRIGHT`/`QWORKSPACE`/`MIDNIGHT`) |
 | MIDI keyboard strip: detect device, one-click keyboard sound, playable on-screen keys, ◀ ▶ sound stepper; drum-kit and synthesised-tabla picker with on-screen pads | **Done, builds on Windows** | `daw/keyboard.rs`, `panels/windows.rs`, `dsp/plugins/drums.rs` |
 | Drum step grid: one row per kit pad, a sixteenth per step, click to place or remove a hit (808 and Phonk kits with a gliding sub kick and the 808 cowbell) | **Done, builds on Windows** | `panels/drum_grid.rs`, wired from `panels/midi_editor.rs` |
+| Per-track MIDI devices: **MIDI In** column when making tracks, a device bound at creation, any number of devices ticked per track, keyboard and on-screen keys routed to the selected track(s) on a header or clip click, multi-select layering, each track with its own instrument and inserts | **Done, builds on Windows and tested headless** | `engine/src/cmd/track.rs`, `model/src/midi_input.rs`, `dialogs/new_tracks.rs`, `mix_window/routing.rs`, `daw/keyboard.rs`, `app/midi.rs` |
 | Volume slider and pan knob in tall track headers | **Done, tested** | `edit_window/header.rs` |
 | Original icon family (24-unit grid, rounded strokes) replacing the inherited set | **Done, tested** | `icons.rs`, `daw/chrome.rs` |
 | User manual kept current with each change | **Done** | `docs/manual.md`, `AGENTS.md` |

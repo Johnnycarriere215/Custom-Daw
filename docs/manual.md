@@ -106,18 +106,30 @@ picker shows the kit's name whenever the selected track's settings match it.
 To record what you play, record-enable the track (**R**) and press record. The take lands as a
 MIDI clip on that track.
 
-**The keyboard plays the track you selected.** Click a track header (or a clip on it) and the
-keyboard sounds through that track's own instrument, with no arming needed. Select two or more
-MIDI or instrument tracks and every one of them plays from the same keys, each with its own
-sound: a bass on one track and Butter Strings on another sound together, record as separate
-parts, and can be moved around afterwards like any other clip. Record-enable and input
-monitoring still decide on their own, so the selection is simply added to them.
+**The keyboard plays the track you selected.** Click a track header, a clip on it or a Mix
+strip, and the keyboard sounds through that track's own instrument: its **input monitoring** comes on
+and the track you had selected before goes back off, so only one sound is heard unless you say
+otherwise. Select two or more MIDI or instrument tracks and every one of them plays from the same
+keys, each through its own instrument and its own inserts: a bass on one track and Butter Strings
+with a phaser on another sound together, layer into one part, and record as separate clips that
+move independently afterwards. Record-enable is untouched, so arming is still yours to set, and a
+track you switch on by hand keeps its monitor when the selection moves on.
+
+**Two keyboards, one track.** A track can listen to more than one MIDI device: open its input
+selector and tick every device it should hear. Both controllers then play the same instrument —
+the selector names them together (*Keys, Pad*) — and unticking them all goes back to every device.
+The channel choice below applies to all of them, so two keyboards can also be split by channel.
 
 **More sounds.** The picker's **More instruments…** opens the track's full instrument list,
 including hosted CLAP, VST3 and Audio Unit instruments. **My own sample…** switches the track to
 the built-in **Sampler** and opens it: click **Load Sample…** there, and that WAV, AIFF, FLAC, MP3
 or OGG file plays across the keys and pads. It is one file pitched across the range, not a whole
 kit of samples.
+
+**Its waveform zooms.** Scroll the wheel over the sample strip to zoom into it around the
+pointer — double-click fits it again — and Shift-wheel or a middle-button drag moves along it, with
+the scale in the corner. A clip's waveform in the timeline scales with **⌘⌥[ / ]** (`Ctrl+Alt+[ / ]`),
+the toolbar's wave key, or Alt+wheel over the tracks.
 
 **Sounds from the internet.** **Sounds** on the Studio bar opens the sound library: free packs,
 each with its licence, downloaded with one click into a single folder (`…/SoundCraft/Sound
@@ -132,6 +144,12 @@ drums load as one-shots, so a hit sounds the same however long the key is held, 
 are set to their recorded note so they play in tune across the keys. The new track comes with a
 bar-long clip, so the MIDI editor and the step grid open on something to play instead of a blank
 "add a clip" state; **Clip › New MIDI Clip** makes more when one bar is not enough.
+
+**Your own folders.** **Add a folder…** at the top of **In your library** indexes a folder of
+your own sounds — WAV, AIFF, FLAC, MP3 or OGG, up to six folders deep — as a pack named after it,
+and every sound in it gets the same **Preview** and **New track** keys. Nothing is copied or moved:
+the files stay where they are, **Scan again** picks up sounds added since, and **Remove** only
+forgets the folder — it never deletes your files.
 
 A drum pack also has **New drum kit**: one instrument track playing the whole pack as a **Sample
 Kit**, so its drums open in the **step grid** exactly like the built-in kits. Each drum fills its
@@ -177,6 +195,11 @@ pad **Cowbell** (note 56).
   Standard Kit, Tabla…) and the new track is a **drum track** whose clips open on the drum grid, or
   choose a keyboard sound (**Warm Bass**, **Butter Strings**, Soft Piano…) and the track starts
   playing it. There is nothing to load afterwards.
+- **MIDI In** sits beside it: the MIDI device the new track listens to, by name. It starts on the
+  first connected keyboard, so an instrument track is never made with nothing bound to it, and
+  the option **All devices** in that list hears every input at once. Fine-tuning by channel is one
+  change away in the track's I/O selector or the Mix window, where **All MIDI**, a channel and any
+  number of devices can be ticked, so one track can hear two keyboards at once.
 - Clicking the tool that is already chosen lets it go and returns to the **Selector**, the plain
   pointer, so a mode is never left on by accident.
 - **Undo** and **Redo** are back and forward arrows (lit only when there is something to go back
@@ -264,7 +287,16 @@ it is called: **Reverb**, **Plate Reverb**, **Delay**, **Chorus**, **Phaser**, *
 insert and opens its window, so you can hear it and adjust it at once; the reverb arrives at a
 gentle 25–30% mix, not fully wet. **Pitch Shifter** moves the whole track up or down — an
 octave down and an octave up are one drag each, two octaves each way is the limit — with **Mix** to
-blend the dry signal back in, so it works on a whole part as well as on a single hit. **More effects…** opens the complete plugin list in a window of its own,
+blend the dry signal back in, so it works on a whole part as well as on a single hit. **Pitch tools.** Beside **Pitch Shifter** the list carries four
+more. **Harmonizer** adds two tuned copies at intervals you choose, each with its own level;
+**Octaver** adds an octave below and an octave above; **Pitch Glide** bends from one interval to
+another as its **Pedal** control moves, so automating the pedal plays a dive or a rise; and
+**Microshift** widens a sound with three slowly drifting voices while keeping its pitch. Each says
+the latency it adds, so inserts stay lined up with each other. New beside them are **Tremolo**
+(Rate, Depth, Shape and a stereo phase offset), **Auto Filter** (an LFO or the sound's own level
+sweeps a resonant low, high or band pass), **Stereo Width** (0–200 %, with **Bass Mono Below** to
+keep the low end centred) and **Transient Shaper** (independent Attack and Sustain for the front
+and the body of every hit). **More effects…** opens the complete plugin list in a window of its own,
 including installed CLAP, VST3 and Audio Unit plugins; picking one adds it to the next free slot and
 closes the window. To remove or bypass an effect later, click its slot in the Mix window.
 
