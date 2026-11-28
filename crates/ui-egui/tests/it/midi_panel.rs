@@ -38,7 +38,7 @@ fn check_resize(with_clip: bool) {
 
     // Drag the shared boundary up and down, then allow several idle frames
     // to catch a panel that looks resized but snaps back after release.
-    for height in [440.0, 280.0, 200.0] {
+    for height in [440.0, 280.0, 200.0, 90.0] {
         let before = panel(&ctx);
         let start = pos2(before.center().x, before.top() - 26.0 - 2.0);
         let end = pos2(start.x, before.bottom() - height - 26.0 - 2.0);
@@ -52,7 +52,7 @@ fn check_resize(with_clip: bool) {
             frame(&ctx, &mut app, vec![]);
         }
         let after = panel(&ctx);
-        assert!((after.height() - height.max(260.0)).abs() < 1.0, "requested {height}, panel: {after:?}");
+        assert!((after.height() - height.max(120.0)).abs() < 1.0, "requested {height}, panel: {after:?}");
         assert!((after.bottom() - initial.bottom()).abs() < 1.0);
         assert!(app.edit_layout.timeline[3] <= after.top());
     }

@@ -96,6 +96,91 @@ fn dock_tabs(app: &mut SoundApp, ui: &mut Ui) {
         }
         x = tr.max.x + 6.0;
     }
+    layout_button(app, ui, r, x);
+}
+
+/// The Layout menu at the end of the dock tab bar: panel toggles, track heights, the interface
+/// scale and the default layout in one place, so a workspace can be made to fit the screen without
+/// hunting through Window and View.
+fn layout_button(app: &mut SoundApp, ui: &mut Ui, bar: Rect, after: f32) {
+    let t = Tokens::current();
+    let r = Rect::from_min_size(pos2((bar.max.x - 72.0).max(after + 8.0), bar.min.y + 2.0), vec2(64.0, bar.height() - 4.0));
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r));
+    let resp = crate::widgets::selector_box(&mut child, r.width(), r.height(), crate::localization::text("Layout"), t.text);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, child.is_enabled(), crate::localization::text("Layout")));
+    let resp = resp.on_hover_text(crate::localization::text("Choose which panels show, how tall the tracks are and how big the interface is"));
+    egui::Popup::menu(&resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| layout_menu(app, ui));
+}
+
+fn layout_menu(app: &mut SoundApp, ui: &mut Ui) {
+    ui.label(egui::RichText::new(crate::localization::text("Panels")).font(bold(11.5)));
+    for (label, id, on) in [
+        ("Tracks and Groups", "window.track_list", app.ui.show_tracks_list),
+        ("Clips", "window.clip_list", app.ui.show_clip_list),
+        ("MIDI Editor", "window.midi_editor", app.ui.show_midi_editor),
+        ("Memory Locations", "window.memory_locations", app.ui.show_memory_locations),
+        ("Undo History", "window.undo_history", app.ui.show_undo_history),
+        ("Universe", "window.universe", app.ui.show_universe),
+    ] {
+        let mut on = on;
+        if crate::widgets::checkbox(ui, &mut on, crate::localization::text(label)).changed() {
+            let _ = app.run(id, json!({"value": on}));
+        }
+    }
+    ui.separator();
+    ui.label(egui::RichText::new(crate::localization::text("Track height")).font(bold(11.5)));
+    ui.horizontal(|ui| {
+        for (label, height) in [("Micro", "micro"), ("Mini", "mini"), ("Small", "small"), ("Medium", "medium"), ("Large", "large")] {
+            if ui.small_button(crate::localization::text(label)).on_hover_text(crate::localization::text("Set every track to this height")).clicked()
+            {
+                set_track_heights(app, Some(height));
+            }
+        }
+    });
+    if ui
+        .button(crate::localization::text("Fit all tracks"))
+        .on_hover_text(crate::localization::text("Size every track so the whole list fits the window"))
+        .clicked()
+    {
+        set_track_heights(app, None);
+    }
+    ui.separator();
+    ui.add(
+        egui::Slider::new(&mut app.extra.ui_scale, 0.75..=2.0)
+            .step_by(0.05)
+            .custom_formatter(|v, _| format!("{:.0} %", v * 100.0))
+            .text(crate::localization::text("Interface scale")),
+    );
+    ui.separator();
+    if ui.button(crate::localization::text("Reset Panel Layout")).clicked() {
+        let _ = app.run("ui.dock.reset", json!({}));
+    }
+}
+
+/// Set every track the Edit window shows to `height`, or when it is `None` to the height that fits
+/// them all into the track area.
+fn set_track_heights(app: &mut SoundApp, height: Option<&str>) {
+    let ids: Vec<u64> = {
+        let s = app.engine.session();
+        s.tracks.iter().filter(|t| in_edit_window(s, t)).map(|t| t.id.0).collect()
+    };
+    if ids.is_empty() {
+        return;
+    }
+    let value = match height {
+        Some(height) => json!(height),
+        None => {
+            let [_, y0, _, y1] = app.edit_layout.timeline;
+            json!(fit_height(y1 - y0, ids.len()))
+        }
+    };
+    let _ = app.run("track.height", json!({"tracks": ids, "height": value}));
+}
+
+/// The height each of `rows` tracks takes when they share `area` points, with a point between rows.
+fn fit_height(area: f32, rows: usize) -> f32 {
+    let rows = rows.max(1) as f32;
+    ((area - (rows - 1.0)) / rows).clamp(16.0, 440.0)
 }
 
 fn status_bar(app: &mut SoundApp, ui: &mut Ui) {

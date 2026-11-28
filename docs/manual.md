@@ -48,7 +48,10 @@ From the top down:
    counter, start/end/length and the edit-mode keys (Shuffle, Spot, Slip, Grid).
 4. **Track headers** and the **timeline**.
 5. **Clips** list on the right, and the **MIDI editor**, **Memory Locations** and **Undo History**
-   tabs at the bottom.
+   tabs at the bottom. The **Layout** menu at the end of that bar hides or shows each of these
+   parts, sets every track's height (**Micro** to **Large**, or **Fit all tracks** to fit the whole
+   list at once), scales the interface from 75 % to 200 % and resets the panel layout. The MIDI
+   editor can also be dragged down to a thin strip, or shut with **Window › MIDI Editor**.
 
 ### Track headers
 

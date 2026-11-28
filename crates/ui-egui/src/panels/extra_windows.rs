@@ -62,7 +62,7 @@ fn apply_customization(app: &mut SoundApp, ctx: &egui::Context) {
         crate::preferences::ReduceVisualEffects::Playback => app.is_playing(),
         crate::preferences::ReduceVisualEffects::Always => true,
     };
-    let want = (app.extra.ui_scale.clamp(0.75, 1.5), reduce);
+    let want = (app.extra.ui_scale.clamp(0.75, 2.0), reduce);
     // Rescaling mid-drag would move the Interface scale slider out from under the pointer.
     if app.extra.applied == Some(want) || ctx.input(|i| i.pointer.any_down()) {
         return;
@@ -169,7 +169,7 @@ fn ui_customization(app: &mut SoundApp, ctx: &egui::Context) {
             // label in a neighbouring grid cell is only painted text: a screen reader (and the
             // kittest accessibility check) would see an unnamed slider, checkbox or combo box.
             ui.add(
-                egui::Slider::new(&mut app.extra.ui_scale, 0.75..=1.5)
+                egui::Slider::new(&mut app.extra.ui_scale, 0.75..=2.0)
                     .step_by(0.05)
                     .custom_formatter(|v, _| format!("{:.0} %", v * 100.0))
                     .text(crate::localization::text("Interface scale")),

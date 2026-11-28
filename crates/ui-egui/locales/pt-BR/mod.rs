@@ -2517,4 +2517,16 @@ error_templates! {
     "{name}: a new drum track with {count} pads, open in the step grid" => "{name}: nova trilha de bateria com {count} pads, aberta na grade de passos",
     "no audio output to preview through" => "sem saída de áudio para ouvir",
     "previewing {name}" => "ouvindo {name}",
+
+    "Micro" => "Micro",
+    "Mini" => "Mini",
+    "Medium" => "Média",
+    "Large" => "Grande",
+    "Layout" => "Layout",
+    "Panels" => "Painéis",
+    "Track height" => "Altura da faixa",
+    "Fit all tracks" => "Ajustar todas as faixas",
+    "Set every track to this height" => "Define esta altura para todas as faixas",
+    "Size every track so the whole list fits the window" => "Ajusta todas as faixas para a lista inteira caber na janela",
+    "Choose which panels show, how tall the tracks are and how big the interface is" => "Escolha quais painéis aparecem, a altura das faixas e o tamanho da interface",
 }

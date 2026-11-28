@@ -42,6 +42,6 @@ fn interface_scale_slider_follows_the_pointer() {
     assert!(scales.windows(2).all(|w| w[0] <= w[1]), "{scales:?}");
     frame(&mut h, end, Some(false));
     frame(&mut h, end, None);
-    assert_eq!(h.state().extra.ui_scale, 1.5);
-    assert_eq!(h.ctx.zoom_factor(), 1.5);
+    assert_eq!(h.state().extra.ui_scale, 2.0);
+    assert_eq!(h.ctx.zoom_factor(), 2.0);
 }

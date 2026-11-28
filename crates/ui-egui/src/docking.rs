@@ -534,7 +534,7 @@ fn panel_limits(panel: &Panel) -> PanelLimits {
         Panel::Canvas => (egui::vec2(300.0, 240.0), 1_000_000.0),
         Panel::Tracks => (egui::vec2(140.0, 120.0), 520.0),
         Panel::Clips => (egui::vec2(180.0, 120.0), 720.0),
-        Panel::Midi => (egui::vec2(420.0, 260.0), 1_000_000.0),
+        Panel::Midi => (egui::vec2(420.0, 120.0), 1_000_000.0),
         Panel::Memory => (egui::vec2(260.0, 160.0), 1_000_000.0),
         Panel::History => (egui::vec2(200.0, 160.0), 720.0),
     };
