@@ -131,16 +131,29 @@ fn lane_menu_and_drops(app: &mut SoundApp, ui: &mut Ui, track: &Track, lane: Rec
     // is over the popup, the lane has no hover position, and the rest of this function bails out.
     // The clip is remembered at the right-click so the menu keeps its target while it is used.
     let menu_clip_id = id.with("menu_clip");
+    let menu_at_id = id.with("menu_at");
     if resp.secondary_clicked() {
-        let clip = resp.interact_pointer_pos().and_then(|p| {
+        let (clip, at) = resp.interact_pointer_pos().map_or((None, None), |p| {
             let s = app.engine.session();
-            clip_at(track, sample_at(s, tl, p.x).max(0)).map(|c| c.id)
+            let at = sample_at(s, tl, p.x).max(0);
+            (clip_at(track, at).map(|c| c.id), Some(at))
         });
-        ui.ctx().data_mut(|d| d.insert_temp(menu_clip_id, clip));
+        ui.ctx().data_mut(|d| {
+            d.insert_temp(menu_clip_id, clip);
+            d.insert_temp(menu_at_id, at);
+        });
     }
     // The clip may have been removed or moved since the right-click; only use it if it still exists.
     let menu_clip = ui.ctx().data(|d| d.get_temp::<Option<ClipId>>(menu_clip_id)).flatten().filter(|c| track.clips().iter().any(|x| x.id == *c));
-    resp.context_menu(|ui| clip_context_menu(app, ui, menu_clip));
+    // Where the right-click landed, for the curve menu that shapes the segment under it.
+    let menu_at = ui.ctx().data(|d| d.get_temp::<Option<Samples>>(menu_at_id)).flatten();
+    resp.context_menu(|ui| {
+        if let Some(param) = AutoParam::parse(&track.view) {
+            curve_menu(app, ui, track.id, &param, menu_at);
+            ui.separator();
+        }
+        clip_context_menu(app, ui, menu_clip);
+    });
     // Audio files dropped from the Clip List.
     if let Some(src) = resp.dnd_release_payload::<crate::DragSource>()
         && let Some(p) = ui.ctx().pointer_latest_pos()
@@ -533,6 +546,21 @@ pub(super) fn new_midi_clip(app: &mut SoundApp, s: &Session, track: TrackId, fro
     {
         app.select_clips(vec![clip]);
     }
+}
+
+/// The curve shapes a right-click on an automation lane offers for the segment under the pointer.
+fn curve_menu(app: &mut SoundApp, ui: &mut Ui, track: TrackId, param: &AutoParam, at: Option<Samples>) {
+    ui.menu_button(crate::localization::text("Automation Curve"), |ui| {
+        for (label, shape) in [("Linear", "linear"), ("Exponential", "exponential"), ("Logarithmic", "logarithmic")] {
+            if ui.button(crate::localization::text(label)).clicked() {
+                let mut p = json!({"track": track.0, "param": automation_id(param), "shape": shape});
+                if let Some(at) = at {
+                    p["at"] = json!(at);
+                }
+                let _ = app.run("automation.curve", p);
+            }
+        }
+    });
 }
 
 fn clip_context_menu(app: &mut SoundApp, ui: &mut Ui, clip: Option<ClipId>) {

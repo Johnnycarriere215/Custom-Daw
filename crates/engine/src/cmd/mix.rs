@@ -145,6 +145,15 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!("automation.write_range", "Write Automation", [], None, "{track?, param, start?, end?, value}", has_selection, write_range),
         cmd!("automation.clear", "Clear Automation", [], None, "{track?, param?, start?, end?}", has_selection, clear_lane),
+        cmd!(
+            "automation.curve",
+            "Curve Automation",
+            [],
+            None,
+            "{track?, param, at?, start?, end?, shape: linear|exponential|logarithmic, strength?: 2, points?: n}",
+            has_selection,
+            curve_lane
+        ),
         cmd!("automation.thin", "Thin", ["Edit", "Automation"], Some("Cmd+Alt+T"), "{tracks?, tolerance?: 0.1}", has_selection, |e, p| thin(
             e, p, false
         )),
@@ -552,6 +561,61 @@ fn write_range(e: &mut Engine, p: &Value) -> Result<Value> {
         }
     }
     Ok(json!({}))
+}
+
+/// Shapes what happens between two breakpoints: `exponential` holds the start value and rushes the
+/// end, `logarithmic` rushes the start and settles, `linear` puts the straight line back. A lane is a
+/// list of breakpoints, so a shape is written as points along the curve, `strength` being the bend.
+/// Mute lanes step instead of ramping, so they are left alone.
+fn curve_lane(e: &mut Engine, p: &Value) -> Result<Value> {
+    let id = "automation.curve";
+    let tracks = tracks_required(e, id, p)?;
+    let param = lane_param(p, id)?;
+    let shape = str_param(p, "shape").unwrap_or("exponential").to_ascii_lowercase();
+    if !matches!(shape.as_str(), "linear" | "exponential" | "logarithmic" | "log") {
+        return Err(bad(id, format!("unknown shape `{shape}`")));
+    }
+    let strength = p.get("strength").and_then(Value::as_f64).unwrap_or(2.0).clamp(1.0, 8.0);
+    let wanted = p.get("points").and_then(Value::as_u64).map(|n| n.clamp(1, 64) as i64);
+    // A range reshapes every segment it covers; without one, only the segment under `at`.
+    let ranged = p.get("start").is_some() || p.get("end").is_some();
+    let r = range_param(e, id, p)?;
+    let at = position_param(e, id, p, "at")?.unwrap_or(e.session().edit.selection.start).max(0);
+    let s = e.session_mut();
+    let (mut segments, mut written) = (0, 0);
+    for t in &tracks {
+        let Some(tr) = s.track_mut(*t) else { continue };
+        let lane = tr.lane_mut(&param);
+        if matches!(lane.param, AutoParam::Mute | AutoParam::SendMute(_)) {
+            continue;
+        }
+        let spans: Vec<(i64, i64)> = lane
+            .points
+            .windows(2)
+            .filter_map(|w| Some((w.first()?.at, w.get(1)?.at)))
+            .filter(|(a, b)| if ranged { *b > r.start && *a < r.end } else { *a < at && at < *b })
+            .collect();
+        for (t0, t1) in spans {
+            let (Some(a), Some(b)) = (lane.points.iter().find(|q| q.at == t0).copied(), lane.points.iter().find(|q| q.at == t1).copied()) else {
+                continue;
+            };
+            lane.points.retain(|q| q.at <= t0 || q.at >= t1);
+            segments += 1;
+            if shape == "linear" || strength <= 1.0 {
+                continue;
+            }
+            let n = wanted.unwrap_or_else(|| ((t1 - t0) / 2000).clamp(1, 32));
+            let span = (t1 - t0) as f64;
+            for k in 1..=n {
+                let x = k as f64 / (n + 1) as f64;
+                let f = if shape == "logarithmic" || shape == "log" { 1.0 - (1.0 - x).powf(strength) } else { x.powf(strength) };
+                let value = f64::from(a.value) + (f64::from(b.value) - f64::from(a.value)) * f;
+                lane.set_point(t0 + (span * x).round() as i64, value as f32);
+                written += 1;
+            }
+        }
+    }
+    Ok(json!({"segments": segments, "points": written}))
 }
 
 /// The static (non-automated) value of a parameter on a track.

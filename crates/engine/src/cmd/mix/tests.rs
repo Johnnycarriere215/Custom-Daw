@@ -107,6 +107,60 @@ fn set_point_from_drops_the_points_in_between() {
     assert_eq!(points, [(50, -6.0), (100, -20.0), (250, 0.0), (300, -20.0)]);
 }
 
+fn lane_points(e: &Engine, t: TrackId) -> Vec<(i64, f32)> {
+    e.session().track(t).unwrap().lane(&AutoParam::Volume).unwrap().points.iter().map(|p| (p.at, p.value)).collect()
+}
+
+#[test]
+fn a_curve_bends_the_segment_and_linear_puts_the_line_back() {
+    let (mut e, t) = tone_session(&[(0, -20.0), (48_000, 0.0)]);
+    let curve =
+        |e: &mut Engine, shape: &str| e.execute("automation.curve", &json!({"track": t.0, "param": "volume", "at": 24_000, "shape": shape})).unwrap();
+    let r = curve(&mut e, "exponential");
+    assert_eq!(r["segments"], 1);
+    let points = lane_points(&e, t);
+    assert!(points.len() > 2, "a shape is written as points: {points:?}");
+    // Exponential holds the start value back: a quarter of the way in it has barely moved.
+    let lane = e.session().track(t).unwrap().lane(&AutoParam::Volume).unwrap().clone();
+    assert!(lane.value_at(12_000, 0.0) < -18.0, "{} dB a quarter in", lane.value_at(12_000, 0.0));
+    assert_eq!(lane.value_at(0, 0.0), -20.0);
+    assert_eq!(lane.value_at(48_000, 0.0), 0.0);
+    // Logarithmic rushes the start instead. A curved segment is its points, so undo back to the line
+    // first: shaping a segment that is already a curve reshapes the step under the pointer.
+    assert!(e.undo());
+    curve(&mut e, "logarithmic");
+    let lane = e.session().track(t).unwrap().lane(&AutoParam::Volume).unwrap().clone();
+    assert!(lane.value_at(12_000, 0.0) > -12.5, "{} dB a quarter in", lane.value_at(12_000, 0.0));
+    // Linear takes the sampled points out again.
+    assert!(e.undo());
+    curve(&mut e, "linear");
+    assert_eq!(lane_points(&e, t), [(0, -20.0), (48_000, 0.0)]);
+}
+
+#[test]
+fn a_curve_leaves_step_lanes_and_unknown_shapes_alone() {
+    let (mut e, t) = tone_session(&[(0, 0.0), (1000, 0.0)]);
+    e.execute("automation.set_point", &json!({"track": t.0, "param": "mute", "at": 0, "value": 0.0})).unwrap();
+    e.execute("automation.set_point", &json!({"track": t.0, "param": "mute", "at": 1000, "value": 1.0})).unwrap();
+    let r = e.execute("automation.curve", &json!({"track": t.0, "param": "mute", "at": 500, "shape": "exponential"})).unwrap();
+    assert_eq!(r["segments"], 0, "mute lanes step, they do not curve");
+    assert!(e.execute("automation.curve", &json!({"track": t.0, "param": "volume", "at": 500, "shape": "wobbly"})).is_err());
+}
+
+#[test]
+fn curving_one_segment_leaves_its_neighbours_where_they_were() {
+    let (mut e, t) = tone_session(&[(0, 0.0), (6000, 0.0), (12_000, -20.0), (18_000, -20.0)]);
+    e.execute("automation.curve", &json!({"track": t.0, "param": "volume", "at": 9000, "shape": "exponential"})).unwrap();
+    let lane = e.session().track(t).unwrap().lane(&AutoParam::Volume).unwrap().clone();
+    assert_eq!(lane.value_at(3000, 0.0), 0.0, "the segment before the curve is untouched");
+    assert_eq!(lane.value_at(15_000, 0.0), -20.0, "the segment after the curve is untouched");
+    assert!(lane.value_at(7500, 0.0) > -2.0, "the curve holds the start value: {} dB", lane.value_at(7500, 0.0));
+    assert!(lane.value_at(9000, 0.0) > -6.0, "and stays under the straight line: {} dB", lane.value_at(9000, 0.0));
+    // Undoing it leaves exactly the four breakpoints, and the neighbours are still flat.
+    assert!(e.undo());
+    assert_eq!(lane_points(&e, t), [(0, 0.0), (6000, 0.0), (12_000, -20.0), (18_000, -20.0)]);
+}
+
 #[test]
 fn clip_gain_points_inside_the_selection_are_kept() {
     let (mut e, t) = tone_session(&[(0, -6.0), (8192, -6.0)]);
