@@ -1,4 +1,4 @@
-use super::{Sense, SoundApp, Stroke, Tokens, Ui, json, mono, pos2, vec2};
+use super::{Align2, Color32, Rect, Sense, SoundApp, Stroke, Tokens, Ui, bold, json, mono, pos2, regular, vec2};
 
 /// Draw plugin windows for instrument and insert slots that still exist, removing closed ones from the list.
 pub(super) fn plugin_windows(app: &mut SoundApp, ctx: &egui::Context) {
@@ -66,7 +66,7 @@ pub(super) fn plugin_windows(app: &mut SoundApp, ctx: &egui::Context) {
                     ui.add_space(4.0);
                 }
                 if info.id == "eq_7band" || info.id == "eq_1band" {
-                    eq_curve(ui, info.id, &ins);
+                    eq_curve(app, ui, tid, slot, info, &ins);
                 }
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     egui::Grid::new(("pg", tid.0, slot)).num_columns(3).show(ui, |ui| {
@@ -112,6 +112,27 @@ pub(super) fn plugin_windows(app: &mut SoundApp, ctx: &egui::Context) {
                             // The grid cell's painted label is not an accesskit name; tie the
                             // combo box or slider to it so screen readers and label queries find it.
                             let resp = resp.labelled_by(label.id);
+                            let shown = if instrument {
+                                crate::sampler_window::format_param(&ins.plugin, p, x)
+                            } else {
+                                app.player.as_ref().and_then(|pl| pl.editor_value_text(tid, slot, p.id, x)).unwrap_or_else(|| p.format(x))
+                            };
+                            // The value is in its own units and can be typed, not only dragged:
+                            // click it, type a number and press Enter. A choice is picked instead.
+                            if p.choices.is_empty() {
+                                let salt = format!("{tid}:{slot}:{}", p.id);
+                                let (entry, typed) =
+                                    crate::widgets::typed_value(ui, f64::from(x), f64::from(p.min)..=f64::from(p.max), &shown, &salt);
+                                let named = if localize_params { crate::localization::text(p.name) } else { p.name };
+                                let name = crate::localized_format!("{name} value", name = named);
+                                crate::widgets::named_text_field(entry, &name)
+                                    .on_hover_text(crate::localization::text("Click the value and type a number to set it exactly"));
+                                if (typed as f32 - x).abs() > f32::EPSILON {
+                                    x = typed as f32;
+                                }
+                            } else {
+                                ui.label(egui::RichText::new(shown).font(mono(11.0)));
+                            }
                             if (x - v).abs() > f32::EPSILON && instrument {
                                 let _ = app.engine.execute_merged(
                                     "mix.instrument_param",
@@ -130,12 +151,6 @@ pub(super) fn plugin_windows(app: &mut SoundApp, ctx: &egui::Context) {
                                 }
                             }
                             let _ = resp;
-                            let shown = if instrument {
-                                crate::sampler_window::format_param(&ins.plugin, p, x)
-                            } else {
-                                app.player.as_ref().and_then(|pl| pl.editor_value_text(tid, slot, p.id, x)).unwrap_or_else(|| p.format(x))
-                            };
-                            ui.label(egui::RichText::new(shown).font(mono(11.0)));
                             ui.end_row();
                         }
                     });
@@ -154,28 +169,150 @@ pub(super) fn plugin_windows(app: &mut SoundApp, ctx: &egui::Context) {
     app.ui.plugin_windows = keep;
 }
 
-fn eq_curve(ui: &mut Ui, id: &str, ins: &soundcraft_model::Insert) {
-    let t = Tokens::current();
-    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width().max(300.0), 110.0), Sense::hover());
-    ui.painter().rect_filled(r, 4.0, t.slot_well);
-    let n = 160;
-    let freqs: Vec<f32> = (0..n).map(|i| 20.0 * 1000f32.powf(i as f32 / (n - 1) as f32)).collect();
-    let params: Vec<(&str, f32)> = ins.params.iter().map(|(k, v)| (k.as_str(), *v)).collect();
-    let resp = if id == "eq_7band" {
-        soundcraft_dsp::eq7_response(&params, &freqs, 48_000.0)
-    } else {
-        soundcraft_dsp::eq1_response(&params, &freqs, 48_000.0)
-    };
-    for db in [-12.0f32, 0.0, 12.0] {
-        let y = r.center().y - db / 18.0 * r.height() * 0.5;
-        ui.painter().line_segment([pos2(r.min.x, y), pos2(r.max.x, y)], Stroke::new(1.0, t.border));
+/// The bands the curve edits: (frequency, gain, width, name), in the order of the EQ's own
+/// parameters.
+const EQ7_BANDS: [(&str, &str, &str, &str); 5] = [
+    ("low_shelf_freq", "low_shelf_gain", "low_shelf_q", "LF"),
+    ("low_mid_freq", "low_mid_gain", "low_mid_q", "LMF"),
+    ("mid_freq", "mid_gain", "mid_q", "MF"),
+    ("high_mid_freq", "high_mid_gain", "high_mid_q", "HMF"),
+    ("high_shelf_freq", "high_shelf_gain", "high_shelf_q", "HF"),
+];
+
+/// The curve's geometry: frequency is logarithmic from 20 Hz to 20 kHz, gain is ±24 dB.
+struct EqPlot {
+    rect: Rect,
+    lo: f32,
+    hi: f32,
+    db: f32,
+}
+
+impl EqPlot {
+    /// Where `hz` sits across the plot.
+    fn x(&self, hz: f32) -> f32 {
+        let n = ((hz.max(1.0).log10() - self.lo) / (self.hi - self.lo)).clamp(0.0, 1.0);
+        self.rect.min.x + n * self.rect.width()
     }
-    let pts: Vec<egui::Pos2> = resp
-        .iter()
-        .enumerate()
-        .map(|(i, db)| pos2(r.min.x + r.width() * i as f32 / (n - 1) as f32, r.center().y - db.clamp(-18.0, 18.0) / 18.0 * r.height() * 0.5))
-        .collect();
-    ui.painter().add(egui::Shape::line(pts, Stroke::new(2.0, t.counter_text)));
+
+    /// The frequency at `x`: the inverse of [`Self::x`].
+    fn freq(&self, x: f32) -> f32 {
+        let n = ((x - self.rect.min.x) / self.rect.width().max(1.0)).clamp(0.0, 1.0);
+        10f32.powf(self.lo + n * (self.hi - self.lo))
+    }
+
+    /// Where `db` sits up the plot.
+    fn y(&self, db: f32) -> f32 {
+        self.rect.center().y - (db / self.db).clamp(-1.0, 1.0) * self.rect.height() * 0.5
+    }
+
+    /// The gain at `y`: the inverse of [`Self::y`].
+    fn gain(&self, y: f32) -> f32 {
+        ((self.rect.center().y - y) / (self.rect.height() * 0.5).max(1.0)).clamp(-1.0, 1.0) * self.db
+    }
+}
+
+/// The EQ as a curve rather than a row of dials: the response is drawn and each band is a point
+/// on it. Dragging a point moves the band in frequency and gain, Shift-drag changes its width and
+/// a double-click flattens it; the sliders under the curve set the same values by number, typed or
+/// dragged. Every change is one undo step per gesture.
+fn eq_curve(
+    app: &mut SoundApp,
+    ui: &mut Ui,
+    tid: soundcraft_model::TrackId,
+    slot: usize,
+    info: &'static soundcraft_dsp::PluginInfo,
+    ins: &soundcraft_model::Insert,
+) {
+    let t = Tokens::current();
+    let (outer, _) = ui.allocate_exact_size(vec2(ui.available_width().max(320.0), 190.0), Sense::hover());
+    ui.painter().rect_filled(outer, 4.0, t.slot_well);
+    let rect = Rect::from_min_max(pos2(outer.min.x + 28.0, outer.min.y + 10.0), pos2(outer.max.x - 8.0, outer.max.y - 14.0));
+    let plot = EqPlot { rect, lo: 20f32.log10(), hi: 20_000f32.log10(), db: 24.0 };
+    // Frequency lines, labelled at the decades a mixing EQ is read by.
+    for (hz, label) in [(100.0, "100"), (1_000.0, "1k"), (10_000.0, "10k")] {
+        let x = plot.x(hz);
+        ui.painter().vline(x, rect.y_range(), Stroke::new(1.0, t.grid_line));
+        ui.painter().text(pos2(x, outer.max.y - 6.0), Align2::CENTER_CENTER, label, regular(9.0), t.text_dim);
+    }
+    for db in [-18.0f32, -6.0, 6.0, 18.0] {
+        ui.painter().hline(rect.x_range(), plot.y(db), Stroke::new(1.0, t.grid_line));
+    }
+    for (db, label) in [(-12.0f32, "-12"), (0.0, "0"), (12.0, "+12")] {
+        let y = plot.y(db);
+        let ink = if db == 0.0 { t.border_light } else { t.grid_line };
+        ui.painter().hline(rect.x_range(), y, Stroke::new(1.0, ink));
+        ui.painter().text(pos2(outer.min.x + 3.0, y), Align2::LEFT_CENTER, label, regular(8.5), t.text_dim);
+    }
+    // The cut filters sit where their frequency is, so the curve is read as a whole.
+    if info.id == "eq_7band" {
+        for (on, id, label) in [("hpf_on", "hpf_freq", "HPF"), ("lpf_on", "lpf_freq", "LPF")] {
+            if ins.params.get(on).is_some_and(|v| *v >= 0.5) {
+                let x = plot.x(ins.params.get(id).copied().unwrap_or(1_000.0));
+                ui.painter().vline(x, rect.y_range(), Stroke::new(1.0, t.accent.gamma_multiply(0.45)));
+                ui.painter().text(pos2(x, rect.min.y + 6.0), Align2::CENTER_CENTER, label, bold(8.5), t.text_dim);
+            }
+        }
+    }
+    // The response itself.
+    let sr = app.engine.session().sample_rate.hz() as f32;
+    let n = 200;
+    let freqs: Vec<f32> = (0..n).map(|i| 10f32.powf(plot.lo + (plot.hi - plot.lo) * i as f32 / (n - 1) as f32)).collect();
+    let params: Vec<(&str, f32)> = ins.params.iter().map(|(k, v)| (k.as_str(), *v)).collect();
+    let response =
+        if info.id == "eq_7band" { soundcraft_dsp::eq7_response(&params, &freqs, sr) } else { soundcraft_dsp::eq1_response(&params, &freqs, sr) };
+    let pts: Vec<egui::Pos2> = response.iter().enumerate().map(|(i, db)| pos2(plot.x(freqs[i]), plot.y(*db))).collect();
+    ui.painter().add(egui::Shape::line(pts, Stroke::new(2.5, t.counter_text)));
+    // The bands on the curve, each one a handle.
+    let bands: &[(&str, &str, &str, &str)] = if info.id == "eq_1band" { &[("freq", "gain", "q", "EQ")] } else { &EQ7_BANDS };
+    for (i, (freq_id, gain_id, q_id, name)) in bands.iter().enumerate() {
+        let (Some(fp), Some(gp), Some(qp)) = (
+            info.params.iter().find(|p| p.id == *freq_id),
+            info.params.iter().find(|p| p.id == *gain_id),
+            info.params.iter().find(|p| p.id == *q_id),
+        ) else {
+            continue;
+        };
+        let (freq, gain, q) = (
+            ins.params.get(*freq_id).copied().unwrap_or(fp.default),
+            ins.params.get(*gain_id).copied().unwrap_or(gp.default),
+            ins.params.get(*q_id).copied().unwrap_or(qp.default),
+        );
+        let at = pos2(plot.x(freq), plot.y(gain));
+        let resp = ui.interact(Rect::from_center_size(at, vec2(18.0, 18.0)), ui.scope_id().with(("eq_band", info.id, i)), Sense::click_and_drag());
+        let on = resp.hovered() || resp.dragged();
+        let radius = if on { 6.5 } else { 5.0 };
+        ui.painter().circle_filled(at, radius, t.accent);
+        ui.painter().circle_stroke(at, radius, Stroke::new(1.0, Color32::WHITE));
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, ui.is_enabled(), crate::localization::text(name)));
+        let merge = format!("eq:{}:{slot}:{i}", tid.0);
+        if resp.double_clicked() {
+            eq_set(app, tid, slot, gain_id, 0.0f32.clamp(gp.min, gp.max), &merge);
+        } else if resp.dragged() {
+            if ui.input(|i| i.modifiers.shift) {
+                // Shift-drag narrows or widens the band, the way a normal EQ's wheel does.
+                let width = (q * (1.0 - resp.drag_delta().y * 0.02)).clamp(qp.min, qp.max);
+                if (width - q).abs() > 1e-3 {
+                    eq_set(app, tid, slot, q_id, width, &merge);
+                }
+            } else if let Some(p) = resp.interact_pointer_pos() {
+                let f = plot.freq(p.x).clamp(fp.min, fp.max);
+                let g = plot.gain(p.y).clamp(gp.min, gp.max);
+                if (f - freq).abs() > freq * 0.002 {
+                    eq_set(app, tid, slot, freq_id, f, &merge);
+                }
+                if (g - gain).abs() > 0.05 {
+                    eq_set(app, tid, slot, gain_id, g, &merge);
+                }
+            }
+        }
+        let hint = crate::localization::text("Drag to move, Shift-drag to change the width, double-click to flatten");
+        resp.on_hover_text(format!("{}: {} · {} · Q {}\n{hint}", crate::localization::text(name), fp.format(freq), gp.format(gain), qp.format(q)));
+    }
+}
+
+/// Set one parameter of an insert from the curve; `merge` makes a whole drag one undo step.
+fn eq_set(app: &mut SoundApp, tid: soundcraft_model::TrackId, slot: usize, id: &str, value: f32, merge: &str) {
+    let _ = app.engine.execute_merged("mix.insert_param", &json!({"track": tid.0, "slot": slot, "param": id, "value": value}), merge);
 }
 
 /// Folder for a plugin's user presets.
@@ -247,4 +384,33 @@ fn preset_menu(
         }
     });
     ui.ctx().memory_mut(|m| m.data.insert_temp(key, name));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::EqPlot;
+    use egui::{Rect, pos2};
+
+    fn plot() -> EqPlot {
+        EqPlot { rect: Rect::from_min_max(pos2(0.0, 0.0), pos2(200.0, 100.0)), lo: 20f32.log10(), hi: 20_000f32.log10(), db: 24.0 }
+    }
+
+    /// A band handle sits where its frequency and gain are, and dragging maps back to them.
+    #[test]
+    fn the_curve_maps_frequency_and_gain_both_ways() {
+        let p = plot();
+        assert!(p.x(20.0).abs() < 0.01 && (p.x(20_000.0) - 200.0).abs() < 0.01);
+        for hz in [40.0, 100.0, 1_000.0, 7_500.0] {
+            assert!((p.freq(p.x(hz)) - hz).abs() < hz * 0.01, "{hz}");
+        }
+        // Gain is linear: 0 dB on the middle line, the ends at the edges.
+        assert!((p.y(0.0) - 50.0).abs() < 0.01);
+        assert!(p.y(24.0).abs() < 0.01 && (p.y(-24.0) - 100.0).abs() < 0.01);
+        assert!((p.gain(p.y(-12.0)) + 12.0).abs() < 0.01);
+        // Past the ends a drag stops at the edge rather than running away.
+        assert_eq!(p.gain(-1000.0), 24.0);
+        assert_eq!(p.gain(1000.0), -24.0);
+        assert!((p.freq(-50.0) - 20.0).abs() < 0.01);
+        assert!((p.freq(500.0) - 20_000.0).abs() < 1.0);
+    }
 }

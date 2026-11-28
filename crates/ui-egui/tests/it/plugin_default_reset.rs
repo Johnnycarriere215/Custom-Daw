@@ -60,7 +60,8 @@ fn near_left(rail: Rect) -> Pos2 {
 /// The rails of the unlabeled sliders inside the window with id `window`, top to bottom.
 fn window_sliders(h: &Harness<'_, SoundApp>, window: Id) -> Vec<Rect> {
     let area = h.ctx.memory(|m| m.area_rect(window)).unwrap();
-    let mut rails: Vec<Rect> = h.query_all_by_role(Role::Slider).map(|n| n.rect()).filter(|r| area.contains_rect(*r)).collect();
+    // The parameter rails only: the EQ curve's band handles are sliders too, but small.
+    let mut rails: Vec<Rect> = h.query_all_by_role(Role::Slider).map(|n| n.rect()).filter(|r| area.contains_rect(*r) && r.width() > 40.0).collect();
     rails.sort_by(|a, b| a.top().total_cmp(&b.top()));
     rails
 }

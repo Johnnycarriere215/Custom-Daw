@@ -693,6 +693,34 @@ impl<'a> FineSlider<'a> {
     }
 }
 
+/// A parameter's value in its own units (`1.0 kHz`, `-3.0 dB`), which can be typed as well as
+/// read: click it, type a number and press Enter. It does not drag, so the slider beside it is the
+/// control that does. Returns the response and the number it now holds.
+pub fn typed_value(ui: &mut Ui, value: f64, range: std::ops::RangeInclusive<f64>, shown: &str, salt: &str) -> (Response, f64) {
+    let mut v = value;
+    let resp = ui
+        .push_id(("typed_value", salt), |ui| {
+            ui.add(egui::DragValue::new(&mut v).range(range).speed(0.0).custom_formatter(|_, _| shown.to_owned()).custom_parser(parse_number))
+        })
+        .inner;
+    (resp, v)
+}
+
+/// The number at the start of `text`: what typing (or pasting) into a [`typed_value`] reads, so
+/// `-3`, `-3.0 dB` and `1.5 kHz` all work.
+fn parse_number(text: &str) -> Option<f64> {
+    let text = text.trim();
+    let mut end = 0;
+    for (i, c) in text.char_indices() {
+        if c.is_ascii_digit() || c == '.' || ((c == '-' || c == '+') && i == 0) {
+            end = i + c.len_utf8();
+        } else {
+            break;
+        }
+    }
+    text.get(..end)?.parse().ok()
+}
+
 /// A speaker dot on the surround panner: label, square position (-1..1, y up = front), height layer.
 pub struct PannerSpeaker {
     pub label: &'static str,
@@ -865,9 +893,23 @@ fn drag_toggle(ui: &Ui, resp: &Response, on: &mut bool) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{clip_gain_from_pos, clip_gain_to_pos};
+    use super::{clip_gain_from_pos, clip_gain_to_pos, parse_number};
     use egui::{Event, Modifiers, PointerButton, Pos2};
     use egui_kittest::{Harness, kittest::Queryable};
+
+    /// A typed value reads the number out of what it shows, so `-3`, `-3.0 dB` and `1.5 kHz` all
+    /// set a parameter.
+    #[test]
+    fn typed_values_read_the_number_out_of_formatted_text() {
+        assert_eq!(parse_number("3"), Some(3.0));
+        assert_eq!(parse_number("-3.5"), Some(-3.5));
+        assert_eq!(parse_number("+12"), Some(12.0));
+        assert_eq!(parse_number("1.5 kHz"), Some(1.5));
+        assert_eq!(parse_number(" -3.0 dB "), Some(-3.0));
+        assert_eq!(parse_number("abc"), None);
+        assert_eq!(parse_number(""), None);
+        assert_eq!(parse_number("-"), None);
+    }
 
     fn press(h: &mut Harness<'_, [bool; 4]>, pos: Pos2, pressed: bool) {
         h.event(Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
