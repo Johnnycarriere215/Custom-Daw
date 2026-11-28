@@ -589,10 +589,37 @@ fn curve_lane(e: &mut Engine, p: &Value) -> Result<Value> {
         if matches!(lane.param, AutoParam::Mute | AutoParam::SendMute(_)) {
             continue;
         }
-        let spans: Vec<(i64, i64)> = lane
-            .points
-            .windows(2)
-            .filter_map(|w| Some((w.first()?.at, w.get(1)?.at)))
+        // A curve is written as sampled breakpoints, so a curved run is a run of points whose
+        // gaps are all small and roughly equal. Treat such a run as one segment, so re-curving
+        // (or picking Linear) reshapes the whole run instead of the single step under the pointer.
+        // Independent breakpoints, whose gaps are large or uneven, stay separate segments.
+        const RUN_GAP: i64 = 5000;
+        let mut runs: Vec<(usize, usize)> = Vec::new();
+        if lane.points.len() >= 2 {
+            let mut cur_start = 0usize;
+            let mut cur_end = 1usize;
+            for i in 1..lane.points.len() - 1 {
+                let prev_gap = lane.points[cur_end].at - lane.points[cur_end - 1].at;
+                let new_gap = lane.points[i + 1].at - lane.points[i].at;
+                let extends =
+                    prev_gap > 0 && new_gap <= RUN_GAP && new_gap >= (prev_gap as f64 * 0.5) as i64 && new_gap <= (prev_gap as f64 * 2.0) as i64;
+                if extends {
+                    cur_end = i + 1;
+                } else {
+                    if cur_end > cur_start {
+                        runs.push((cur_start, cur_end));
+                    }
+                    cur_start = i;
+                    cur_end = i + 1;
+                }
+            }
+            if cur_end > cur_start {
+                runs.push((cur_start, cur_end));
+            }
+        }
+        let spans: Vec<(i64, i64)> = runs
+            .iter()
+            .map(|&(s, e)| (lane.points[s].at, lane.points[e].at))
             .filter(|(a, b)| if ranged { *b > r.start && *a < r.end } else { *a < at && at < *b })
             .collect();
         for (t0, t1) in spans {

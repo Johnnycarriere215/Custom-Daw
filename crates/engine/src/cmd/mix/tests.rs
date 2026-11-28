@@ -125,8 +125,9 @@ fn a_curve_bends_the_segment_and_linear_puts_the_line_back() {
     assert!(lane.value_at(12_000, 0.0) < -18.0, "{} dB a quarter in", lane.value_at(12_000, 0.0));
     assert_eq!(lane.value_at(0, 0.0), -20.0);
     assert_eq!(lane.value_at(48_000, 0.0), 0.0);
-    // Logarithmic rushes the start instead. A curved segment is its points, so undo back to the line
-    // first: shaping a segment that is already a curve reshapes the step under the pointer.
+    // Logarithmic rushes the start instead. A curve is its sampled points, and re-curving a run now
+    // reshapes the whole run rather than the step under the pointer, so no undo is needed here; the
+    // undo calls below keep the test's intermediate shapes explicit.
     assert!(e.undo());
     curve(&mut e, "logarithmic");
     let lane = e.session().track(t).unwrap().lane(&AutoParam::Volume).unwrap().clone();
