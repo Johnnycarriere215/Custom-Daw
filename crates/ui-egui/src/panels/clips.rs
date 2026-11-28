@@ -124,7 +124,11 @@ pub fn clip_list(app: &mut SoundApp, ui: &mut Ui) {
                 t.text,
             );
             if resp.clicked() {
-                let _ = app.run("edit.select", if whole { json!({"sources": [id]}) } else { json!({"clips": [id]}) });
+                if whole {
+                    let _ = app.run("edit.select", json!({"sources": [id]}));
+                } else {
+                    app.select_clips(vec![id]);
+                }
             }
         }
     });

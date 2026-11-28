@@ -16,28 +16,40 @@ pub(crate) fn midi_input_name(track: &Track) -> String {
     if input.device.is_none() && input.channel.is_none() { crate::localization::text("All MIDI").to_string() } else { input.label() }
 }
 
-/// The MIDI input menu of a MIDI or instrument track: a device (or all) and a channel (or all).
+/// The MIDI input menu of a MIDI or instrument track: the devices it listens to and a channel.
+/// Any number of devices can be ticked, so two keyboards play the same track and either one plays
+/// the whole part; unticking every device listens to all of them again.
 pub(crate) fn midi_input_menu(app: &mut SoundApp, ui: &mut Ui, id: TrackId) {
     let Some(route) = app.engine.session().track(id).map(|t| t.mixer.input.clone()) else { return };
     let now = soundcraft_model::MidiInput::of(&route);
-    let (device, channel) = (now.device.map(str::to_string), now.channel);
+    let channel = now.channel;
+    let listened: Vec<String> = now.devices().map(str::to_string).collect();
+    let separator = soundcraft_model::DEVICE_SEPARATOR.to_string();
+    let joined = listened.join(&separator);
     let mut pick: Option<(Option<String>, Option<u8>)> = None;
     let mut devices: Vec<(String, bool)> =
         app.midi_inputs.as_ref().map(|m| m.ports().iter().filter(|p| p.enabled).map(|p| (p.name.clone(), p.open)).collect()).unwrap_or_default();
     // A device the track listens to stays in the list while it is unplugged.
-    if let Some(d) = &device
-        && !devices.iter().any(|(n, _)| n == d)
-    {
-        devices.push((d.clone(), false));
+    for name in &listened {
+        if !devices.iter().any(|(n, _)| n == name) {
+            devices.push((name.clone(), false));
+        }
     }
     ui.strong(crate::localization::text("MIDI input"));
-    if ui.selectable_label(device.is_none(), crate::localization::text("All devices")).clicked() {
+    if ui.selectable_label(listened.is_empty(), crate::localization::text("All devices")).clicked() {
         pick = Some((None, channel));
     }
     for (name, open) in &devices {
         let text = if *open { name.clone() } else { crate::localized_format!("{name} (not connected)", name = name) };
-        if ui.selectable_label(device.as_deref() == Some(name.as_str()), text).clicked() {
-            pick = Some((Some(name.clone()), channel));
+        if ui.selectable_label(listened.iter().any(|n| n == name), text).clicked() {
+            let mut next = listened.clone();
+            if let Some(i) = next.iter().position(|n| n == name) {
+                next.remove(i);
+            } else {
+                next.push(name.clone());
+            }
+            let joined = next.join(&separator);
+            pick = Some(((!next.is_empty()).then_some(joined), channel));
         }
     }
     if devices.is_empty() {
@@ -46,13 +58,14 @@ pub(crate) fn midi_input_menu(app: &mut SoundApp, ui: &mut Ui, id: TrackId) {
     ui.separator();
     ui.strong(crate::localization::text("Channel"));
     egui::Grid::new(("midi-channel", id.0)).spacing(egui::vec2(2.0, 2.0)).show(ui, |ui| {
+        let keep = (!joined.is_empty()).then(|| joined.clone());
         if ui.selectable_label(channel.is_none(), crate::localization::text("All")).clicked() {
-            pick = Some((device.clone(), None));
+            pick = Some((keep.clone(), None));
         }
         ui.end_row();
         for ch in 0..16u8 {
             if ui.selectable_label(channel == Some(ch), format!("{:>2}", ch + 1)).clicked() {
-                pick = Some((device.clone(), Some(ch)));
+                pick = Some((keep.clone(), Some(ch)));
             }
             if ch % 8 == 7 {
                 ui.end_row();
@@ -170,6 +183,8 @@ mod midi_input_tests {
         for (input, text) in [
             ("MIDI:10:Drum Pad", "Drum Pad ch 10"),
             ("MIDI:*:Keys", "Keys"),
+            ("MIDI:*:Keys|Pad", "Keys, Pad"),
+            ("MIDI:3:Keys|Pad", "Keys, Pad ch 3"),
             ("MIDI:2:*", "All ch 2"),
             ("MIDI:99:*", "All MIDI"),
             ("none", "All MIDI"),

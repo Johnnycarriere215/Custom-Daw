@@ -210,8 +210,10 @@ fn empty_state(app: &mut SoundApp, ui: &mut Ui, full: Rect, header: Rect) {
         && ui.interact(body, ui.scope_id().with("new_clip"), Sense::click()).clicked()
     {
         let sel = app.engine.session().edit.selection;
-        if let Ok(v) = app.run("midi.new_clip", json!({"track": id.0, "start": sel.start, "end": sel.end})) {
-            let _ = app.run("edit.select", json!({"clips": [v["clip"]]}));
+        if let Ok(v) = app.run("midi.new_clip", json!({"track": id.0, "start": sel.start, "end": sel.end}))
+            && let Some(clip) = v["clip"].as_u64()
+        {
+            app.select_clips(vec![clip]);
         }
     }
 }

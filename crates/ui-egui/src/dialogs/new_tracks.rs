@@ -20,12 +20,24 @@ pub struct NewTrackRow {
     /// A keyboard sound or drum kit for the new track to load, by its picker name; empty is none.
     /// Only an instrument track takes one.
     pub sound: String,
+    /// The MIDI input device the new track listens to; empty is not chosen yet (the dialog fills
+    /// in the first device), and `all` is every device. Only a MIDI or instrument track takes one.
+    pub midi_input: String,
 }
 
 impl Default for NewTrackRow {
     /// Starts one mono audio row with the program defaults.
     fn default() -> Self {
-        Self { key: 0, count: 1, format: "Mono".into(), kind: "audio".into(), timebase: "samples".into(), name: "Audio".into(), sound: String::new() }
+        Self {
+            key: 0,
+            count: 1,
+            format: "Mono".into(),
+            kind: "audio".into(),
+            timebase: "samples".into(),
+            name: "Audio".into(),
+            sound: String::new(),
+            midi_input: String::new(),
+        }
     }
 }
 
@@ -45,6 +57,11 @@ impl NewTrackRow {
         {
             params["instrument"] = json!(plugin);
             params["params"] = json!(settings);
+        }
+        // The MIDI input is part of the creation too: the track is bound to its device from the
+        // first note instead of waiting to be wired up afterwards.
+        if has_midi_input(&self.kind) && !self.midi_input.is_empty() {
+            params["midi_input"] = json!(self.midi_input);
         }
         params
     }
@@ -151,7 +168,7 @@ impl NewTracks {
     }
 
     /// Draws every creation row and returns one atomic `track.new` request when submitted.
-    pub(crate) fn show(&mut self, ui: &mut Ui, enter: bool) -> Option<Value> {
+    pub(crate) fn show(&mut self, ui: &mut Ui, enter: bool, midi_devices: &[String]) -> Option<Value> {
         let shortcut_row_action = self.keys(ui.ctx());
         let widths = RowWidths::new(ui);
         ui.set_min_width(widths.total(ui));
@@ -247,6 +264,37 @@ impl NewTracks {
                         ui.allocate_space(vec2(widths.sound, ui.spacing().interact_size.y));
                         None
                     };
+                    // A new MIDI or instrument track starts bound to a device, so it responds to
+                    // the keyboard at once; the list keeps every device the app is listening to.
+                    let midi = if has_midi_input(&row.kind) {
+                        if row.midi_input.is_empty()
+                            && let Some(first) = midi_devices.first()
+                        {
+                            row.midi_input = first.clone();
+                        }
+                        // No device chosen means every device, the same as the list's own entry.
+                        let text = if row.midi_input.is_empty() || row.midi_input == "all" {
+                            crate::localization::text("All devices").to_owned()
+                        } else {
+                            row.midi_input.clone()
+                        };
+                        Some(
+                            craft_ui::ComboBox::from_id_salt("nt_midi")
+                                .width(widths.midi)
+                                .selected_text(text)
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(&mut row.midi_input, "all".to_string(), crate::localization::text("All devices"));
+                                    for device in midi_devices {
+                                        ui.selectable_value(&mut row.midi_input, device.clone(), device);
+                                    }
+                                })
+                                .response
+                                .accessible_name(crate::localization::text("MIDI input")),
+                        )
+                    } else {
+                        ui.allocate_space(vec2(widths.midi, ui.spacing().interact_size.y));
+                        None
+                    };
                     let timebase = if has_timebase(&row.kind) {
                         ui.label(crate::localization::text("in"));
                         Some(
@@ -270,7 +318,14 @@ impl NewTracks {
                         ui.add(egui::TextEdit::singleline(&mut row.name).id(id.with("name")).desired_width(NAME_WIDTH)).labelled_by(label.id),
                         crate::localization::text("Name:"),
                     );
-                    if format.iter().chain(timebase.iter()).chain(sound.iter()).chain([&kind, &name]).any(|r| r.clicked() || r.has_focus()) {
+                    if format
+                        .iter()
+                        .chain(timebase.iter())
+                        .chain(sound.iter())
+                        .chain(midi.iter())
+                        .chain([&kind, &name])
+                        .any(|r| r.clicked() || r.has_focus())
+                    {
                         self.active = index;
                     }
                     let size = vec2(ROW_BUTTON_WIDTH, ui.spacing().interact_size.y);
@@ -320,6 +375,7 @@ struct RowWidths {
     format: f32,
     kind: f32,
     sound: f32,
+    midi: f32,
     timebase: f32,
 }
 
@@ -338,6 +394,8 @@ impl RowWidths {
                     .chain(crate::daw::keyboard::SOUNDS.iter().map(|s| s.name))
                     .chain(crate::daw::keyboard::KITS.iter().map(|k| k.name)),
             ),
+            // Device names vary with what is plugged in; a fixed column keeps the row steady.
+            midi: 150.0,
             timebase: combo_width(ui, ["Samples", "Ticks"].into_iter()),
         }
     }
@@ -350,10 +408,11 @@ impl RowWidths {
             + self.format
             + self.kind
             + self.sound
+            + self.midi
             + self.timebase
             + NAME_WIDTH
             + 2.0 * ROW_BUTTON_WIDTH
-            + 11.0 * ui.spacing().item_spacing.x
+            + 12.0 * ui.spacing().item_spacing.x
             + 8.0
     }
 }
@@ -391,6 +450,11 @@ fn has_format(kind: &str) -> bool {
 /// Reports whether a track kind exposes a samples/ticks control.
 fn has_timebase(kind: &str) -> bool {
     !matches!(TrackKind::from_id(kind), Some(TrackKind::Video))
+}
+
+/// Reports whether a track kind can listen to a MIDI input device.
+fn has_midi_input(kind: &str) -> bool {
+    matches!(TrackKind::from_id(kind), Some(TrackKind::Midi | TrackKind::Instrument))
 }
 
 /// Moves one position through a circular choice list in either direction.
@@ -491,7 +555,9 @@ mod tests {
         for kind in [TrackKind::Midi, TrackKind::Vca] {
             tracks_mut(&mut h).rows[0].kind = kind.id().to_string();
             h.run_steps(2);
-            assert_eq!(h.get_all_by_role(Role::ComboBox).count(), all_fields - 1, "{}", kind.label());
+            // A MIDI track swaps the channel-format list for a MIDI input list; a VCA has neither.
+            let expected = if kind == TrackKind::Midi { all_fields } else { all_fields - 1 };
+            assert_eq!(h.get_all_by_role(Role::ComboBox).count(), expected, "{}", kind.label());
             let current_name = h.get_by_role_and_label(Role::TextInput, "Name:").rect();
             assert_eq!((current_name.min.x, current_name.width()), (name.min.x, name.width()));
         }
@@ -521,6 +587,18 @@ mod tests {
 
         let row = NewTrackRow { kind: TrackKind::Video.id().into(), name: "Video".into(), ..row };
         assert_eq!(row.params(), json!({"count": 2, "kind": "video", "name": "Video"}));
+    }
+
+    /// Both supported add/remove shortcut variants preserve independent row state.
+    #[test]
+    fn a_midi_or_instrument_row_sends_the_device_it_chose() {
+        let row = NewTrackRow { kind: TrackKind::Instrument.id().into(), midi_input: "Keys".into(), ..NewTrackRow::default() };
+        assert_eq!(row.params()["midi_input"], json!("Keys"));
+        let row = NewTrackRow { kind: TrackKind::Midi.id().into(), midi_input: "all".into(), ..NewTrackRow::default() };
+        assert_eq!(row.params()["midi_input"], json!("all"));
+        // An audio track has no MIDI input, so nothing is sent for it.
+        let row = NewTrackRow { midi_input: "Keys".into(), ..NewTrackRow::default() };
+        assert!(row.params().get("midi_input").is_none(), "{}", row.params());
     }
 
     /// Both supported add/remove shortcut variants preserve independent row state.

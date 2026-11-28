@@ -307,6 +307,9 @@ pub struct SoundApp {
     pub midi_inputs: Option<soundcraft_playback::midi::MidiInputs>,
     /// When the MIDI ports were last looked for (app uptime, seconds).
     midi_scan_at: f64,
+    /// Of those, the tracks this app switched input monitoring on for, so it only ever switches
+    /// off what it switched on.
+    midi_monitored: Vec<TrackId>,
     /// MIDI played during the current record pass.
     midi_take: Vec<soundcraft_playback::midi::RecordedMidi>,
     /// Recorded MIDI events of the current pass that were dropped before they got here.

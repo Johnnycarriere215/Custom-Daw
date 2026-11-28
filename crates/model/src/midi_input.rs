@@ -2,12 +2,17 @@
 
 use crate::Route;
 
+/// Separator between device names in an input route: `MIDI:1:Keys|Pad` listens to both.
+pub const DEVICE_SEPARATOR: char = '|';
+
 /// The MIDI input a MIDI or instrument track listens to. It lives in the track's input route as
 /// `Route::Hardware("MIDI:<channel>:<device>")`, with `*` for any channel (else 1–16) and for any
-/// device; every other route means all devices, all channels.
+/// device; every other route means all devices, all channels. Several devices can be named,
+/// separated by [`DEVICE_SEPARATOR`], so two keyboards can play one track.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct MidiInput<'a> {
-    /// Device (input port) name; `None`: all enabled devices.
+    /// The devices (input port names) the track listens to, joined by [`DEVICE_SEPARATOR`];
+    /// `None`: all enabled devices.
     pub device: Option<&'a str>,
     /// MIDI channel 0..=15; `None`: all channels.
     pub channel: Option<u8>,
@@ -24,6 +29,11 @@ impl<'a> MidiInput<'a> {
         }
     }
 
+    /// The devices the track listens to, in the order they were chosen. Empty: every device.
+    pub fn devices(&self) -> impl Iterator<Item = &'a str> {
+        self.device.unwrap_or("").split(DEVICE_SEPARATOR).filter(|d| !d.is_empty())
+    }
+
     /// The input route that stores this choice.
     pub fn route(&self) -> Route {
         if self.device.is_none() && self.channel.is_none() {
@@ -35,16 +45,17 @@ impl<'a> MidiInput<'a> {
 
     /// Whether an event on `channel` (0..=15) from `device` reaches the track.
     pub fn accepts(&self, device: Option<&str>, channel: u8) -> bool {
-        self.channel.is_none_or(|c| c == channel) && self.device.is_none_or(|d| device == Some(d))
+        self.channel.is_none_or(|c| c == channel) && self.device.is_none_or(|_| self.devices().any(|d| Some(d) == device))
     }
 
     /// Short text for the track's input selector.
     pub fn label(&self) -> String {
-        match (self.device, self.channel) {
-            (None, None) => "All".to_string(),
-            (None, Some(c)) => format!("All ch {}", c + 1),
-            (Some(d), None) => d.to_string(),
-            (Some(d), Some(c)) => format!("{d} ch {}", c + 1),
+        let devices = self.devices().collect::<Vec<_>>().join(", ");
+        match (devices.is_empty(), self.channel) {
+            (true, None) => "All".to_string(),
+            (true, Some(c)) => format!("All ch {}", c + 1),
+            (false, None) => devices,
+            (false, Some(c)) => format!("{devices} ch {}", c + 1),
         }
     }
 }
@@ -55,7 +66,9 @@ mod tests {
 
     #[test]
     fn midi_input_round_trips_through_the_input_route() {
-        for (device, channel) in [(None, None), (Some("Keys: with:colons"), None), (None, Some(9)), (Some("Pad"), Some(0))] {
+        for (device, channel) in
+            [(None, None), (Some("Keys: with:colons"), None), (None, Some(9)), (Some("Pad"), Some(0)), (Some("Keys|Pad"), Some(2))]
+        {
             let m = MidiInput { device, channel };
             let r = m.route();
             assert_eq!(MidiInput::of(&r), m, "{r:?}");
@@ -70,5 +83,16 @@ mod tests {
         assert!(!m.accepts(Some("Pad"), 3) && !m.accepts(Some("Keys"), 2) && !m.accepts(None, 2));
         assert!(MidiInput::default().accepts(None, 7));
         assert_eq!((m.label(), MidiInput::default().label()), ("Pad ch 3".to_string(), "All".to_string()));
+    }
+
+    #[test]
+    fn two_devices_play_one_track_and_nothing_else_does() {
+        let both = MidiInput { device: Some("Keys|Pad"), channel: None };
+        assert_eq!(MidiInput::of(&both.route()), both, "the list survives the route");
+        assert!(both.accepts(Some("Keys"), 0) && both.accepts(Some("Pad"), 5));
+        assert!(!both.accepts(Some("Drums"), 0) && !both.accepts(None, 0), "only the devices it names");
+        assert_eq!(MidiInput { device: Some("Pad"), channel: None }.label(), "Pad");
+        assert_eq!(MidiInput { device: Some("Keys|Pad"), channel: Some(3) }.label(), "Keys, Pad ch 4");
+        assert_eq!(MidiInput::of(&MidiInput { device: Some("Keys||Pad"), channel: None }.route()).devices().count(), 2, "no empty names");
     }
 }

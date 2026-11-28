@@ -54,6 +54,9 @@ pub(crate) fn click_track(app: &mut SoundApp, id: TrackId, mods: egui::Modifiers
     }
     let ids: Vec<u64> = tracks.iter().map(|t| t.0).collect();
     let _ = app.run("edit.select", json!({"tracks": ids}));
+    // The MIDI keyboard plays the tracks that are selected, so clicking a track chooses what
+    // sounds; clicking several of them layers them.
+    app.follow_midi_selection();
 }
 
 // ---- track rows ------------------------------------------------------------------------------

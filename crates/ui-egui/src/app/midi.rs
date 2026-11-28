@@ -165,6 +165,54 @@ impl SoundApp {
         // The session's own record of the devices in use follows the switch.
         let _ = self.run("setup.midi_input_devices", json!({ if on { "enable" } else { "disable" }: [name] }));
     }
+
+    /// Point the MIDI keyboard at what is selected. Every selected MIDI or instrument track is
+    /// input-monitored, so clicking a track or a clip on it makes its instrument the one the keys
+    /// play; the tracks selected before stop being monitored again, so one track is heard at a
+    /// time unless several are selected, which layers them. A track that has never had a MIDI
+    /// device bound gets the first connected one, so a new track is never silent for want of a
+    /// device.
+    ///
+    /// Only monitoring this app switched on is switched off again, so a track the player armed by
+    /// hand keeps its input monitor when the selection moves on.
+    pub(crate) fn follow_midi_selection(&mut self) {
+        let want: Vec<soundcraft_model::TrackId> = {
+            let s = self.engine.session();
+            let mut ids: Vec<soundcraft_model::TrackId> =
+                s.edit.selected_tracks.iter().copied().filter(|id| s.track(*id).is_some_and(|t| t.kind.is_midi() && !t.inactive)).collect();
+            ids.sort_unstable_by_key(|id| id.0);
+            ids.dedup();
+            ids
+        };
+        let released: Vec<u64> = self.midi_monitored.iter().filter(|id| !want.contains(id)).map(|id| id.0).collect();
+        if !released.is_empty() {
+            let _ = self.engine.execute("mix.input_monitor", &json!({"tracks": released, "value": false}));
+            self.midi_monitored.retain(|id| want.contains(id));
+        }
+        let first = self.midi_inputs.as_ref().and_then(|m| m.ports().iter().find(|p| p.enabled && p.open).map(|p| p.name.clone()));
+        for id in &want {
+            let unbound = self.engine.session().track(*id).is_some_and(|t| t.mixer.input == soundcraft_model::Route::None);
+            if unbound && let Some(device) = &first {
+                let input = soundcraft_model::MidiInput { device: Some(device.as_str()), channel: None }.route();
+                let _ = self.engine.execute("track.input", &json!({"tracks": [id.0], "input": input}));
+            }
+            let monitored = self.engine.session().track(*id).is_some_and(|t| t.mixer.input_monitor);
+            if !monitored {
+                let _ = self.engine.execute("mix.input_monitor", &json!({"tracks": [id.0], "value": true}));
+                if !self.midi_monitored.contains(id) {
+                    self.midi_monitored.push(*id);
+                }
+            }
+        }
+    }
+
+    /// Select clips, and point the MIDI keyboard at the tracks they are on, exactly as clicking a
+    /// track header does: a clip click is the other way to choose what the keys play.
+    pub(crate) fn select_clips(&mut self, clips: Vec<u64>) {
+        if self.run("edit.select", json!({"clips": clips})).is_ok() {
+            self.follow_midi_selection();
+        }
+    }
 }
 
 /// Whether the end of a record pass waits for the audio engine's answer: there is an engine
@@ -271,6 +319,35 @@ mod tests {
         assert!(midi_pass_waits(true, 1));
         assert!(!midi_pass_waits(true, 0), "no MIDI track was recorded");
         assert!(!midi_pass_waits(false, 2), "no engine takes MIDI in");
+    }
+
+    /// The selected MIDI and instrument tracks are the ones the keyboard plays: selecting one
+    /// monitors it, selecting another moves that, selecting both layers them, and deselecting
+    /// everything leaves neither switched on by the focus.
+    #[test]
+    fn the_selected_midi_tracks_are_the_ones_the_keyboard_plays() {
+        use soundcraft_model::TrackId;
+        let mut app = crate::SoundApp::new(soundcraft_engine::Engine::default(), None, crate::Services::default());
+        let id = |app: &crate::SoundApp, name: &str| app.engine.session().tracks.iter().find(|t| t.name == name).map(|t| t.id).unwrap();
+        app.run("track.new", serde_json::json!({"kind": "instrument", "name": "Keys"})).unwrap();
+        app.run("track.new", serde_json::json!({"kind": "instrument", "name": "Pad"})).unwrap();
+        let (keys, pad) = (id(&app, "Keys"), id(&app, "Pad"));
+        let monitored = |app: &crate::SoundApp, t: TrackId| app.engine.session().track(t).unwrap().mixer.input_monitor;
+
+        app.follow_midi_selection();
+        assert!(!monitored(&app, keys) && monitored(&app, pad), "the track just made sounds");
+
+        app.engine.session_mut().edit.selected_tracks = vec![keys];
+        app.follow_midi_selection();
+        assert!(monitored(&app, keys) && !monitored(&app, pad), "the keyboard moved to the selected track");
+
+        app.engine.session_mut().edit.selected_tracks = vec![keys, pad];
+        app.follow_midi_selection();
+        assert!(monitored(&app, keys) && monitored(&app, pad), "selecting both layers them");
+
+        app.engine.session_mut().edit.selected_tracks.clear();
+        app.follow_midi_selection();
+        assert!(!monitored(&app, keys) && !monitored(&app, pad), "the focus does not leave monitors behind");
     }
 
     #[test]

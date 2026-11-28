@@ -486,6 +486,8 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
     let mut rename_from: Option<[f64; 4]> = None;
     let mut renamed: Option<StripNames> = None;
     let strip_names = app.dialogs.strip_names.clone();
+    // The MIDI inputs a new MIDI or instrument track can be bound to in New Tracks.
+    let midi_devices = crate::daw::keyboard::devices(app);
     let title = match &d {
         Dialog::NewTracks(_) => "New Tracks",
         Dialog::NewSession { .. } => "New Session",
@@ -528,7 +530,7 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
             ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
             match &mut d {
                 Dialog::NewTracks(tracks) => {
-                    if let Some(params) = tracks.show(ui, enter) {
+                    if let Some(params) = tracks.show(ui, enter, &midi_devices) {
                         action = Some(("track.new".into(), params));
                     }
                 }
@@ -871,7 +873,13 @@ fn run_then(app: &mut SoundApp, cmd: &str, params: Value) -> Result<Value, Strin
         open_pending_session(app);
         return Ok(Value::Null);
     }
-    app.run(cmd, params)
+    let out = app.run(cmd, params)?;
+    // The tracks just made are the selected ones, so the keyboard plays the newest of them at
+    // once instead of waiting for a click.
+    if cmd == "track.new" {
+        app.follow_midi_selection();
+    }
+    Ok(out)
 }
 
 /// Cancel/OK row; returns true when OK was pressed (or Enter).

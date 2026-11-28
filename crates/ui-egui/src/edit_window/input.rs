@@ -359,7 +359,7 @@ fn lane_click(app: &mut SoundApp, ui: &mut Ui, c: &LaneCtx<'_>, resp: &egui::Res
                 if let Some(c) = &hit {
                     let mut ids = if mods.shift { s.edit.selected_clips.iter().map(|x| x.0).collect::<Vec<_>>() } else { Vec::new() };
                     ids.push(c.id.0);
-                    let _ = app.run("edit.select", json!({"clips": ids}));
+                    app.select_clips(ids);
                     if s.edit.edit_mode == EditMode::Spot {
                         match Spot::clips(s, vec![c.id], None, 0) {
                             Some(spot) => app.dialogs.set(Dialog::Spot(spot)),
@@ -398,7 +398,7 @@ fn lane_click(app: &mut SoundApp, ui: &mut Ui, c: &LaneCtx<'_>, resp: &egui::Res
                 } else if track.kind.is_midi() {
                     match &hit {
                         Some(c) => {
-                            let _ = app.run("edit.select", json!({"clips": [c.id.0]}));
+                            app.select_clips(vec![c.id.0]);
                         }
                         None => new_midi_clip(app, s, track.id, at, at),
                     }
@@ -414,7 +414,7 @@ fn lane_click(app: &mut SoundApp, ui: &mut Ui, c: &LaneCtx<'_>, resp: &egui::Res
         && eff != Tool::Pencil
         && let Some(c) = &hit
     {
-        let _ = app.run("edit.select", json!({"clips": [c.id.0]}));
+        app.select_clips(vec![c.id.0]);
         if eff == Tool::Grabber && matches!(c.content, ClipContent::Midi { .. }) {
             app.ui.show_midi_editor = true;
         }
@@ -529,8 +529,9 @@ pub(super) fn midi_clip_span(s: &Session, track: TrackId, from: Samples, to: Sam
 pub(super) fn new_midi_clip(app: &mut SoundApp, s: &Session, track: TrackId, from: Samples, to: Samples) {
     if let Some(r) = midi_clip_span(s, track, from, to)
         && let Ok(v) = app.run("midi.new_clip", json!({"track": track.0, "start": r.start, "end": r.end}))
+        && let Some(clip) = v["clip"].as_u64()
     {
-        let _ = app.run("edit.select", json!({"clips": [v["clip"]]}));
+        app.select_clips(vec![clip]);
     }
 }
 

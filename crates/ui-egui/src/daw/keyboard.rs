@@ -726,7 +726,7 @@ fn pick_label(app: &SoundApp) -> Option<String> {
 /// sounds unless the target track is input-monitored or record-armed, which [`start`] sets.
 pub fn play(app: &SoundApp, note: u8, on: bool) {
     let Some(feed) = app.midi_inputs.as_ref().map(|m| m.feed()) else { return };
-    let port = feed.ports().assign(SCREEN_PORT);
+    let Some(port) = key_port(app) else { return };
     let velocity = if on { 100 } else { 0 };
     feed.receive(port, &[if on { 0x90 } else { 0x80 }, note & 0x7F, velocity]);
 }
@@ -734,10 +734,22 @@ pub fn play(app: &SoundApp, note: u8, on: bool) {
 /// Release every note the on-screen keys may have left down.
 pub fn release_all(app: &SoundApp) {
     let Some(feed) = app.midi_inputs.as_ref().map(|m| m.feed()) else { return };
-    let port = feed.ports().assign(SCREEN_PORT);
+    let Some(port) = key_port(app) else { return };
     // All Notes Off, then All Sound Off: a hung note ends either way.
     feed.receive(port, &[0xB0, 123, 0]);
     feed.receive(port, &[0xB0, 120, 0]);
+}
+
+/// The port the on-screen keys send on: the target track's own MIDI device when it has one, so a
+/// track bound to a device hears the keys exactly as that device's notes, and the app's screen
+/// port otherwise, which every track with no device of its own listens to.
+fn key_port(app: &SoundApp) -> Option<u8> {
+    let feed = app.midi_inputs.as_ref()?.feed();
+    // The first device of the track's own list: a track listening to two keyboards answers the
+    // keys exactly as it answers either of them.
+    let device =
+        target(app).and_then(|id| app.engine.session().track(id)).and_then(|t| soundcraft_model::MidiInput::of(&t.mixer.input).devices().next());
+    Some(feed.ports().assign(device.unwrap_or(SCREEN_PORT)))
 }
 
 /// Make `sound` playable now: reuse the target instrument track or add one, set the sound,

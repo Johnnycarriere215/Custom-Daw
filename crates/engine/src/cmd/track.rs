@@ -15,7 +15,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "New...",
             ["Track"],
             Some("Cmd+Shift+N"),
-            "{count?: 1, format?: mono|stereo|5.1…, kind?: audio|aux|master|midi|instrument|vca|folder, name?, timebase?: samples|ticks, instrument?: plugin id, params?: [id: value], rows?: [objects with the same fields] (1–128 tracks total)}",
+            "{count?: 1, format?: mono|stereo|5.1…, kind?: audio|aux|master|midi|instrument|vca|folder, name?, timebase?: samples|ticks, instrument?: plugin id, params?: [id: value], midi_input?: device name, several joined by `|` (or all), midi_channel?: 1-16, rows?: [objects with the same fields] (1–128 tracks total)}",
             always,
             new_track
         ),
@@ -288,6 +288,30 @@ fn new_track_row(e: &mut Engine, p: &Value) -> Result<Vec<TrackId>> {
     let name = str_param(p, "name").map(str::to_string);
     let ticks = str_param(p, "timebase").map(|t| t == "ticks");
     let instrument = str_param(p, "instrument").map(str::to_string);
+    // The MIDI input a new MIDI or instrument track listens to, kept in the track's input route
+    // exactly as `track.input` stores it, so a track is bound to its device from the moment it
+    // exists. `all` (or `*`) listens to every enabled device.
+    let midi_route = match p.get("midi_input").and_then(Value::as_str) {
+        Some(device) => {
+            if !kind.is_midi() {
+                return Err(bad("track.new", "only a MIDI or instrument track takes a MIDI input"));
+            }
+            let channel = match p.get("midi_channel").and_then(Value::as_i64) {
+                None | Some(0) => "*".to_string(),
+                Some(c) if (1..=16).contains(&c) => c.to_string(),
+                Some(c) => return Err(bad("track.new", format!("`midi_channel` must be 1-16 or 0 for all, not {c}"))),
+            };
+            let device = match device.trim() {
+                "" | "*" | "all" | "All" => "*",
+                name => name,
+            };
+            Some(format!("MIDI:{channel}:{device}"))
+        }
+        None if p.get("midi_channel").is_some() => {
+            return Err(bad("track.new", "`midi_channel` needs a `midi_input`"));
+        }
+        None => None,
+    };
     let s = e.session_mut();
     let mut ids = Vec::new();
     for _ in 0..count {
@@ -295,6 +319,9 @@ fn new_track_row(e: &mut Engine, p: &Value) -> Result<Vec<TrackId>> {
         if let Some(t) = s.track_mut(id) {
             if let Some(tb) = ticks {
                 t.ticks_timebase = tb;
+            }
+            if let Some(route) = &midi_route {
+                t.mixer.input = Route::Hardware(route.clone());
             }
             if kind == TrackKind::Instrument {
                 let mut insert = soundcraft_model::Insert::new(instrument.clone().unwrap_or_else(|| "subtractive_synth".into()));
@@ -1063,9 +1090,42 @@ fn route(e: &mut Engine, p: &Value, input: bool) -> Result<Value> {
     Ok(json!({key: r}))
 }
 
+/// A new MIDI or instrument track can be bound to its device as it is made; an audio track has
+/// no MIDI input to bind and says so instead of quietly ignoring the field.
+#[test]
+fn a_new_track_can_be_bound_to_its_midi_device() {
+    use soundcraft_model::MidiInput;
+    let mut e = Engine::default();
+    let r = e.execute("track.new", &json!({"kind": "instrument", "midi_input": "Keys", "midi_channel": 2})).unwrap();
+    let id = soundcraft_model::TrackId(r["tracks"][0].as_u64().unwrap());
+    let input = MidiInput::of(&e.session().track(id).unwrap().mixer.input);
+    assert_eq!((input.device, input.channel), (Some("Keys"), Some(1)));
+
+    let r = e.execute("track.new", &json!({"kind": "midi", "midi_input": "all"})).unwrap();
+    let id = soundcraft_model::TrackId(r["tracks"][0].as_u64().unwrap());
+    let input = MidiInput::of(&e.session().track(id).unwrap().mixer.input);
+    assert_eq!((input.device, input.channel), (None, None), "all devices, all channels");
+
+    assert!(e.execute("track.new", &json!({"kind": "audio", "midi_input": "Keys"})).is_err());
+    assert!(e.execute("track.new", &json!({"kind": "midi", "midi_channel": 3})).is_err(), "a channel needs a device field");
+    assert!(e.execute("track.new", &json!({"kind": "midi", "midi_input": "Keys", "midi_channel": 17})).is_err());
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// More than one device can be named for a new track, so two keyboards play it.
+    #[test]
+    fn a_new_track_can_listen_to_two_devices_at_once() {
+        use soundcraft_model::MidiInput;
+        let mut e = Engine::default();
+        let r = e.execute("track.new", &json!({"kind": "midi", "midi_input": "Keys|Pad", "midi_channel": 5})).unwrap();
+        let id = soundcraft_model::TrackId(r["tracks"][0].as_u64().unwrap());
+        let input = MidiInput::of(&e.session().track(id).unwrap().mixer.input);
+        assert!(input.accepts(Some("Keys"), 4) && input.accepts(Some("Pad"), 4), "both play it");
+        assert!(!input.accepts(Some("Keys"), 3) && !input.accepts(Some("Drums"), 4), "and nothing else does");
+    }
 
     #[test]
     fn a_midi_input_is_kept_as_typed_and_never_becomes_a_bus() {

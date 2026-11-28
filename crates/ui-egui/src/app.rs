@@ -43,6 +43,7 @@ impl SoundApp {
             recorder_failed: false,
             midi_inputs: None,
             midi_scan_at: 0.0,
+            midi_monitored: Vec::new(),
             midi_take: Vec::new(),
             midi_take_lost: 0,
             midi_take_inputs: Vec::new(),
