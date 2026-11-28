@@ -4,6 +4,7 @@ pub mod auto_pan;
 pub mod drums;
 pub mod dynamics;
 pub mod eq;
+pub mod extra_fx;
 pub mod freq_shifter;
 pub mod harmonic;
 pub mod modulation;
@@ -44,6 +45,10 @@ pub(crate) static REGISTRY: &[&PluginInfo] = &[
     &pitch::HARMONIZER_INFO,
     &pitch::OCTAVER_INFO,
     &pitch::GLIDE_INFO,
+    &extra_fx::TREMOLO_INFO,
+    &extra_fx::AUTO_FILTER_INFO,
+    &extra_fx::STEREO_WIDTH_INFO,
+    &extra_fx::TRANSIENT_INFO,
     &utility::SHIFT_INFO,
     &utility::GAIN_INFO,
     &utility::TRIM_INFO,
@@ -85,6 +90,10 @@ pub(crate) fn instantiate(id: &str) -> Option<Box<dyn Plugin>> {
         "harmonizer" => Box::new(pitch::Harmonizer::new()),
         "pitch_octaver" => Box::new(pitch::Octaver::new()),
         "pitch_glide" => Box::new(pitch::PitchGlide::new()),
+        "tremolo" => Box::new(extra_fx::Tremolo::new()),
+        "auto_filter" => Box::new(extra_fx::AutoFilter::new()),
+        "stereo_width" => Box::new(extra_fx::StereoWidth::new()),
+        "transient_shaper" => Box::new(extra_fx::TransientShaper::new()),
         "time_shift" => Box::new(utility::TimeShift::new()),
         "gain" => Box::new(utility::Gain::new()),
         "trim" => Box::new(utility::Trim::new()),
