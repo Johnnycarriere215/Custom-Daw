@@ -213,6 +213,26 @@ impl SoundApp {
             self.follow_midi_selection();
         }
     }
+
+    /// Open the MIDI Editor on `track`, or its Drum Editor when the track plays a kit. The track
+    /// and the clip under the insertion point (else its first clip) are selected first, so the
+    /// editor opens on that track's notes rather than on whatever was selected before.
+    pub(crate) fn open_note_editor(&mut self, track: soundcraft_model::TrackId) {
+        let Some(t) = self.engine.session().track(track) else { return };
+        if !t.kind.is_midi() {
+            return;
+        }
+        let at = self.engine.session().edit.selection.start;
+        let clip = t.clips().iter().find(|c| c.range().contains(at)).or_else(|| t.clips().first()).map(|c| c.id.0);
+        let mut select = json!({"tracks": [track.0]});
+        if let Some(clip) = clip {
+            select["clips"] = json!([clip]);
+        }
+        if self.run("edit.select", select).is_ok() {
+            self.follow_midi_selection();
+        }
+        let _ = self.run("window.midi_editor", json!({"value": true}));
+    }
 }
 
 /// Whether the end of a record pass waits for the audio engine's answer: there is an engine
@@ -281,6 +301,39 @@ fn midi_take_problem(gaps: usize, uncollected: u64, confirmed: bool) -> Option<S
 #[cfg(test)]
 mod tests {
     use super::{MidiPass, Range, midi_pass_waits, midi_take_problem, midi_take_span, pass_stop, pass_with_known_stop};
+
+    /// Opening the editor from a track's menu selects the track and its clip and shows the pane,
+    /// so it opens on that track rather than on whatever was picked before.
+    #[test]
+    fn opening_the_editor_from_a_track_selects_its_clip_and_shows_the_pane() {
+        let mut app = crate::SoundApp::new(soundcraft_engine::Engine::default(), None, crate::Services::default());
+        app.run("track.new", serde_json::json!({"kind": "instrument", "name": "Keys"})).unwrap();
+        app.run("track.new", serde_json::json!({"kind": "instrument", "name": "Pad"})).unwrap();
+        let keys = app.engine.session().tracks[0].id;
+        let clip = app.run("midi.new_clip", serde_json::json!({"track": keys.0, "start": 0, "end": 96_000})).unwrap()["clip"].as_u64().unwrap();
+        // The other track is selected, as if the user had just clicked it.
+        app.run("edit.select", serde_json::json!({"tracks": [app.engine.session().tracks[1].id.0]})).unwrap();
+
+        app.ui.show_midi_editor = false;
+        app.open_note_editor(keys);
+
+        assert!(app.ui.show_midi_editor, "the MIDI editor is shown");
+        let ed = &app.engine.session().edit;
+        assert_eq!(ed.selected_tracks, vec![keys]);
+        assert_eq!(ed.selected_clips, vec![soundcraft_model::ClipId(clip)], "the track's clip is the one edited");
+        assert_eq!(crate::panels::midi_editor::target_clip(&app), Some(soundcraft_model::ClipId(clip)));
+    }
+
+    /// An audio track has no notes: its menu never opens the editor, and neither does this.
+    #[test]
+    fn opening_the_editor_from_a_track_ignores_a_track_without_notes() {
+        let mut app = crate::SoundApp::new(soundcraft_engine::Engine::default(), None, crate::Services::default());
+        app.run("track.new", serde_json::json!({"kind": "audio"})).unwrap();
+        let audio = app.engine.session().tracks[0].id;
+        app.ui.show_midi_editor = false;
+        app.open_note_editor(audio);
+        assert!(!app.ui.show_midi_editor);
+    }
 
     #[test]
     fn the_stop_of_a_loop_pass_is_not_used_when_entries_of_the_take_went_missing() {

@@ -102,6 +102,25 @@ pub fn tracks_and_groups(app: &mut SoundApp, ui: &mut Ui) {
             if resp.dragged() || resp.drag_stopped() {
                 drag_track(app, ui, r, id, resp.drag_stopped());
             }
+            // Right-click on a track with notes picks it, then offers its editor. A track without
+            // notes gets no menu rather than an empty one.
+            if app.engine.session().track(soundcraft_model::TrackId(id)).is_some_and(|t| t.kind.is_midi()) {
+                if resp.secondary_clicked() && !sel {
+                    crate::edit_window::click_track(app, soundcraft_model::TrackId(id), ui.input(|i| i.modifiers), |_, _| true);
+                }
+                resp.context_menu(|ui| {
+                    let track = soundcraft_model::TrackId(id);
+                    let (label, tip) = if crate::daw::plays_kit(app, track) {
+                        ("Open Drum Editor", "Program this track's hits on its drum grid")
+                    } else {
+                        ("Open MIDI Editor", "Edit this track's notes in the MIDI Editor")
+                    };
+                    if ui.button(crate::localization::text(label)).on_hover_text(crate::localization::text(tip)).clicked() {
+                        app.open_note_editor(track);
+                        ui.close();
+                    }
+                });
+            }
         }
     });
     gutter_scroll(ui, gutter, &out);

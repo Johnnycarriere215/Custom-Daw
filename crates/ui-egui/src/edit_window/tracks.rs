@@ -222,6 +222,20 @@ pub(crate) fn track_context_menu(app: &mut SoundApp, ui: &mut Ui, id: TrackId) {
         ("Move to New Folder...", "track.move_to_new_folder"),
         ("Group...", "track.group"),
     ];
+    // This track's notes, in the editor they are programmed in: the piano roll, or the drum grid
+    // on a track that plays a kit.
+    if app.engine.session().track(id).is_some_and(|t| t.kind.is_midi()) {
+        let (label, tip) = if crate::daw::plays_kit(app, id) {
+            ("Open Drum Editor", "Program this track's hits on its drum grid")
+        } else {
+            ("Open MIDI Editor", "Edit this track's notes in the MIDI Editor")
+        };
+        if ui.button(crate::localization::text(label)).on_hover_text(crate::localization::text(tip)).clicked() {
+            app.open_note_editor(id);
+            ui.close();
+        }
+        ui.separator();
+    }
     ui.menu_button(crate::localization::text("Add an Effect…"), |ui| crate::daw::effects::menu(app, ui, id));
     ui.separator();
     let selection: Vec<u64> = {
