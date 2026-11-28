@@ -37,6 +37,12 @@ On **Home**:
 If you close with unsaved changes the app asks first. Autosave runs while you work, and after a
 crash the app offers to recover the last autosave on the next start.
 
+**Save Session** (`⌘S` / `Ctrl+S`) writes back to the session's own file, and the status bar
+confirms it with the file it wrote. The first save, and **Save Session As…** (`⌘⇧S`), ask where:
+the dialog starts at the file the session already has or, for a session saved for the first time,
+in the folder the last session was saved to, rather than in your home folder.
+**Save Session Copy In…** puts a copy in a folder of its own beside the session.
+
 ## 3. Studio at a glance
 
 From the top down:
@@ -253,6 +259,23 @@ Select a MIDI or instrument track and open the **MIDI editor** tab (or **Window 
 Draw notes with the pencil, drag them, change velocity in the lane below. **Step input** writes
 notes from the on-screen keyboard at the insertion point as you click.
 
+**Opening the editor from a track.** Right-click a track's header (or its row in the **Tracks**
+panel) and choose **Open MIDI Editor**; on a track that plays a kit the same item reads **Open Drum
+Editor**, and the pane is titled **Drum Editor** while that track's clip is open. The track and
+the clip under the insertion point (else its first clip) are selected first, so the editor opens on
+that track rather than on whatever was selected before.
+
+**Scale highlighting, ramps and controller lanes.** The rows of the session's key are shaded in
+the roll, and the **Key** menu in the tools row above it picks the root and **Major** or **Minor**
+for the clip (it writes a key change at the clip's start). **Ramp** redraws the selected notes'
+velocities as a straight line from the first selected note's velocity to the last one's, so setting
+the two ends and ramping what is between them is one click. **Humanize** nudges the selected notes'
+timing and velocity, a little differently each time you press it. The lane under the roll shows
+velocities by default; pick **Mod (CC 1)**, **Expression (CC 11)**, **Sustain (CC 64)** or
+**Volume (CC 7)** in the picker on its left to draw that controller instead. Click or drag in a
+controller lane to write points on the grid, and right-click a point to take it out; a whole drag is
+one undo step.
+
 **Drum grid.** When the clip's track plays the Drum Synth, the editor shows a step grid instead of
 the piano roll: one row per pad of that kit (**Kick**, **Snare**, **Clap**, **Closed Hat**, … and
 **Cowbell** on the electronic kits; **Ge**, **Na**, **Tin** … on the tabla) and one column per
@@ -302,6 +325,14 @@ keep the low end centred) and **Transient Shaper** (independent Attack and Susta
 and the body of every hit). **More effects…** opens the complete plugin list in a window of its own,
 including installed CLAP, VST3 and Audio Unit plugins; picking one adds it to the next free slot and
 closes the window. To remove or bypass an effect later, click its slot in the Mix window.
+
+**The EQ is a curve, not a row of dials.** An **EQ** window draws the response from 20 Hz to 20 kHz
+with a point for every band (**LF**, **LMF**, **MF**, **HMF**, **HF**). Drag a point to move that
+band in frequency and gain, **Shift**-drag to change its width (Q), and double-click it to flatten
+it; the cut filters are drawn where their frequencies sit. The sliders under the curve set the same
+things. Any effect's value can be typed as well as dragged: click the value beside its slider, type
+a number (or paste something like `-3.0 dB` or `1.5 kHz`) and press Enter. A whole drag is one undo
+step.
 
 - **Sends** feed busses and aux inputs; create one with **Track › New Aux Input** or the send slot.
 - **Groups**: select tracks and **Track › Group** to move their faders together.
