@@ -589,37 +589,32 @@ fn curve_lane(e: &mut Engine, p: &Value) -> Result<Value> {
         if matches!(lane.param, AutoParam::Mute | AutoParam::SendMute(_)) {
             continue;
         }
-        // A curve is written as sampled breakpoints, so a curved run is a run of points whose
-        // gaps are all small and roughly equal. Treat such a run as one segment, so re-curving
-        // (or picking Linear) reshapes the whole run instead of the single step under the pointer.
-        // Independent breakpoints, whose gaps are large or uneven, stay separate segments.
+        // A curve is stored as sampled breakpoints, so a curved run is a maximal run of points
+        // whose gaps are all small (<= RUN_GAP) and roughly equal (each within 2x of the previous).
+        // Treat such a run as one segment, so re-curving (or Linear) reshapes the whole run, not
+        // just the step under the pointer. Independent breakpoints stay separate segments.
         const RUN_GAP: i64 = 5000;
-        let mut runs: Vec<(usize, usize)> = Vec::new();
-        if lane.points.len() >= 2 {
-            let mut cur_start = 0usize;
-            let mut cur_end = 1usize;
-            for i in 1..lane.points.len() - 1 {
-                let prev_gap = lane.points[cur_end].at - lane.points[cur_end - 1].at;
-                let new_gap = lane.points[i + 1].at - lane.points[i].at;
-                let ratio = if prev_gap > 0 { new_gap as f64 / prev_gap as f64 } else { f64::INFINITY };
-                let extends = prev_gap > 0 && new_gap <= RUN_GAP && ratio >= 0.5 && ratio <= 2.0;
+        let mut spans: Vec<(i64, i64)> = Vec::new();
+        let n = lane.points.len();
+        if n >= 2 {
+            let mut start = 0usize;
+            let mut prev_gap = lane.points[1].at - lane.points[0].at;
+            for i in 1..n - 1 {
+                let gap = lane.points[i + 1].at - lane.points[i].at;
+                let ratio = if prev_gap > 0 { gap as f64 / prev_gap as f64 } else { f64::INFINITY };
+                let extends = prev_gap > 0 && gap <= RUN_GAP && (0.5..=2.0).contains(&ratio);
                 if extends {
-                    cur_end = i + 1;
+                    prev_gap = gap;
                 } else {
-                    if cur_end > cur_start {
-                        runs.push((cur_start, cur_end));
-                    }
-                    cur_start = i;
-                    cur_end = i + 1;
+                    spans.push((lane.points[start].at, lane.points[i].at));
+                    start = i;
+                    prev_gap = gap;
                 }
             }
-            if cur_end > cur_start {
-                runs.push((cur_start, cur_end));
-            }
+            spans.push((lane.points[start].at, lane.points[n - 1].at));
         }
-        let spans: Vec<(i64, i64)> = runs
-            .iter()
-            .map(|&(s, e)| (lane.points[s].at, lane.points[e].at))
+        let spans: Vec<(i64, i64)> = spans
+            .into_iter()
             .filter(|(a, b)| if ranged { *b > r.start && *a < r.end } else { *a < at && at < *b })
             .collect();
         for (t0, t1) in spans {
