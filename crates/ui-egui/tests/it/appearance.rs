@@ -1,7 +1,8 @@
 use egui::accesskit::Role;
-use egui::{Event, Modifiers, PointerButton, Pos2, Vec2, pos2, vec2};
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, Vec2, pos2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
+use soundcraft_ui_egui::theme::ThemeMode;
 use soundcraft_ui_egui::{Services, SoundApp};
 
 const WINDOW_PX: Vec2 = vec2(1600.0, 1000.0);
@@ -44,4 +45,30 @@ fn interface_scale_slider_follows_the_pointer() {
     frame(&mut h, end, None);
     assert_eq!(h.state().extra.ui_scale, 2.0);
     assert_eq!(h.ctx.zoom_factor(), 2.0);
+}
+
+/// The theme cards work as a radio group from the keyboard: opening Appearance focuses the current
+/// theme and the arrow keys choose another, so the theme can be changed without a mouse.
+#[test]
+fn the_arrow_keys_choose_a_theme_card() {
+    let mut app = SoundApp::new(soundcraft_engine::demo::demo_engine(), None, Services::default());
+    app.extra.show_ui_customization = true;
+    app.extra.theme_focus = true;
+    let mut h = Harness::builder().with_size(WINDOW_PX).with_pixels_per_point(1.0).build_ui_state(
+        |ui, app: &mut SoundApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        app,
+    );
+    h.run_steps(6);
+    let cursor = h.state().engine.session().edit.selection.start;
+    h.event(Event::Key { key: Key::ArrowRight, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE });
+    h.run_steps(2);
+    assert_eq!(h.state().ui.theme, ThemeMode::Dark, "the right arrow picks the next theme");
+    h.event(Event::Key { key: Key::ArrowLeft, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE });
+    h.run_steps(2);
+    assert_eq!(h.state().ui.theme, ThemeMode::Bright, "the left arrow picks the one before");
+    assert_eq!(h.state().engine.session().edit.selection.start, cursor, "the arrow keys do not also scrub");
 }

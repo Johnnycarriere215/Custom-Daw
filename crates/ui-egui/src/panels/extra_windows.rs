@@ -19,6 +19,8 @@ pub struct ExtraState {
     pub tooltips: bool,
     /// The filter in the Keyboard Shortcuts window, kept while the app runs.
     pub shortcut_search: String,
+    /// Whether the Appearance window should focus the current theme card when it next draws.
+    pub theme_focus: bool,
     last_auto_update: f64,
     applied: Option<(f32, bool)>,
 }
@@ -32,6 +34,7 @@ impl Default for ExtraState {
             ui_scale: 1.0,
             tooltips: true,
             shortcut_search: String::new(),
+            theme_focus: false,
             last_auto_update: 0.0,
             applied: None,
         }
@@ -46,7 +49,13 @@ pub fn run(app: &mut SoundApp, id: &str, p: &Value) -> Option<Value> {
     };
     Some(match id {
         "window.renderer" => flag(&mut app.extra.show_renderer),
-        "window.ui_customization" => flag(&mut app.extra.show_ui_customization),
+        "window.ui_customization" => {
+            let v = flag(&mut app.extra.show_ui_customization);
+            if app.extra.show_ui_customization {
+                app.extra.theme_focus = true;
+            }
+            v
+        }
         "window.config_auto_update" => flag(&mut app.extra.auto_update_config),
         _ => return None,
     })
@@ -203,13 +212,17 @@ fn ui_customization(app: &mut SoundApp, ctx: &egui::Context) {
             if let Some(choice) = selected_language {
                 let _ = app.run("ui.language", json!({"language": choice.id()}));
             }
-            // Each theme shows its own panel colour and accent, so the choice is made by eye.
+            // Each theme shows its own panel colour and accent, so the choice is made by eye. The
+            // arrow keys walk the cards, so the palette can be changed without a mouse.
             ui.label(crate::localization::text("Theme"));
             let mut chosen = None;
+            let mut cards = Vec::new();
             ui.horizontal_wrapped(|ui| {
                 for mode in crate::theme::ThemeMode::ALL {
                     let preview = crate::theme::palette_for(ctx, mode).tokens();
-                    let (rect, response) = ui.allocate_exact_size(vec2(104.0, 38.0), Sense::click());
+                    let (rect, _) = ui.allocate_exact_size(vec2(104.0, 38.0), Sense::hover());
+                    let id = egui::Id::unique(("theme_card", mode.id()));
+                    let response = ui.interact(rect, id, Sense::click());
                     let selected = app.ui.theme == mode;
                     let paint = ui.painter();
                     paint.rect_filled(rect, 8.0, preview.panel_bg);
@@ -224,12 +237,38 @@ fn ui_customization(app: &mut SoundApp, ctx: &egui::Context) {
                     paint.rect_stroke(rect, 8.0, ring, egui::StrokeKind::Inside);
                     let label = crate::localization::text(mode.label());
                     paint.text(pos2(rect.min.x + 14.0, rect.center().y), Align2::LEFT_CENTER, label, bold(10.5), preview.text);
-                    let _ = ui.ctx().accesskit_node_builder(response.id, |node| node.set_label(label.to_owned()));
+                    // A real button in the accessibility tree, so Tab and the arrow keys reach it.
+                    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, selected, label));
                     if response.clicked() {
                         chosen = Some(mode);
                     }
+                    cards.push(id);
                 }
             });
+            // Opening the window puts the keyboard on the current theme, so the arrow keys switch
+            // themes straight away.
+            if std::mem::take(&mut app.extra.theme_focus) {
+                let current = egui::Id::unique(("theme_card", app.ui.theme.id()));
+                let card = if cards.contains(&current) { current } else { cards.first().copied().unwrap_or(current) };
+                ui.memory_mut(|m| m.request_focus(card));
+            }
+            // The arrows walk the palette itself, wrapping at either end: the window can be used
+            // from the keyboard without depending on where egui puts the focus ring.
+            let (left, right) = ui.input(|i| {
+                (
+                    i.key_pressed(egui::Key::ArrowLeft) || i.key_pressed(egui::Key::ArrowUp),
+                    i.key_pressed(egui::Key::ArrowRight) || i.key_pressed(egui::Key::ArrowDown),
+                )
+            });
+            if left || right {
+                let all = crate::theme::ThemeMode::ALL;
+                let at = all.iter().position(|mode| *mode == app.ui.theme).unwrap_or(0);
+                let to = (at as isize + if right { 1 } else { -1 }).rem_euclid(all.len() as isize) as usize;
+                if let Some(card) = cards.get(to).copied() {
+                    ui.memory_mut(|m| m.request_focus(card));
+                }
+                chosen = Some(all[to]);
+            }
             if let Some(mode) = chosen {
                 let _ = app.run("ui.theme", json!({"mode": mode.id()}));
             }

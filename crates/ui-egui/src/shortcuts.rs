@@ -92,6 +92,11 @@ pub fn handle(app: &mut SoundApp, ctx: &egui::Context) {
             }
             continue;
         }
+        // The Appearance window chooses a palette with the arrow keys; the same press must not
+        // also scrub the edit cursor.
+        if matches!(key, Key::ArrowLeft | Key::ArrowRight) && app.extra.show_ui_customization {
+            continue;
+        }
         if fixed(app, key, mods, mac) {
             continue;
         }
