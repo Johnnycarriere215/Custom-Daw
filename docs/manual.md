@@ -136,8 +136,8 @@ or OGG file plays across the keys and pads. It is one file pitched across the ra
 kit of samples.
 
 **Its waveform zooms.** Scroll the wheel over the sample strip to zoom into it around the
-pointer — double-click fits it again — and Shift-wheel or a middle-button drag moves along it, with
-the scale in the corner. A clip's waveform in the timeline scales with **⌘⌥[ / ]** (`Ctrl+Alt+[ / ]`),
+pointer, all the way down to individual samples however long the recording is — double-click fits
+it again — and Shift-wheel or a middle-button drag moves along it, with the scale in the corner. A clip's waveform in the timeline scales with **⌘⌥[ / ]** (`Ctrl+Alt+[ / ]`),
 the toolbar's wave key, or Alt+wheel over the tracks.
 
 **Sounds from the internet.** **Sounds** on the Studio bar opens the sound library: free packs,
@@ -362,6 +362,10 @@ palette. The setting applies to the whole app at once:
 Themes are token sets in `crates/ui-egui/src/theme.rs`; every painted surface reads them, so a
 palette changes the whole interface, not just some panels. Adding one is a new `Tokens` constant
 and a `Palette`/`ThemeMode` arm.
+
+**Window › Appearance** offers the same choice as preview cards, each painted in its own palette.
+Click a card, or open the window and use the arrow keys: the focused card is the theme, so the
+palette can be changed without a mouse.
 
 ## 10. Shortcuts and scripts
 
