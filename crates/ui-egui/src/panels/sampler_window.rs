@@ -24,6 +24,12 @@ pub fn is_audio_name(name: impl AsRef<std::path::Path>) -> bool {
 /// Sampler parameters that are MIDI notes.
 const NOTE_PARAMS: [&str; 3] = ["root_note", "key_low", "key_high"];
 
+/// The narrowest slice of the sample strip, in percent of its length: eight samples across the
+/// strip, however long the recording is, so the wheel always reaches individual samples.
+fn finest_zoom(frames: usize) -> f32 {
+    (8.0 * 100.0 / frames.max(1) as f32).clamp(1e-9, 100.0)
+}
+
 /// Whether a built-in instrument's parameter only takes whole numbers (notes and velocities).
 pub fn whole_number(plugin: &str, param: &str) -> bool {
     plugin == SAMPLER && (NOTE_PARAMS.contains(&param) || param == "vel_low" || param == "vel_high")
@@ -191,10 +197,7 @@ pub fn sample_strip(app: &mut SoundApp, ui: &mut Ui, tid: TrackId, ins: &Insert)
         let pointer = resp.hover_pos().map_or(0.5, |h| ((h.x - r.min.x) / r.width().max(1.0)).clamp(0.0, 1.0));
         if scroll.y.abs() > 0.01 && !shift {
             let factor = (-scroll.y * 0.004).exp();
-            // Zoom all the way in to a handful of samples, however long the recording is: a fixed
-            // percentage floor stops far short of sample level on a long take.
-            let finest = (800.0 / frames as f32).clamp(0.0001, 100.0);
-            let len = (view[1] * factor).clamp(finest, 100.0);
+            let len = (view[1] * factor).clamp(finest_zoom(frames), 100.0);
             let start = (view[0] + pointer * view[1] - pointer * len).clamp(0.0, 100.0 - len);
             view = [start, len];
         } else if scroll.x.abs() > 0.01 || scroll.y.abs() > 0.01 {
@@ -309,6 +312,16 @@ pub fn sample_strip(app: &mut SoundApp, ui: &mut Ui, tid: TrackId, ins: &Insert)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// However long the sound, the strip zooms down to the same eight samples.
+    #[test]
+    fn the_sample_strip_zooms_to_eight_samples() {
+        for frames in [48_000, 48_000 * 60, 48_000 * 3600 * 3, 2_880_000 * 100] {
+            let visible = finest_zoom(frames) / 100.0 * frames as f32;
+            assert!((visible - 8.0).abs() < 0.01, "{frames} frames show {visible} samples");
+        }
+        assert!(finest_zoom(usize::MAX) > 0.0, "an absurd length still leaves a usable view");
+    }
 
     #[test]
     fn notes_show_by_name() {

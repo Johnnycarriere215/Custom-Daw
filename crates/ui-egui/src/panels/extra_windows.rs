@@ -260,7 +260,8 @@ fn ui_customization(app: &mut SoundApp, ctx: &egui::Context) {
                     i.key_pressed(egui::Key::ArrowRight) || i.key_pressed(egui::Key::ArrowDown),
                 )
             });
-            if left || right {
+            // A dropdown uses the arrows itself: leave them to the open menu.
+            if (left || right) && !ui.ctx().any_popup_open() {
                 let all = crate::theme::ThemeMode::ALL;
                 let at = all.iter().position(|mode| *mode == app.ui.theme).unwrap_or(0);
                 let to = (at as isize + if right { 1 } else { -1 }).rem_euclid(all.len() as isize) as usize;
