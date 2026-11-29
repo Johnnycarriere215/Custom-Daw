@@ -838,7 +838,7 @@ pub fn shortcuts_window(app: &mut SoundApp, ctx: &egui::Context) {
                     search.clear();
                 }
             });
-            let rows = shortcut_rows(&search);
+            let rows = shortcut_rows(&search, mac);
             ui.label(egui::RichText::new(crate::localized_format!("{} shortcuts", rows.len())).small().color(Tokens::current().text_dim));
             ui.separator();
             // Bounded so a long list scrolls inside the window instead of growing past the screen.
@@ -869,19 +869,21 @@ pub fn shortcuts_window(app: &mut SoundApp, ctx: &egui::Context) {
     app.ui.show_shortcuts = open;
 }
 
-/// Every bound shortcut, filtered by `search` and ordered by menu, then command.
-fn shortcut_rows(search: &str) -> Vec<(&'static str, &'static str, String)> {
+/// Every bound shortcut, filtered by `search` (name, menu or key) and ordered by menu, then command.
+fn shortcut_rows(search: &str, mac: bool) -> Vec<(&'static str, &'static str, String)> {
     let needle = search.trim().to_lowercase();
     let mut rows: Vec<(&'static str, &'static str, String)> = soundcraft_engine::command_specs()
         .iter()
         .map(|c| (c.shortcut, c.label, c.menu.join(" › ")))
         .chain(crate::menus::UI_COMMANDS.iter().map(|c| (c.3, c.1, c.2.replace(" > ", " › "))))
         .filter_map(|(shortcut, label, menu)| shortcut.map(|s| (s, label, menu)))
-        .filter(|(_, label, menu)| {
+        .filter(|(shortcut, label, menu)| {
             needle.is_empty()
                 || label.to_lowercase().contains(&needle)
                 || menu.to_lowercase().contains(&needle)
                 || crate::localization::text(label).to_lowercase().contains(&needle)
+                || shortcut.to_lowercase().contains(&needle)
+                || crate::shortcuts::display_shortcut(shortcut, mac).to_lowercase().contains(&needle)
         })
         .collect();
     rows.sort_by(|a, b| a.2.cmp(&b.2).then(a.1.cmp(b.1)));
