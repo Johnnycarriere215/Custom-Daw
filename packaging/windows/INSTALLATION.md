@@ -33,3 +33,17 @@ shortcut/menu behaviour, cancellation, rollback or uninstall. Those still requir
 payload in an authorised clean Windows test environment. Cross-architecture metadata is not
 execution evidence on those architectures. Existing open installer/association PRs must be
 reconciled before publication. Nothing here changes macOS/Linux native packaging conventions.
+
+## Installing from a release
+
+Releases carry the portable zip that `package.ps1` builds from source. From any PowerShell window
+(with the GitHub CLI signed in, since the repository is private):
+
+```powershell
+gh api repos/Johnnycarriere215/Custom-Daw/contents/packaging/windows/install.ps1 -H "Accept: application/vnd.github.raw" | Invoke-Expression
+```
+
+It installs `soundcraft.exe` and `soundcraft-cli.exe` under
+`%LOCALAPPDATA%\Programs\ArtCraft\SoundCraft` and adds Start menu and desktop shortcuts. From a
+checkout, `pwsh packaging/windows/install.ps1 -FromSource` builds the current source and installs
+that instead.
