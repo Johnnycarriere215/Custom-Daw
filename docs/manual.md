@@ -338,12 +338,12 @@ step.
 - **Groups**: select tracks and **Track › Group** to move their faders together.
 - **Automation**: pick a mode on the track header or strip (Read, Write, Touch, Latch), play, and
   move a control to write it. The line is drawn on the track in automation view. Right-click a
-  segment of that line and choose **Automation Curve › Exponential** to hold the value back before
-  it rushes to the next breakpoint, **Logarithmic** to rush it and then settle, or **Linear** to
-  replace whatever lies between two breakpoints with the straight line. Re-applying a shape to an
-  already curved segment reshapes the whole curve, not just the part under the pointer. A shape is
-  written as breakpoints along the curve, so any of them can still be dragged, and the whole
-  segment is one undo step.
+  segment of that line and choose **Automation Curve › Exponential** or **Logarithmic** (each with
+  a strength of 1-8, where 1 is a straight line) to hold the value back before it rushes to the
+  next breakpoint or rush it and then settle, or **Linear** to replace whatever lies between two
+  breakpoints with the straight line. Re-applying a shape to an already curved segment reshapes the
+  whole curve, not just the part under the pointer. A shape is written as breakpoints along the
+  curve, so any of them can still be dragged, and the whole segment is one undo step.
 
 ## 9. Appearance
 
@@ -365,8 +365,12 @@ and a `Palette`/`ThemeMode` arm.
 
 ## 10. Shortcuts and scripts
 
-- **Setup › Keyboard Shortcuts** lists every shortcut, searchable.
-- **Window › Search** (`⌘⌃S` / `Ctrl+Alt+S`) is a command palette over every command.
+- **Setup › Keyboard Shortcuts** lists every shortcut. **Filter shortcuts** narrows the list by
+  command name, menu or key, and the window shows how many shortcuts match.
+- **Window › Search** (`⌘⌃S` / `Ctrl+Alt+S`) is a command palette over every command. With an empty
+  query it lists the commands you last ran from the palette, most recent first, so the handful a
+  session keeps using stay one keystroke away. The arrow keys move the highlight, Enter runs it and
+  Esc closes the palette.
 - **Window › Keyboard Shortcuts** is also where the single-key Commands Focus set lives.
 - Everything the UI does is a command: `soundcraft-cli` runs them headlessly, the control channel
   speaks JSON lines, and the MCP server exposes them to agents. See

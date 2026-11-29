@@ -816,27 +816,76 @@ pub fn io_setup(app: &mut SoundApp, ctx: &egui::Context) {
     app.ui.show_io_setup = open;
 }
 
-/// Setup › Keyboard Shortcuts.
+/// Setup › Keyboard Shortcuts: every shortcut, filtered by name, menu or key.
 pub fn shortcuts_window(app: &mut SoundApp, ctx: &egui::Context) {
     let mut open = app.ui.show_shortcuts;
     let mac = ctx.os().is_mac();
-    win(ctx, &mut open, "Keyboard Shortcuts", vec2(520.0, 480.0), |ui| {
-        egui::ScrollArea::vertical().show(ui, |ui| {
-            egui::Grid::new("sc").num_columns(3).striped(true).show(ui, |ui| {
-                let engine = soundcraft_engine::command_specs().iter().map(|c| (c.shortcut, c.label, c.menu.join(" › ")));
-                let windows = crate::menus::UI_COMMANDS.iter().map(|c| (c.3, c.1, c.2.replace(" > ", " › ")));
-                for (shortcut, label, menu) in engine.chain(windows) {
-                    let Some(shortcut) = shortcut else { continue };
-                    ui.label(egui::RichText::new(crate::shortcuts::display_shortcut(shortcut, mac)).font(mono(11.0)));
-                    ui.label(crate::localization::text(label));
-                    let menu = menu.split(" › ").map(crate::localization::text).collect::<Vec<_>>().join(" › ");
-                    ui.label(egui::RichText::new(menu).small());
-                    ui.end_row();
+    let mut search = std::mem::take(&mut app.extra.shortcut_search);
+    egui::Window::new(crate::localization::text("Keyboard Shortcuts"))
+        .id(egui::Id::unique("Keyboard Shortcuts"))
+        .open(&mut open)
+        .resizable(false)
+        .fixed_size(vec2(560.0, 520.0))
+        .show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut search)
+                        .id(egui::Id::unique("shortcut_search"))
+                        .hint_text(crate::localization::text("Filter shortcuts"))
+                        .desired_width(300.0),
+                );
+                if !search.is_empty() && ui.small_button(crate::localization::text("Clear")).clicked() {
+                    search.clear();
                 }
             });
+            let rows = shortcut_rows(&search);
+            ui.label(egui::RichText::new(crate::localized_format!("{} shortcuts", rows.len())).small().color(Tokens::current().text_dim));
+            ui.separator();
+            // Bounded so a long list scrolls inside the window instead of growing past the screen.
+            // Fill exactly the room left under the header, so the last row is never cut in half.
+            let list_height = (ui.available_height() - 6.0).max(60.0);
+            egui::ScrollArea::vertical().auto_shrink([false, false]).max_height(list_height).show(ui, |ui| {
+                if rows.is_empty() {
+                    ui.add_space(8.0);
+                    ui.label(crate::localized_format!("No shortcuts match “{needle}”.", needle = search.trim()));
+                    return;
+                }
+                egui::Grid::new("sc").num_columns(3).striped(true).show(ui, |ui| {
+                    for (shortcut, label, menu) in rows {
+                        ui.label(egui::RichText::new(crate::shortcuts::display_shortcut(shortcut, mac)).font(mono(11.0)));
+                        ui.label(crate::localization::text(label));
+                        let menu = menu.split(" › ").map(crate::localization::text).collect::<Vec<_>>().join(" › ");
+                        ui.label(egui::RichText::new(menu).small());
+                        ui.end_row();
+                    }
+                });
+            });
         });
-    });
+    // A closed window forgets its filter, so it never reopens hiding most of the list.
+    if !open {
+        search.clear();
+    }
+    app.extra.shortcut_search = search;
     app.ui.show_shortcuts = open;
+}
+
+/// Every bound shortcut, filtered by `search` and ordered by menu, then command.
+fn shortcut_rows(search: &str) -> Vec<(&'static str, &'static str, String)> {
+    let needle = search.trim().to_lowercase();
+    let mut rows: Vec<(&'static str, &'static str, String)> = soundcraft_engine::command_specs()
+        .iter()
+        .map(|c| (c.shortcut, c.label, c.menu.join(" › ")))
+        .chain(crate::menus::UI_COMMANDS.iter().map(|c| (c.3, c.1, c.2.replace(" > ", " › "))))
+        .filter_map(|(shortcut, label, menu)| shortcut.map(|s| (s, label, menu)))
+        .filter(|(_, label, menu)| {
+            needle.is_empty()
+                || label.to_lowercase().contains(&needle)
+                || menu.to_lowercase().contains(&needle)
+                || crate::localization::text(label).to_lowercase().contains(&needle)
+        })
+        .collect();
+    rows.sort_by(|a, b| a.2.cmp(&b.2).then(a.1.cmp(b.1)));
+    rows
 }
 
 /// Clip Effects: per-clip EQ, dynamics and gain (stored as `clip_fx.<clip>.*` values).

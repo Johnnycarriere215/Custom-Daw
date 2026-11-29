@@ -498,13 +498,18 @@ fn digit(key: Key) -> u8 {
 /// modifier is the Ctrl key. Mac-only Control chords ("Cmd+Ctrl+S") have no key there, so they show nothing.
 pub fn shortcut_label(s: &str, mac: bool) -> String {
     let has = |m: &str| s.split('+').any(|p| p == m);
-    if mac || (!has("Cmd") && !has("Ctrl")) || PC_CTRL_CHORDS.contains(&s) {
+    if mac || PC_CTRL_CHORDS.contains(&s) {
         return s.to_string();
     }
     if has("Ctrl") {
         return String::new();
     }
-    s.split('+').map(|p| if p == "Cmd" { "Ctrl" } else { p }).collect::<Vec<_>>().join("+")
+    if has("Cmd") {
+        return s.split('+').map(|p| if p == "Cmd" { "Ctrl" } else { p }).collect::<Vec<_>>().join("+");
+    }
+    // A list of alternatives ("F5–F10, F6+F7, Cmd+6–7") has no whole "Cmd" part, so the token is
+    // replaced in the string itself.
+    s.replace("Cmd+", "Ctrl+")
 }
 
 /// The label shown for a shortcut: the key names are translated, so "Space" can read as the
@@ -541,6 +546,12 @@ mod label_tests {
         assert_eq!(shortcut_label("Ctrl+Shift+Down", false), "Ctrl+Shift+Down");
         assert_eq!(shortcut_label("Ctrl+Shift+P", false), "");
         assert_eq!(shortcut_label("Ctrl+Alt+L", false), "");
+    }
+
+    #[test]
+    fn command_key_inside_a_list_of_alternatives_becomes_ctrl() {
+        assert_eq!(shortcut_label("F5–F10, F6+F7, F7+F8, Cmd+6–7", false), "F5–F10, F6+F7, F7+F8, Ctrl+6–7");
+        assert_eq!(shortcut_label("F5–F10, Cmd+6–7", true), "F5–F10, Cmd+6–7");
     }
 
     #[test]

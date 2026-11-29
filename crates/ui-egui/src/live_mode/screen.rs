@@ -195,6 +195,7 @@ fn songs(app: &mut SoundApp, ui: &mut Ui) {
 fn header(app: &mut SoundApp, ui: &mut Ui, act: &mut Option<Act>) {
     let t = Tokens::current();
     let staged = app.live.staged == Some(app.live.song);
+    let has_pads = app.live.song().is_some_and(|song| !song.pads.is_empty());
     egui::Frame::NONE.fill(t.panel_bg).corner_radius(14).inner_margin(16).stroke(Stroke::new(1.0, t.border)).show(ui, |ui| {
         ui.horizontal(|ui| {
             let live = &mut app.live;
@@ -205,11 +206,12 @@ fn header(app: &mut SoundApp, ui: &mut Ui, act: &mut Option<Act>) {
                 });
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if crate::daw::chrome::pill(ui, text("Stop all"), false, true).clicked() {
+                if crate::daw::chrome::pill(ui, text("Stop all"), false, has_pads).clicked() {
                     *act = Some(Act::StopAll);
                 }
                 let label = if staged { text("On stage") } else { text("Take live") };
-                if crate::daw::chrome::pill(ui, label, staged, true).clicked() {
+                // Nothing to put on stage, and nothing to stop, without a pad in the song.
+                if crate::daw::chrome::pill(ui, label, staged, has_pads || staged).clicked() {
                     *act = Some(if staged { Act::Unstage } else { Act::Stage });
                 }
                 if let Some(note) = app.live.last_note {
@@ -279,10 +281,18 @@ fn pads(app: &mut SoundApp, ui: &mut Ui, act: &mut Option<Act>) {
             });
         });
         ui.add_space(6.0);
-        if app.live.song().is_some_and(|s| s.pads.is_empty()) {
-            ui.label(
-                RichText::new(text("No pads yet: add one, give it a note, and choose the recording it plays.")).font(regular(11.0)).color(t.text_dim),
-            );
+        // No song, or a song with no pads: say what to do instead of leaving bare column headers.
+        if let Some(song) = app.live.song() {
+            if song.pads.is_empty() {
+                ui.label(
+                    RichText::new(text("No pads yet: add one, give it a note, and choose the recording it plays."))
+                        .font(regular(11.0))
+                        .color(t.text_dim),
+                );
+                return;
+            }
+        } else {
+            ui.label(RichText::new(text("No song yet: add one to the setlist, then give it pads.")).font(regular(11.0)).color(t.text_dim));
             return;
         }
         ui.horizontal(|ui| {

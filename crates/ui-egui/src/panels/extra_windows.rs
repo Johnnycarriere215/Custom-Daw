@@ -3,7 +3,7 @@
 
 use crate::SoundApp;
 use crate::theme::{Tokens, bold, regular};
-use egui::{Align2, Sense, Stroke, pos2, vec2};
+use egui::{Align2, Rect, Sense, Stroke, pos2, vec2};
 use serde_json::{Value, json};
 use soundcraft_model::{Speaker, TrackKind};
 
@@ -17,6 +17,8 @@ pub struct ExtraState {
     pub auto_update_config: bool,
     pub ui_scale: f32,
     pub tooltips: bool,
+    /// The filter in the Keyboard Shortcuts window, kept while the app runs.
+    pub shortcut_search: String,
     last_auto_update: f64,
     applied: Option<(f32, bool)>,
 }
@@ -29,6 +31,7 @@ impl Default for ExtraState {
             auto_update_config: false,
             ui_scale: 1.0,
             tooltips: true,
+            shortcut_search: String::new(),
             last_auto_update: 0.0,
             applied: None,
         }
@@ -162,7 +165,7 @@ fn ui_customization(app: &mut SoundApp, ctx: &egui::Context) {
     egui::Window::new(egui::RichText::new(crate::localization::text("Appearance")).font(bold(13.0)))
         .id(egui::Id::unique("Appearance"))
         .open(&mut open)
-        .default_size(vec2(320.0, 210.0))
+        .default_size(vec2(360.0, 320.0))
         .resizable(false)
         .show(ctx, |ui| {
             // Each control carries its own visible label, which is also its accessible name. A
@@ -200,16 +203,33 @@ fn ui_customization(app: &mut SoundApp, ctx: &egui::Context) {
             if let Some(choice) = selected_language {
                 let _ = app.run("ui.language", json!({"language": choice.id()}));
             }
+            // Each theme shows its own panel colour and accent, so the choice is made by eye.
+            ui.label(crate::localization::text("Theme"));
             let mut chosen = None;
-            craft_ui::ComboBox::from_label(crate::localization::text("Theme"))
-                .selected_text(crate::localization::text(app.ui.theme.label()))
-                .show_ui(ui, |ui| {
-                    for mode in crate::theme::ThemeMode::ALL {
-                        if ui.selectable_label(app.ui.theme == mode, crate::localization::text(mode.label())).clicked() {
-                            chosen = Some(mode);
-                        }
+            ui.horizontal_wrapped(|ui| {
+                for mode in crate::theme::ThemeMode::ALL {
+                    let preview = crate::theme::palette_for(ctx, mode).tokens();
+                    let (rect, response) = ui.allocate_exact_size(vec2(104.0, 38.0), Sense::click());
+                    let selected = app.ui.theme == mode;
+                    let paint = ui.painter();
+                    paint.rect_filled(rect, 8.0, preview.panel_bg);
+                    paint.rect_filled(Rect::from_min_size(rect.min + vec2(1.0, 1.0), vec2(4.0, rect.height() - 2.0)), 2.0, preview.accent);
+                    let ring = if selected {
+                        Stroke::new(2.0, preview.accent)
+                    } else if response.hovered() {
+                        Stroke::new(1.0, preview.border_light)
+                    } else {
+                        Stroke::new(1.0, preview.border)
+                    };
+                    paint.rect_stroke(rect, 8.0, ring, egui::StrokeKind::Inside);
+                    let label = crate::localization::text(mode.label());
+                    paint.text(pos2(rect.min.x + 14.0, rect.center().y), Align2::LEFT_CENTER, label, bold(10.5), preview.text);
+                    let _ = ui.ctx().accesskit_node_builder(response.id, |node| node.set_label(label.to_owned()));
+                    if response.clicked() {
+                        chosen = Some(mode);
                     }
-                });
+                }
+            });
             if let Some(mode) = chosen {
                 let _ = app.run("ui.theme", json!({"mode": mode.id()}));
             }
