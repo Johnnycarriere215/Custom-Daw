@@ -551,14 +551,27 @@ pub(super) fn new_midi_clip(app: &mut SoundApp, s: &Session, track: TrackId, fro
 /// The curve shapes a right-click on an automation lane offers for the segment under the pointer.
 fn curve_menu(app: &mut SoundApp, ui: &mut Ui, track: TrackId, param: &AutoParam, at: Option<Samples>) {
     ui.menu_button(crate::localization::text("Automation Curve"), |ui| {
-        for (label, shape) in [("Linear", "linear"), ("Exponential", "exponential"), ("Logarithmic", "logarithmic")] {
-            if ui.button(crate::localization::text(label)).clicked() {
-                let mut p = json!({"track": track.0, "param": automation_id(param), "shape": shape});
-                if let Some(at) = at {
-                    p["at"] = json!(at);
+        // Linear needs no strength; the bent shapes offer a strength (1..=8).
+        if ui.button(crate::localization::text("Linear")).clicked() {
+            let mut p = json!({"track": track.0, "param": automation_id(param), "shape": "linear"});
+            if let Some(at) = at { p["at"] = json!(at); }
+            let _ = app.run("automation.curve", p);
+        }
+        for (label, shape) in [("Exponential", "exponential"), ("Logarithmic", "logarithmic")] {
+            ui.menu_button(crate::localization::text(label), |ui| {
+                for strength in 1..=8 {
+                    if ui.button(strength.to_string()).clicked() {
+                        let mut p = json!({
+                            "track": track.0,
+                            "param": automation_id(param),
+                            "shape": shape,
+                            "strength": strength
+                        });
+                        if let Some(at) = at { p["at"] = json!(at); }
+                        let _ = app.run("automation.curve", p);
+                    }
                 }
-                let _ = app.run("automation.curve", p);
-            }
+            });
         }
     });
 }
