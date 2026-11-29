@@ -191,7 +191,10 @@ pub fn sample_strip(app: &mut SoundApp, ui: &mut Ui, tid: TrackId, ins: &Insert)
         let pointer = resp.hover_pos().map_or(0.5, |h| ((h.x - r.min.x) / r.width().max(1.0)).clamp(0.0, 1.0));
         if scroll.y.abs() > 0.01 && !shift {
             let factor = (-scroll.y * 0.004).exp();
-            let len = (view[1] * factor).clamp(0.02, 100.0);
+            // Zoom all the way in to a handful of samples, however long the recording is: a fixed
+            // percentage floor stops far short of sample level on a long take.
+            let finest = (800.0 / frames as f32).clamp(0.0001, 100.0);
+            let len = (view[1] * factor).clamp(finest, 100.0);
             let start = (view[0] + pointer * view[1] - pointer * len).clamp(0.0, 100.0 - len);
             view = [start, len];
         } else if scroll.x.abs() > 0.01 || scroll.y.abs() > 0.01 {

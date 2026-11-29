@@ -917,6 +917,29 @@ fn holding_a_zoom_chord_keeps_zooming() {
     assert_eq!(app.engine.session().edit.zoom.waveform_zoom, waveform * 8.0, "Cmd+Alt+] and two repeats raise the waveform three steps");
 }
 
+/// Zooming from the keyboard keeps the view where the user is looking: the edit cursor at the
+/// start must not pull the view away from a take far into the session.
+#[test]
+fn keyboard_zoom_keeps_the_view_where_it_is_looking() {
+    let (ctx, mut app) = app_for_keys();
+    app.engine.execute("view.zoom_set", &json!({"samples_per_px": 1024.0})).unwrap();
+    app.engine.execute("view.scroll", &json!({"to": 1_000_000})).unwrap();
+    key_pass(
+        &ctx,
+        &mut app,
+        vec![egui::Event::Key {
+            key: egui::Key::T,
+            physical_key: Some(egui::Key::T),
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+    );
+    let z = app.engine.session().edit.zoom;
+    assert_eq!(z.samples_per_px, 512.0, "T zooms in");
+    assert!(z.scroll > 1_000_000, "the view stays on the take, not on the cursor: {}", z.scroll);
+}
+
 /// Only the zoom commands repeat: a held registry chord (Cmd+Z) still undoes once and a held
 /// `fixed` key (Enter) still adds one marker.
 #[test]

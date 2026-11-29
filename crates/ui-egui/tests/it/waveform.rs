@@ -1,5 +1,5 @@
 use craft_audio::AudioBuffer;
-use egui::{Color32, Pos2, RawInput, Rect, Shape, vec2};
+use egui::{Color32, Pos2, RawInput, Rect, Shape, pos2, vec2};
 use serde_json::json;
 use soundcraft_model::{Clip, ClipId, Session, SourceAudio, SourceId};
 use soundcraft_time::SampleRate;
@@ -46,6 +46,46 @@ fn at_the_sample_level_the_waveform_is_a_line_through_the_samples() {
         let i = (p.x / 4.0).round() as usize;
         assert!((p.x - i as f32 * 4.0).abs() < 1e-3 && (p.y - (50.0 - x[i] * 46.0)).abs() < 1e-3, "{p:?}");
     }
+}
+
+/// The sample-level line still draws when the view is scrolled far from the origin and the
+/// timeline starts to the right of the track headers.
+#[test]
+fn at_the_sample_level_a_scrolled_clip_still_draws_its_samples() {
+    let x: Vec<f32> = (0..960_000).map(|i| (i as f32 * 0.02).sin() * 0.7).collect();
+    let clip = Clip::audio(ClipId(1), "c", SourceId(1), 0, 0, x.len() as i64);
+    let audio = SourceAudio::new(AudioBuffer { sample_rate: 48_000, channels: vec![x.clone()] });
+    let band = Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 100.0));
+    let shapes = paint_at(0.25, 480_000, band, |p, s| {
+        waveform::draw(
+            waveform::Canvas { painter: p, s, tl: Rect::from_min_max(pos2(320.0, 0.0), pos2(1600.0, 100.0)) },
+            &clip,
+            &audio,
+            1,
+            band,
+            WAVE,
+        )
+    });
+    let [Shape::Path(line)] = shapes.as_slice() else { panic!("{} shapes", shapes.len()) };
+    assert!(line.points.len() > 100, "{} points", line.points.len());
+    let visible: Vec<_> = line.points.iter().filter(|p| p.x >= 320.0).take(20).collect();
+    assert_eq!(visible.len(), 20, "the point under the timeline draws");
+    for p in visible {
+        let i = 480_000 + ((p.x - 320.0) / 4.0).round() as usize;
+        assert!((p.y - (50.0 - x[i] * 46.0)).abs() < 1e-1, "{p:?} vs sample {i}");
+    }
+}
+
+/// `f` painted across `band`, with the view scrolled to `scroll` and a timeline starting at 320.
+fn paint_at(samples_per_px: f64, scroll: i64, band: Rect, f: impl Fn(&egui::Painter, &Session)) -> Vec<Shape> {
+    let mut s = Session::new("t", SampleRate::HZ_48000);
+    s.edit.zoom.samples_per_px = samples_per_px;
+    s.edit.zoom.scroll = scroll;
+    let ctx = egui::Context::default();
+    ctx.set_pixels_per_point(2.0);
+    let mut out = ctx.run_ui(RawInput { screen_rect: Some(band), ..Default::default() }, |ui| f(ui.painter(), &s));
+    out.textures_delta.clear();
+    out.shapes.into_iter().map(|c| c.shape).filter(|s| matches!(s, Shape::Path(_) | Shape::Mesh(_))).collect()
 }
 
 #[test]

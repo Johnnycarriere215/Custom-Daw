@@ -8,8 +8,8 @@ use soundcraft_time::{FeetFramesValue, GridScale, GridValue, MAX_POSITION, NoteV
 /// Returns commands that control saved view, counter, Grid, and Nudge state.
 pub fn specs() -> Vec<CommandSpec> {
     vec![
-        cmd!(view "view.zoom_in", "Zoom In", [], Some("Cmd+]"), "{}", always, |e, _| zoom(e, 0.5, None)),
-        cmd!(view "view.zoom_out", "Zoom Out", [], Some("Cmd+["), "{}", always, |e, _| zoom(e, 2.0, None)),
+        cmd!(view "view.zoom_in", "Zoom In", [], Some("Cmd+]"), "{x?: px into the timeline to hold (else the insertion point if on screen)}", always, |e, p| zoom(e, 0.5, p.get("x").and_then(Value::as_f64))),
+        cmd!(view "view.zoom_out", "Zoom Out", [], Some("Cmd+["), "{x?: px into the timeline to hold (else the insertion point if on screen)}", always, |e, p| zoom(e, 2.0, p.get("x").and_then(Value::as_f64))),
         cmd!(view "view.zoom_by", "Zoom By", [], None, "{factor: >1 zooms in, x?: px into the timeline to hold (else the insertion point if on screen)}", always, |e, p| {
             let f = p.get("factor").and_then(Value::as_f64).filter(|f| *f > 0.0).ok_or_else(|| bad("view.zoom_by", "factor must be a positive number"))?;
             zoom(e, 1.0 / f, p.get("x").and_then(Value::as_f64))
@@ -327,6 +327,17 @@ mod tests {
         let (spp, scroll) = view(&e);
         let x = (1_000_000.0 - scroll as f64) / spp;
         assert!((x - OFFSCREEN_CURSOR_PX).abs() < 1.0, "cursor at {x}px");
+    }
+
+    #[test]
+    fn a_pointer_keeps_its_sample_under_zoom_and_zoom_out() {
+        let mut e = Engine::default();
+        e.execute("view.zoom_set", &json!({"samples_per_px": 1024.0})).unwrap();
+        e.execute("view.scroll", &json!({"to": 1_000_000})).unwrap();
+        e.execute("view.zoom_in", &json!({"x": 500.0})).unwrap();
+        assert_eq!(view(&e), (512.0, 1_256_000));
+        e.execute("view.zoom_out", &json!({"x": 500.0})).unwrap();
+        assert_eq!(view(&e), (1024.0, 1_000_000));
     }
 
     #[test]

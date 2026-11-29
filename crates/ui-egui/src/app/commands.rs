@@ -1,4 +1,5 @@
 use super::{SoundApp, Value, bounce, menus};
+use serde_json::json;
 
 impl SoundApp {
     /// Run a command; errors go to the status line. Returns the result.
@@ -15,6 +16,7 @@ impl SoundApp {
             self.capture_plugin_states();
         }
         let replacing = matches!(id, "session.new" | "session.open" | "session.close" | "session.revert");
+        let params = self.zoom_keeps_the_view(id, params);
         match self.engine.execute(id, &params) {
             Ok(v) => {
                 if replacing {
@@ -53,6 +55,19 @@ impl SoundApp {
                 Err(e.to_string())
             }
         }
+    }
+
+    /// A zoom from a key, menu or button keeps what the user is looking at in the middle of the
+    /// timeline. Without a pixel the engine anchors on the edit cursor and can jump the view to it,
+    /// which loses the take the user scrolled to; scripts that pass `engine.execute` are unchanged.
+    fn zoom_keeps_the_view(&self, id: &str, mut params: Value) -> Value {
+        if matches!(id, "view.zoom_in" | "view.zoom_out" | "view.zoom_by") && params.get("x").is_none() {
+            let [left, _, right, _] = self.edit_layout.timeline;
+            if right > left {
+                params["x"] = json!(f64::from(right - left) * 0.5);
+            }
+        }
+        params
     }
 }
 
