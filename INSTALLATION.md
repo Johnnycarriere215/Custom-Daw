@@ -12,8 +12,8 @@ installing from a clone.
 | macOS 12+ | Rust 1.95+, Xcode command-line tools; Apple Silicon and Intel |
 | Linux | Rust 1.95+, ALSA headers (`libasound2-dev` / `alsa-lib-devel`), PipeWire or JACK for low latency |
 
-An external audio interface is supported through the system driver. **DAW currently opens the system
-default input and output devices only** — device and buffer-size selection is Phase 5 of
+An external audio interface is supported through the system driver. **SoundCraft currently opens the
+system default input and output devices only** — device and buffer-size selection is Phase 5 of
 `docs/daw-roadmap.md`, not implemented.
 
 ## 2. Build from a clone
@@ -51,9 +51,9 @@ the user's own authenticated download (see §4).
 scripts/install-macos.sh 0.21.0
 ```
 
-It downloads `DAW-<version>-macos-<arch>.dmg` and `SHA256SUMS` from the release, verifies the
-checksum, mounts the image, copies `DAW.app` to `/Applications`, and unmounts. It refuses to continue
-when the checksum does not match or the release is missing. Use `--url <base-url>` for a mirror.
+It downloads `soundcraft-<version>-macos-<arch>.dmg` and `SHA256SUMS` from the release, verifies the
+checksum, mounts the image, copies `SoundCraft.app` to `/Applications`, and unmounts. It refuses to
+continue when the checksum does not match or the release is missing. Use `--url <base-url>` for a mirror.
 
 ### macOS / Linux — install from a clone
 
@@ -62,7 +62,7 @@ scripts/install-local.sh
 ```
 
 Builds the release binary, then installs:
-- macOS: a `DAW.app` bundle in `/Applications` (created from the packaging template).
+- macOS: a `SoundCraft.app` bundle in `/Applications` (created from the packaging template).
 - Linux: `~/.local/bin/daw` plus a desktop entry and icon under `~/.local/share`.
 
 Use `--prefix <dir>` to install elsewhere. It never uses `sudo`; installing to a system prefix is the
@@ -76,7 +76,7 @@ A private repository's release assets need authentication. GitHub's API accepts 
 export GITHUB_TOKEN=...            # your own token, with `repo` scope; never commit it
 curl -L -H "Authorization: Bearer $GITHUB_TOKEN" \
      -H "Accept: application/vnd.github+json" \
-     -o DAW.zip https://api.github.com/repos/<owner>/<repo>/releases/tags/v0.21.0/assets/<asset-id>
+     -o soundcraft.zip https://api.github.com/repos/<owner>/<repo>/releases/tags/v0.20.2/assets/<asset-id>
 ```
 
 `install-macos.sh` honours `GITHUB_TOKEN` if it is set in the environment and never prints it.

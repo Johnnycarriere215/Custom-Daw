@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# Install DAW from a published release on macOS.
+# Install SoundCraft from a published release on macOS.
 #
 #   scripts/install-macos.sh <version> [--url <base-url>] [--app-dir <dir>]
 #
-# Downloads DAW-<version>-macos-<arch>.dmg and SHA256SUMS, verifies the checksum, mounts the image and
+# Downloads soundcraft-<version>-macos-<arch>.dmg and SHA256SUMS, verifies the checksum, mounts the image and
 # copies the application into /Applications. No GitHub credential is embedded: for a private release,
 # export GITHUB_TOKEN before running and the download is authorised with it, without printing it.
 set -euo pipefail
 
 REPO_DEFAULT="storytold/soundcraft"
-APP_NAME="DAW.app"
+APP_NAME="SoundCraft.app"
 APP_DIR="/Applications"
 BASE_URL=""
 
@@ -41,7 +41,7 @@ if [ -z "$BASE_URL" ]; then
   BASE_URL="https://github.com/${REPO_DEFAULT}/releases/download/v${VERSION}"
 fi
 
-ASSET="DAW-${VERSION}-macos-${ARCH}.dmg"
+ASSET="soundcraft-${VERSION}-macos-${ARCH}.dmg"
 WORK="$(mktemp -d)"
 MOUNT=""
 cleanup() {
