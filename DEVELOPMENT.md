@@ -1,4 +1,4 @@
-# DAW — development guide
+# SoundCraft — development guide
 
 ## 1. Layout
 
@@ -82,7 +82,7 @@ For each crate you change: `cargo fmt`, `cargo clippy -p <crate> --all-targets`,
 - Every asset needs a row in `ATTRIBUTION.md`; `cargo xtask assets` checks it.
 - No GPL/LGPL/AGPL source, no third-party product artwork, no trademarked feature names.
 
-## 4. Where DAW work goes
+## 4. Where SoundCraft work goes
 
 | Concern | Path |
 |---|---|
