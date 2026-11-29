@@ -548,27 +548,30 @@ pub(super) fn new_midi_clip(app: &mut SoundApp, s: &Session, track: TrackId, fro
     }
 }
 
+/// Run an `automation.curve` command for the segment under the pointer.
+fn run_curve(app: &mut SoundApp, track: TrackId, param: &AutoParam, at: Option<Samples>, shape: &str, strength: Option<u8>) {
+    let mut p = json!({"track": track.0, "param": automation_id(param), "shape": shape});
+    if let Some(s) = strength {
+        p["strength"] = json!(s);
+    }
+    if let Some(at) = at {
+        p["at"] = json!(at);
+    }
+    let _ = app.run("automation.curve", p);
+}
+
 /// The curve shapes a right-click on an automation lane offers for the segment under the pointer.
 fn curve_menu(app: &mut SoundApp, ui: &mut Ui, track: TrackId, param: &AutoParam, at: Option<Samples>) {
     ui.menu_button(crate::localization::text("Automation Curve"), |ui| {
         // Linear needs no strength; the bent shapes offer a strength (1..=8).
         if ui.button(crate::localization::text("Linear")).clicked() {
-            let mut p = json!({"track": track.0, "param": automation_id(param), "shape": "linear"});
-            if let Some(at) = at { p["at"] = json!(at); }
-            let _ = app.run("automation.curve", p);
+            run_curve(app, track, param, at, "linear", None);
         }
         for (label, shape) in [("Exponential", "exponential"), ("Logarithmic", "logarithmic")] {
             ui.menu_button(crate::localization::text(label), |ui| {
                 for strength in 1..=8 {
                     if ui.button(strength.to_string()).clicked() {
-                        let mut p = json!({
-                            "track": track.0,
-                            "param": automation_id(param),
-                            "shape": shape,
-                            "strength": strength
-                        });
-                        if let Some(at) = at { p["at"] = json!(at); }
-                        let _ = app.run("automation.curve", p);
+                        run_curve(app, track, param, at, shape, Some(strength));
                     }
                 }
             });

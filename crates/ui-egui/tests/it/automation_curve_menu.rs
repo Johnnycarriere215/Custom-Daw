@@ -99,7 +99,9 @@ fn automation_curve_menu_linear_straightens() {
         },
         app,
     );
-    for _ in 0..8 { step(&mut h); }
+    for _ in 0..8 {
+        step(&mut h);
+    }
 
     let row = h.state().edit_layout.rows.iter().find(|(t, _)| *t == pad_id.0).map(|(_, r)| *r).unwrap();
     // First bend the segment.
@@ -141,7 +143,9 @@ fn automation_curve_menu_strength_one_is_linear() {
         },
         app,
     );
-    for _ in 0..8 { step(&mut h); }
+    for _ in 0..8 {
+        step(&mut h);
+    }
 
     let row = h.state().edit_layout.rows.iter().find(|(t, _)| *t == pad_id.0).map(|(_, r)| *r).unwrap();
     let before = h.state().engine.session().track(pad_id).unwrap().lane(&AutoParam::Volume).map_or(0, |l| l.points.len());
@@ -176,7 +180,9 @@ fn automation_curve_menu_logarithmic_writes_breakpoints() {
         },
         app,
     );
-    for _ in 0..8 { step(&mut h); }
+    for _ in 0..8 {
+        step(&mut h);
+    }
 
     let row = h.state().edit_layout.rows.iter().find(|(t, _)| *t == pad_id.0).map(|(_, r)| *r).unwrap();
     let before = h.state().engine.session().track(pad_id).unwrap().lane(&AutoParam::Volume).map_or(0, |l| l.points.len());

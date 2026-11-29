@@ -576,7 +576,7 @@ fn curve_lane(e: &mut Engine, p: &Value) -> Result<Value> {
         return Err(bad(id, format!("unknown shape `{shape}`")));
     }
     let strength = p.get("strength").and_then(Value::as_f64).unwrap_or(2.0).clamp(1.0, 8.0);
-    let wanted = p.get("points").and_then(Value::as_u64).map(|n| n.clamp(1, 64) as i64);
+    let wanted = p.get("points").and_then(Value::as_u64).map(|n| n.clamp(1, 32) as i64);
     // A range reshapes every segment it covers; without one, only the segment under `at`.
     let ranged = p.get("start").is_some() || p.get("end").is_some();
     let r = range_param(e, id, p)?;
@@ -613,10 +613,8 @@ fn curve_lane(e: &mut Engine, p: &Value) -> Result<Value> {
             }
             spans.push((lane.points[start].at, lane.points[n - 1].at));
         }
-        let spans: Vec<(i64, i64)> = spans
-            .into_iter()
-            .filter(|(a, b)| if ranged { *b > r.start && *a < r.end } else { *a < at && at < *b })
-            .collect();
+        let spans: Vec<(i64, i64)> =
+            spans.into_iter().filter(|(a, b)| if ranged { *b > r.start && *a < r.end } else { *a < at && at < *b }).collect();
         for (t0, t1) in spans {
             let (Some(a), Some(b)) = (lane.points.iter().find(|q| q.at == t0).copied(), lane.points.iter().find(|q| q.at == t1).copied()) else {
                 continue;
