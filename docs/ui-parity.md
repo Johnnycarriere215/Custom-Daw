@@ -85,6 +85,7 @@ Legend: ✅ matches · 🟡 partial · ❌ missing.
 | 2026-10-13 | minor | Drag across checkboxes (#399) |
 | 2026-10-13 | minor | Waveforms and fade curves share temporary envelopes during drag, without rebuilding media or editing the document before release. Readiness estimate unchanged |
 | 2026-10-13 | minor | Fade curves use bounded physical-pixel sampling; midpoint handles stay visible and inside the clip, with repeat-drag coverage after extreme bends. Readiness estimate unchanged |
+| 2026-11-30 | trivial | This build keeps its own update path: no check against the upstream release feed and no Check for Updates menu item. Readiness estimate unchanged |
 | 2026-11-29 | trivial | Appearance theme cards choose the palette with the arrow keys, and the sampler strip zooms to eight samples. Readiness estimate unchanged |
 | 2026-10-13 | minor | Continuous fade curvature from a midpoint drag, shared UI/audio envelope, one-step undo and saved session data. Readiness estimate unchanged |
 | 2026-10-13 | minor | Existing fades have draggable upper endpoints with matching hover/drag cursors, including at adjacent clip boundaries. Readiness estimate unchanged |
