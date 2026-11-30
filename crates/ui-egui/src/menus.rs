@@ -10,7 +10,6 @@ use soundcraft_engine::catalog;
 
 /// UI-layer commands: (id, label, catalog path or "", shortcut).
 pub const UI_COMMANDS: &[(&str, &str, &str, Option<&str>)] = &[
-    ("app.checkForUpdates", "Check for Updates…", "", None),
     ("ui.dock", "Arrange Panel", "", None),
     ("ui.dock.reset", "Reset Panel Layout", "Window > Reset Panel Layout", None),
     ("window.mix", "Mix", "Window > Mix", Some("Cmd+=")),
@@ -281,9 +280,6 @@ pub fn menu_bar(app: &mut SoundApp, ui: &mut egui::Ui) {
                         }
                         if ui.add_enabled(preferences_enabled, egui::Button::new(crate::localization::text("Preferences..."))).clicked() {
                             let _ = app.run("setup.preferences", json!({"value": true}));
-                        }
-                        if ui.button(crate::localization::text("Check for Updates…")).clicked() {
-                            let _ = app.run("app.checkForUpdates", json!({}));
                         }
                         if ui.button(crate::localization::text("Session Info")).clicked() {
                             app.ui.show_session_info = true;
@@ -648,10 +644,6 @@ pub fn run_ui_command(app: &mut SoundApp, id: &str, p: &Value) -> Option<Result<
             };
             app.ui.language = language;
             json!({"language": language.id()})
-        }
-        "app.checkForUpdates" | "help.checkForUpdates" => {
-            crate::updates_ui::check(app);
-            json!({})
         }
         "window.mix" => {
             app.ui.window = MainWindow::Mix;

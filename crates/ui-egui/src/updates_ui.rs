@@ -58,17 +58,6 @@ fn shows_result(status: &Status, prompt_open: bool) -> bool {
     !matches!(status, Status::Idle) && !prompt_open
 }
 
-pub(crate) fn check(app: &mut SoundApp) {
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        app.updates_rt.check_requested = true;
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        app.updates_rt.manual_window_open = true;
-    }
-}
-
 pub(crate) fn tick(app: &mut SoundApp, ctx: &egui::Context) {
     #[cfg(not(target_arch = "wasm32"))]
     {
