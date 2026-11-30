@@ -40,7 +40,7 @@ Releases carry the portable zip that `package.ps1` builds from source. From any 
 (with the GitHub CLI signed in, since the repository is private):
 
 ```powershell
-gh api repos/Johnnycarriere215/Custom-Daw/contents/packaging/windows/install.ps1 -H "Accept: application/vnd.github.raw" | Invoke-Expression
+$f = Join-Path $env:TEMP 'sc-install.ps1'; gh api repos/Johnnycarriere215/Custom-Daw/contents/packaging/windows/install.ps1 -H 'Accept: application/vnd.github.raw' | Set-Content -Path $f -Encoding UTF8; & powershell -ExecutionPolicy Bypass -File $f
 ```
 
 It installs `soundcraft.exe` and `soundcraft-cli.exe` under

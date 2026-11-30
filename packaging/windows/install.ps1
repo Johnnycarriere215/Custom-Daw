@@ -16,7 +16,7 @@
 
 .EXAMPLE
   # One line, from any PowerShell window (private repository: needs gh auth login):
-  gh api repos/Johnnycarriere215/Custom-Daw/contents/packaging/windows/install.ps1 -H "Accept: application/vnd.github.raw" | Invoke-Expression
+  $f = Join-Path $env:TEMP 'sc-install.ps1'; gh api repos/Johnnycarriere215/Custom-Daw/contents/packaging/windows/install.ps1 -H 'Accept: application/vnd.github.raw' | Set-Content -Path $f -Encoding UTF8; & powershell -ExecutionPolicy Bypass -File $f
 
 .EXAMPLE
   # From a checkout, building the current source:
@@ -65,6 +65,17 @@ try {
   } else {
     if (-not (Get-Command gh -ErrorAction SilentlyContinue)) {
       throw 'needs the GitHub CLI (gh) for the release download, or pass -FromSource to build instead'
+    }
+    # "latest" on GitHub is not always the newest asset-bearing release, so resolve it ourselves.
+    if ($Version -eq 'latest') {
+      $releases = gh api "repos/$Repository/releases" | ConvertFrom-Json
+      if ($LASTEXITCODE -ne 0) { throw "could not list the releases of $Repository" }
+      $chosenTag = $null
+      foreach ($r in $releases) {
+        if ($r.assets | Where-Object { $_.name -like '*windows-x64-portable.zip' }) { $chosenTag = $r.tag_name; break }
+      }
+      if (-not $chosenTag) { throw "no release of $Repository carries a windows-x64-portable.zip asset" }
+      $Version = $chosenTag
     }
     $asset = gh release view $Version --repo $Repository --json tagName,assets |
       ConvertFrom-Json |
