@@ -357,6 +357,7 @@ palette. The setting applies to the whole app at once:
 | **Light** | The industrial light grey studio palette. |
 | **QWorkspace** | Dark slate with cyan accents. |
 | **Midnight** | Deep violet with a pale-violet accent. |
+| **Kanagawa** | Sumi-ink blue panels, warm off-white text and a soft blue accent. |
 | **System** | Follows the desktop's light/dark setting. |
 
 Themes are token sets in `crates/ui-egui/src/theme.rs`; every painted surface reads them, so a

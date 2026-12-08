@@ -81,11 +81,12 @@ pub enum ThemeMode {
     Bright,
     QWorkspace,
     Midnight,
+    Kanagawa,
 }
 
 impl ThemeMode {
     /// The picker's order: the default first, then the others, then the desktop-following one.
-    pub const ALL: [Self; 6] = [Self::Bright, Self::Dark, Self::Light, Self::QWorkspace, Self::Midnight, Self::System];
+    pub const ALL: [Self; 7] = [Self::Bright, Self::Dark, Self::Light, Self::QWorkspace, Self::Midnight, Self::Kanagawa, Self::System];
 
     pub const fn label(self) -> &'static str {
         match self {
@@ -95,6 +96,7 @@ impl ThemeMode {
             Self::Bright => "Bright",
             Self::QWorkspace => "QWorkspace",
             Self::Midnight => "Midnight",
+            Self::Kanagawa => "Kanagawa",
         }
     }
 
@@ -107,6 +109,7 @@ impl ThemeMode {
             Self::Bright => "bright",
             Self::QWorkspace => "qworkspace",
             Self::Midnight => "midnight",
+            Self::Kanagawa => "kanagawa",
         }
     }
 
@@ -126,10 +129,11 @@ pub enum Palette {
     Bright = 2,
     QWorkspace = 3,
     Midnight = 4,
+    Kanagawa = 5,
 }
 
 impl Palette {
-    pub const ALL: [Self; 5] = [Self::Bright, Self::Dark, Self::Light, Self::QWorkspace, Self::Midnight];
+    pub const ALL: [Self; 6] = [Self::Bright, Self::Dark, Self::Light, Self::QWorkspace, Self::Midnight, Self::Kanagawa];
 
     /// Whether this palette paints light surfaces and dark ink.
     pub const fn light(self) -> bool {
@@ -143,6 +147,7 @@ impl Palette {
             Self::Bright => "Bright",
             Self::QWorkspace => "QWorkspace",
             Self::Midnight => "Midnight",
+            Self::Kanagawa => "Kanagawa",
         }
     }
 
@@ -153,6 +158,7 @@ impl Palette {
             Self::Bright => Tokens::BRIGHT,
             Self::QWorkspace => Tokens::QWORKSPACE,
             Self::Midnight => Tokens::MIDNIGHT,
+            Self::Kanagawa => Tokens::KANAGAWA,
         }
     }
 
@@ -162,6 +168,7 @@ impl Palette {
             1 => Self::Light,
             3 => Self::QWorkspace,
             4 => Self::Midnight,
+            5 => Self::Kanagawa,
             _ => Self::Bright,
         }
     }
@@ -634,6 +641,45 @@ impl Tokens {
         ..Self::DARK
     };
 
+    /// Sumi-ink blues and fuji-white ink after the Great Wave woodblock print, crystal-blue accent.
+    pub const KANAGAWA: Tokens = Tokens {
+        window_bg: Color32::from_rgb(22, 22, 29),
+        panel_bg: Color32::from_rgb(31, 31, 40),
+        panel_bg2: Color32::from_rgb(42, 42, 55),
+        toolbar_bg: Color32::from_rgb(23, 23, 30),
+        toolbar_group: Color32::from_rgb(42, 42, 55),
+        border: Color32::from_rgb(54, 54, 70),
+        border_light: Color32::from_rgb(84, 84, 109),
+        text: Color32::from_rgb(220, 215, 186),
+        text_dim: Color32::from_rgb(160, 156, 136),
+        accent: Color32::from_rgb(126, 156, 216),
+        accent_dark: Color32::from_rgb(45, 79, 103),
+        mode_on: Color32::from_rgb(126, 156, 216),
+        mode_on_text: Color32::from_rgb(22, 22, 29),
+        button: Color32::from_rgb(42, 42, 55),
+        button_hi: Color32::from_rgb(54, 54, 70),
+        button_border: Color32::from_rgb(84, 84, 109),
+        name_field: Color32::from_rgb(42, 42, 55),
+        name_field_sel: Color32::from_rgb(34, 50, 73),
+        ruler_bg: Color32::from_rgb(26, 26, 34),
+        ruler_label_bg: Color32::from_rgb(26, 26, 34),
+        ruler_text: Color32::from_rgb(200, 192, 147),
+        ruler_tick: Color32::from_rgb(114, 113, 105),
+        playlist_bg: Color32::from_rgb(25, 25, 33),
+        playlist_alt: Color32::from_rgb(31, 31, 40),
+        grid_line: Color32::from_rgb(42, 42, 55),
+        bar_line: Color32::from_rgb(64, 64, 84),
+        selection: Color32::from_rgba_premultiplied(37, 46, 64, 70),
+        playhead: Color32::from_rgb(230, 195, 132),
+        header_selected: Color32::from_rgb(34, 50, 73),
+        strip_selected: Color32::from_rgb(34, 50, 73),
+        row_selected: Color32::from_rgb(34, 50, 73),
+        slot_well: Color32::from_rgb(26, 26, 34),
+        slot_empty: Color32::from_rgb(42, 42, 55),
+        slot_face: [Color32::from_rgb(54, 54, 70), Color32::from_rgb(42, 42, 55)],
+        ..Self::DARK
+    };
+
     pub fn current() -> Tokens {
         active_palette().tokens()
     }
@@ -672,6 +718,7 @@ pub fn palette_for(ctx: &egui::Context, mode: ThemeMode) -> Palette {
         ThemeMode::Bright => Palette::Bright,
         ThemeMode::QWorkspace => Palette::QWorkspace,
         ThemeMode::Midnight => Palette::Midnight,
+        ThemeMode::Kanagawa => Palette::Kanagawa,
         ThemeMode::System => {
             if crate::appearance::resolve(ctx.system_theme(), || crate::appearance::desktop_theme(ctx)) == Some(egui::Theme::Light) {
                 Palette::Light

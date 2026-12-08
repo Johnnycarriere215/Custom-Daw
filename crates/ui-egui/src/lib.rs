@@ -158,7 +158,7 @@ pub struct UiState {
     pub configurations: Vec<(String, Value)>,
     /// Interface language (`ui.language`).
     pub language: localization::Language,
-    /// Appearance (`ui.theme`): Bright by default, with Dark, Light, QWorkspace, Midnight or
+    /// Appearance (`ui.theme`): Bright by default, with Dark, Light, QWorkspace, Midnight, Kanagawa or
     /// follow-the-system on request.
     pub theme: theme::ThemeMode,
     /// The main window's size (logical points) and maximized state, and the interface scale, as
