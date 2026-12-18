@@ -66,9 +66,9 @@ fn the_arrow_keys_choose_a_theme_card() {
     let cursor = h.state().engine.session().edit.selection.start;
     h.event(Event::Key { key: Key::ArrowRight, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE });
     h.run_steps(2);
-    assert_eq!(h.state().ui.theme, ThemeMode::Dark, "the right arrow picks the next theme");
+    assert_eq!(h.state().ui.theme, ThemeMode::Bright, "the right arrow picks the next theme");
     h.event(Event::Key { key: Key::ArrowLeft, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE });
     h.run_steps(2);
-    assert_eq!(h.state().ui.theme, ThemeMode::Bright, "the left arrow picks the one before");
+    assert_eq!(h.state().ui.theme, ThemeMode::FlStudio, "the left arrow picks the one before");
     assert_eq!(h.state().engine.session().edit.selection.start, cursor, "the arrow keys do not also scrub");
 }

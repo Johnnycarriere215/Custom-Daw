@@ -144,6 +144,7 @@ fn spike_session(spike_at: usize) -> (Arc<Shared>, AudioState, std::sync::mpsc::
         live_notes: AtomicU64::new(0),
         live_voices: AtomicU32::new(0),
         live_peak: AtomicU32::new(0),
+        muted: AtomicBool::new(false),
     });
     let (tx, rx) = channel();
     let st = AudioState::new(rx, Arc::clone(&shared), Arc::new(s), 48_000.0, channel().0);
@@ -256,6 +257,7 @@ fn a_block_that_panics_goes_silent_and_is_reported_once() {
         live_notes: AtomicU64::new(0),
         live_voices: AtomicU32::new(0),
         live_peak: AtomicU32::new(0),
+        muted: AtomicBool::new(false),
     };
     let fault = Fault::default();
     let mut out = [0.5f32; 8];
@@ -302,6 +304,7 @@ fn audio_state_plays_and_stops_at_end() {
         live_notes: AtomicU64::new(0),
         live_voices: AtomicU32::new(0),
         live_peak: AtomicU32::new(0),
+        muted: AtomicBool::new(false),
     });
     let (tx, rx) = channel();
     let mut st = AudioState::new(rx, Arc::clone(&shared), s, 48_000.0, channel().0);
@@ -325,6 +328,7 @@ fn short_device_callbacks_render_short_mix_blocks() {
         live_notes: AtomicU64::new(0),
         live_voices: AtomicU32::new(0),
         live_peak: AtomicU32::new(0),
+        muted: AtomicBool::new(false),
     });
     let (tx, rx) = channel();
     let mut st = AudioState::new(rx, Arc::clone(&shared), s, 48_000.0, channel().0);
@@ -354,6 +358,7 @@ fn audio_output_state(format: soundcraft_model::ChannelFormat, channels: Vec<Vec
         live_notes: AtomicU64::new(0),
         live_voices: AtomicU32::new(0),
         live_peak: AtomicU32::new(0),
+        muted: AtomicBool::new(false),
     });
     let (tx, rx) = channel();
     let st = AudioState::new(rx, shared, Arc::new(s), 48_000.0, channel().0);
@@ -466,6 +471,7 @@ fn surround_main_maps_to_device_channels_or_folds_down() {
         live_notes: AtomicU64::new(0),
         live_voices: AtomicU32::new(0),
         live_peak: AtomicU32::new(0),
+        muted: AtomicBool::new(false),
     });
     let (tx, rx) = channel();
     let mut st = AudioState::new(rx, Arc::clone(&shared), Arc::clone(&s), 48_000.0, channel().0);
@@ -504,6 +510,7 @@ fn instances_arrive_with_the_session_and_leave_through_the_return_channel() {
         live_notes: AtomicU64::new(0),
         live_voices: AtomicU32::new(0),
         live_peak: AtomicU32::new(0),
+        muted: AtomicBool::new(false),
     });
     let (tx, rx) = channel();
     let (gtx, grx) = channel();
@@ -650,6 +657,7 @@ fn replaced_sessions_are_freed_on_the_ui_thread() {
         live_notes: AtomicU64::new(0),
         live_voices: AtomicU32::new(0),
         live_peak: AtomicU32::new(0),
+        muted: AtomicBool::new(false),
     });
     let (tx, rx) = channel();
     let (gtx, grx) = channel();
@@ -684,6 +692,7 @@ fn looping_wraps() {
         live_notes: AtomicU64::new(0),
         live_voices: AtomicU32::new(0),
         live_peak: AtomicU32::new(0),
+        muted: AtomicBool::new(false),
     });
     let (tx, rx) = channel();
     let mut st = AudioState::new(rx, Arc::clone(&shared), s, 48_000.0, channel().0);
@@ -721,6 +730,7 @@ fn locate_while_playing_drops_the_old_position_audio() {
             live_notes: AtomicU64::new(0),
             live_voices: AtomicU32::new(0),
             live_peak: AtomicU32::new(0),
+            muted: AtomicBool::new(false),
         });
         let (tx, rx) = channel();
         let mut st = AudioState::new(rx, Arc::clone(&shared), Arc::new(s), 48_000.0, channel().0);
@@ -756,6 +766,7 @@ fn armed_tracks_are_heard_and_metered_after_playback_stops() {
         live_notes: AtomicU64::new(0),
         live_voices: AtomicU32::new(0),
         live_peak: AtomicU32::new(0),
+        muted: AtomicBool::new(false),
     });
     let (tx, rx) = channel();
     let mut st = AudioState::new(rx, Arc::clone(&shared), Arc::new(s), 48_000.0, channel().0);
@@ -789,6 +800,7 @@ fn keyboard_session() -> (AudioState, std::sync::mpsc::Sender<Cmd>, Arc<midi::Mi
         live_notes: AtomicU64::new(0),
         live_voices: AtomicU32::new(0),
         live_peak: AtomicU32::new(0),
+        muted: AtomicBool::new(false),
     });
     let (tx, rx) = channel();
     let st = AudioState::new(rx, shared, Arc::new(s.clone()), 48_000.0, channel().0);
@@ -939,6 +951,7 @@ fn live_midi_keeps_its_order_and_its_time_at_another_device_rate() {
         live_notes: AtomicU64::new(0),
         live_voices: AtomicU32::new(0),
         live_peak: AtomicU32::new(0),
+        muted: AtomicBool::new(false),
     });
     let (tx2, rx) = channel();
     drop(tx);
@@ -1106,6 +1119,7 @@ fn the_age_of_a_midi_event_is_counted_at_the_transport_speed() {
         live_notes: AtomicU64::new(0),
         live_voices: AtomicU32::new(0),
         live_peak: AtomicU32::new(0),
+        muted: AtomicBool::new(false),
     });
     let (tx, rx) = channel();
     let mut st = AudioState::new(rx, shared, Arc::new(s), 48_000.0, channel().0);
@@ -1978,6 +1992,7 @@ fn a_preview_plays_with_the_transport_stopped_and_ends_itself() {
         live_notes: AtomicU64::new(0),
         live_voices: AtomicU32::new(0),
         live_peak: AtomicU32::new(0),
+        muted: AtomicBool::new(false),
     });
     let (tx, rx) = channel();
     let mut st = AudioState::new(rx, Arc::clone(&shared), Arc::new(soundcraft_model::Session::default()), 48_000.0, channel().0);
@@ -2009,6 +2024,7 @@ fn live_notes_queue_up_between_reads_so_a_map_sees_every_hit() {
         live_notes: AtomicU64::new(0),
         live_voices: AtomicU32::new(0),
         live_peak: AtomicU32::new(0),
+        muted: AtomicBool::new(false),
     };
     for note in [40u8, 41, 42] {
         shared.push_live_note(note);

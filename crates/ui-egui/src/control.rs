@@ -741,6 +741,11 @@ fn handle(app: &mut SoundApp, ctx: &egui::Context, req: &ControlRequest) -> Opti
             Ok(()) => return None,
             Err(e) => err(e),
         },
+        // Collaboration commands, shared with menus and the Collaborate window.
+        method if method.starts_with("collab.") => match app.run(method, p.clone()) {
+            Ok(v) => ok(v),
+            Err(e) => err(e),
+        },
         // The DAW shell's own commands: screens, the floating Mixer and the Live setlist.
         method if crate::daw::COMMANDS.contains(&method) => match app.run(method, p.clone()) {
             Ok(v) => ok(v),

@@ -55,9 +55,23 @@ Errors: `{"id": 1, "ok": false, "error": "bad parameters for `mix.volume`: no tr
 | `ui.key` | `{key, cmd?, shift?, alt?, ctrl?}` | Key press (`Space`, `Enter`, `A`, `F7`, `=`…). |
 | `ui.text` | `{text}` | Type text into the focused field. At most 64 KiB of UTF-8 text per request. |
 | `ui.screenshot` | `{path?}` | PNG of the window (base64 in `png_base64` when no path). Exactly one reply per request. A request is bound to the window geometry, focus state and open session it was admitted for. A geometry or DPI change is retried within its 8 s deadline, then fails `screenshot stale`; a change of focused window or of the open document cancels it (`screenshot canceled: focus changed` / `... the session changed`) because those pixels must not be reported as a capture of the new state. It can also fail `screenshot queue full` (8 pending, 4 in flight), `screenshot too large` (64 MiB per image, 192 MiB aggregate **encoding peak**), `screenshot path longer than 4096 bytes`, or `screenshot unavailable: the window has no capturable size yet` (a first request before any window geometry is known, e.g. minimised before the first paint). Each request reserves its own worst-case encode peak — the captured RGBA image plus the raw copy, PNG buffer and base64 text built during encoding — so several small captures cannot retain or encode full-size images past the aggregate. The callback never writes a file: encoding and writing happen after collection, and a result arriving after the deadline returns `screenshot timed out` without creating the file. A native hidden/minimised window is asked for an explicit paint; browser hidden tabs cannot paint on request and time out. |
+| `collab.host` | `{name?}` | Host the open session on this computer. Returns at once; `collab.status` gives the join code (`SC1:<token>:<ticket>`) once `role` is `host` and `code` is set. |
+| `collab.join` | `{code, name?}` | Join a hosted session with a join code. The host's document and audio files arrive asynchronously; `collab.status` and `session.inspect` show the result. |
+| `collab.leave` | `{}` | Stop hosting or disconnect. |
+| `collab.status` | `{}` | `{role: "host"|"guest"|null, code, host, peers, status, audio, chat}`. |
+| `collab.chat` | `{text}` | Send a chat message to everyone in the session. |
 | `app.quit` | `{}` | Quit. |
 
 Scripted input (`ui.click`, `ui.drag`, `ui.scroll`, `ui.zoom`, `ui.key`, `ui.text`, `ui.move`) queues at most 4096 waiting events; a request that would exceed that bound fails with `synthetic input queue full` instead of growing the queue. A gesture's reply is delivered only after a UI pass has applied all of its events. Requests that follow it on the same connection (inspect, engine commands, screenshots) are therefore ordered after the gesture; requests already queued behind an undelivered gesture wait as well. If no UI pass can deliver the gesture within 15 s, it is canceled with `synthetic input was not delivered` and the request chain continues. Scripted input is automation, not a clipboard action: copy/selection commands it triggers are not published to the OS clipboard or PRIMARY selection.
+
+## Collaboration
+
+A host runs the same command engine as the UI and broadcasts the session document (last change
+wins); guests run edits locally and send the command to the host, so edits to different tracks
+survive together. Guests can run editing, mixing, MIDI, automation, marker and transport commands,
+but session/file/app commands are refused by the host. The host streams its live device output as
+datagrams and guests play it through `RemoteAudio`; audio source files are downloaded on request
+into the app's `Collab/files` cache. `window.collaboration` opens the Collaborate window.
 
 ## Positions and references
 

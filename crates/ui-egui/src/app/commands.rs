@@ -8,6 +8,9 @@ impl SoundApp {
         if matches!(id, "session.new" | "session.open" | "session.close" | "session.revert") && bounce::refuses_session_switch(self) {
             return Err(self.ui.status.clone());
         }
+        if let Some(r) = crate::collab_ui::command(self, id, &params) {
+            return r;
+        }
         if let Some(r) = menus::run_ui_command(self, id, &params) {
             return r;
         }
@@ -19,6 +22,9 @@ impl SoundApp {
         let params = self.zoom_keeps_the_view(id, params);
         match self.engine.execute(id, &params) {
             Ok(v) => {
+                if !replacing {
+                    self.share_guest_command(id, &params);
+                }
                 if replacing {
                     // Note indices and gestures belong to the old session's clips (#443).
                     self.document_replaced();

@@ -64,6 +64,10 @@ where
             for out in data.chunks_mut(chunk) {
                 let Some(s) = scratch.get_mut(..out.len()) else { return };
                 guarded_block(&failed, &guard, s, |d| state.fill(d, channels));
+                state.tap_output(s, channels);
+                if guard.muted.load(Ordering::Relaxed) {
+                    s.fill(0.0);
+                }
                 for (o, x) in out.iter_mut().zip(s.iter()) {
                     *o = T::from_sample(*x);
                 }

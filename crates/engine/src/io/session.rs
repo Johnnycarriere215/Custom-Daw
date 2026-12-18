@@ -69,6 +69,16 @@ pub(crate) fn open_session_linked(e: &mut Engine, path: &Path, links: &Path) -> 
     Ok(missing)
 }
 
+/// Decode the audio file `path` into `s` as source `id` (a collaboration guest's local copy of a
+/// host's audio). The source keeps its id; the caller updates its path.
+pub fn load_source_file(s: &mut Session, id: soundcraft_model::SourceId, path: &Path) -> Result<()> {
+    let rate = s.sample_rate.hz();
+    let mut files = DecodedFiles::new();
+    let audio = decode_file(&mut files, path, rate).map_err(|e| EngineError::Io(format!("{}: {e}", path.display())))?;
+    s.pool.insert(id, audio);
+    Ok(())
+}
+
 /// Decode one source's audio file at the session rate.
 pub(super) fn decode_source(bytes: &[u8], ext: Option<&str>, rate: u32) -> std::result::Result<Arc<SourceAudio>, String> {
     let (_, buf) = craft_audio::decode(bytes, ext).map_err(|err| err.to_string())?;

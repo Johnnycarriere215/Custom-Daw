@@ -1130,7 +1130,7 @@ mod tests {
     #[test]
     fn applying_live_preferences_uses_ui_commands_without_dirtying_the_session() {
         let mut app = SoundApp::new(Engine::default(), None, crate::Services::default());
-        assert_eq!(app.ui.theme, ThemeMode::Bright);
+        assert_eq!(app.ui.theme, ThemeMode::FlStudio);
         assert!(app.run("ui.theme", json!({"mode": ThemeMode::Light.id()})).is_ok());
         assert!(app.run("ui.reduce_visual_effects", json!({"mode": "playback"})).is_ok());
         assert!(app.run("ui.undo_levels", json!({"levels": 32})).is_ok());

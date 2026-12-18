@@ -3,7 +3,8 @@
 #
 #   scripts/install-local.sh [--prefix <dir>]
 #
-# macOS: builds a SoundCraft.app bundle. Linux: installs the binary, a desktop entry and an icon.
+# macOS: builds a SoundCraft.app bundle. Linux (including Arch and CachyOS): installs the app,
+# the CLI, a desktop entry, icons and the session MIME type under the prefix (default ~/.local).
 # Windows is not handled here; use `cargo build --release -p soundcraft` and run the .exe.
 set -euo pipefail
 
@@ -22,11 +23,13 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 command -v cargo >/dev/null || die "cargo is not installed (https://rustup.rs)"
 
-note "Building (this takes a few minutes the first time)…"
-cargo build --release -p soundcraft
+note "Building SoundCraft and SoundCraft CLI (this takes a few minutes the first time)…"
+cargo build --release -p soundcraft -p soundcraft-cli --bins
 
 BIN="$ROOT/target/release/soundcraft"
+CLI="$ROOT/target/release/soundcraft-cli"
 [ -x "$BIN" ] || die "build did not produce $BIN"
+[ -x "$CLI" ] || die "build did not produce $CLI"
 
 case "$(uname -s)" in
   Darwin)
@@ -58,21 +61,36 @@ PLIST
     ;;
   Linux)
     PREFIX="${PREFIX:-$HOME/.local}"
-    mkdir -p "$PREFIX/bin" "$PREFIX/share/applications" "$PREFIX/share/icons/hicolor/256x256/apps"
+    mkdir -p "$PREFIX/bin" "$PREFIX/share/applications" "$PREFIX/share/icons/hicolor" "$PREFIX/share/mime/packages"
     install -m 755 "$BIN" "$PREFIX/bin/soundcraft"
-    cp "$ROOT/assets/app-icon/hicolor/256x256/apps/ai.storyteller.soundcraft.png" "$PREFIX/share/icons/hicolor/256x256/apps/soundcraft.png" 2>/dev/null || true
-    cat > "$PREFIX/share/applications/soundcraft.desktop" <<DESKTOP
+    install -m 755 "$CLI" "$PREFIX/bin/soundcraft-cli"
+    if [ -d "$ROOT/assets/app-icon/hicolor" ]; then
+      cp -R "$ROOT/assets/app-icon/hicolor/." "$PREFIX/share/icons/hicolor/" 2>/dev/null || true
+    fi
+    if [ -f "$ROOT/packaging/linux/ai.storyteller.soundcraft.desktop" ]; then
+      sed "s|^Exec=.*|Exec=$PREFIX/bin/soundcraft %F|" "$ROOT/packaging/linux/ai.storyteller.soundcraft.desktop" > "$PREFIX/share/applications/soundcraft.desktop"
+    else
+      cat > "$PREFIX/share/applications/soundcraft.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
 Name=SoundCraft
 Comment=Recording, editing and mixing audio
 Exec=$PREFIX/bin/soundcraft %F
-Icon=soundcraft
+Icon=ai.storyteller.soundcraft
 Categories=AudioVideo;Audio;Music;
 MimeType=application/x-soundcraft-session;
 Terminal=false
 DESKTOP
+    fi
+    if [ -f "$ROOT/packaging/linux/ai.storyteller.soundcraft.mime.xml" ]; then
+      cp "$ROOT/packaging/linux/ai.storyteller.soundcraft.mime.xml" "$PREFIX/share/mime/packages/soundcraft.xml" 2>/dev/null || true
+    fi
+    # Refresh the desktop/MIME/icon caches when the tools exist (silently skipped otherwise).
+    command -v update-desktop-database >/dev/null && update-desktop-database "$PREFIX/share/applications" >/dev/null 2>&1 || true
+    command -v update-mime-database >/dev/null && update-mime-database "$PREFIX/share/mime" >/dev/null 2>&1 || true
+    command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t -f "$PREFIX/share/icons/hicolor" >/dev/null 2>&1 || true
     note "Installed $PREFIX/bin/soundcraft"
+    note "Installed $PREFIX/bin/soundcraft-cli"
     ;;
   *)
     die "this script supports macOS and Linux; on Windows run: cargo build --release -p soundcraft"

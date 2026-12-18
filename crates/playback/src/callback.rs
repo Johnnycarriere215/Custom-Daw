@@ -139,6 +139,8 @@ pub(crate) struct AudioState {
     pub(crate) unsent: MeterSnapshot,
     /// Deleted tracks still to drop from the shared snapshot (it was locked when they went).
     forget_shared: Vec<TrackId>,
+    /// Where the device output is copied for a collaboration host, when streaming.
+    tap: Option<Arc<super::OutputTap>>,
 }
 
 /// Live MIDI events one device callback can take in. More than that in one callback counts as
@@ -200,6 +202,7 @@ impl AudioState {
             live: super::live::LiveMixer::default(),
             unsent: MeterSnapshot::default(),
             forget_shared: Vec::new(),
+            tap: None,
         }
     }
 
@@ -301,6 +304,7 @@ impl AudioState {
                     // One device frame reads `rate / device rate` of the sound's own frames.
                     self.preview = p.map(|sound| PreviewVoice { read: 0.0, step: sound.rate.max(1.0) / self.device_rate.max(1.0), sound });
                 }
+                Cmd::Tap(t) => self.tap = t,
             }
         }
         if changed {
@@ -664,6 +668,13 @@ impl AudioState {
         if let Ok(mut m) = self.shared.meters.try_lock() {
             m.accumulate(&self.unsent.main, &self.unsent.tracks);
             self.unsent.reset_levels();
+        }
+    }
+
+    /// Copy the finished device buffer to the output tap, when one is set.
+    pub(crate) fn tap_output(&self, out: &[f32], channels: usize) {
+        if let Some(tap) = &self.tap {
+            tap.push_interleaved(out, channels, self.device_rate as u32);
         }
     }
 

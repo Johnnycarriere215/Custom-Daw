@@ -52,6 +52,7 @@ impl SoundApp {
             take_plan: None,
             ui: UiState::default(),
             live: crate::live_mode::LiveState::default(),
+            collab: crate::collab_ui::CollabUi::default(),
             audio_health_report: None,
             services,
             native_menu_bar: false,
@@ -224,6 +225,7 @@ impl SoundApp {
             }
         }
         self.open_inserted();
+        crate::collab_ui::tick(self, ctx);
         self.autosave_changes();
         self.write_automation();
         self.autosave();
@@ -364,6 +366,7 @@ impl SoundApp {
         dialogs::show(self, &ctx);
         aaf_import::show(self, &ctx);
         updates_ui::show(self, &ctx);
+        crate::collab_ui::show(self, &ctx);
         // The sampler's drop rects are current now, so route any captured drop in this pass.
         self.route_dropped_files();
         // The pass that actually received the injected events has already dispatched their widget

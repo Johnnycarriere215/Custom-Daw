@@ -31,9 +31,11 @@ pub fn loops(range: Range) -> bool {
 pub mod devices;
 pub mod midi;
 pub mod record;
+pub mod remote;
 
 pub use devices::AudioConfig;
 pub use live::{LivePad, LiveSet, LiveSound};
+pub use remote::RemoteAudio;
 
 use soundcraft_dsp::{Plugin, PluginEditor, PluginStateReader};
 use soundcraft_mix::{MAX_CHANNELS, MixEngine, PreparedInstance, StripMeter, itu_stereo_fold, main_channels};
@@ -151,6 +153,8 @@ enum Cmd {
     LiveAllOff,
     /// Tracks the latest session no longer has (worked out on the UI thread): their meters go.
     Forget(Vec<TrackId>),
+    /// Stream the output to this tap, or stop streaming with `None`.
+    Tap(Option<Arc<OutputTap>>),
 }
 
 struct Shared {
@@ -171,6 +175,8 @@ struct Shared {
     live_voices: AtomicU32,
     /// The peak of the last Live buffer, as f32 bits, so playing can be seen as well as heard.
     live_peak: AtomicU32,
+    /// Silence the local output (a collaboration guest hears the host's stream instead).
+    muted: AtomicBool,
 }
 
 impl Shared {
@@ -214,6 +220,52 @@ pub enum OutputTrouble {
 
 /// A file auditioned through the speakers on its own: the library window's Preview key. It has no
 /// track and no transport, so hearing a sound never touches the session.
+/// A fixed-size stereo tap on the audio the player sends to the device. The audio callback copies
+/// into it without blocking (`try_lock`) and without allocating; a collaboration host's network
+/// thread drains it with [`OutputTap::drain`] to stream what the host hears.
+#[derive(Debug)]
+pub struct OutputTap {
+    ring: Mutex<std::collections::VecDeque<f32>>,
+    rate: std::sync::atomic::AtomicU32,
+}
+
+impl OutputTap {
+    /// A tap holding up to `seconds` of stereo audio. All memory is allocated here.
+    pub fn new(seconds: f32) -> Arc<OutputTap> {
+        let frames = (seconds.clamp(0.25, 10.0) * 192_000.0) as usize;
+        Arc::new(OutputTap {
+            ring: Mutex::new(std::collections::VecDeque::with_capacity(frames * 2)),
+            rate: std::sync::atomic::AtomicU32::new(48_000),
+        })
+    }
+
+    /// Audio thread: copy interleaved device output as stereo float frames. Drops the oldest
+    /// audio when the reader falls behind, so a slow reader never delays the callback.
+    pub fn push_interleaved(&self, out: &[f32], channels: usize, rate: u32) {
+        let channels = channels.max(1);
+        self.rate.store(rate.max(1), Ordering::Relaxed);
+        let Ok(mut ring) = self.ring.try_lock() else { return };
+        let cap = ring.capacity();
+        for frame in out.chunks_exact(channels) {
+            let (l, r) = if channels == 1 { (frame[0], frame[0]) } else { (frame[0], frame[1]) };
+            if ring.len() + 2 > cap {
+                ring.pop_front();
+                ring.pop_front();
+            }
+            ring.push_back(l.clamp(-1.0, 1.0));
+            ring.push_back(r.clamp(-1.0, 1.0));
+        }
+    }
+
+    /// Network thread: take the stereo frames captured since the last call, as (samples, rate).
+    pub fn drain(&self) -> (Vec<f32>, u32) {
+        let rate = self.rate.load(Ordering::Relaxed);
+        let mut ring = self.ring.lock().unwrap_or_else(PoisonError::into_inner);
+        let samples: Vec<f32> = ring.drain(..).collect();
+        (samples, rate)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Preview {
     /// Planar audio, `rate` frames a second.
@@ -302,6 +354,7 @@ impl Player {
             live_notes: AtomicU64::new(0),
             live_voices: AtomicU32::new(0),
             live_peak: AtomicU32::new(0),
+            muted: AtomicBool::new(false),
         });
         let want = session.sample_rate.hz();
         let want_ch = u16::try_from(main_channels(&session)).unwrap_or(2);
@@ -588,6 +641,16 @@ impl Player {
     pub fn locate(&self, at: Samples) {
         self.shared.position.store(at, Ordering::Relaxed);
         let _ = self.tx.send(Cmd::Locate(at));
+    }
+
+    /// Stream the device output to `tap` (or stop with `None`).
+    pub fn set_output_tap(&self, tap: Option<Arc<OutputTap>>) {
+        let _ = self.tx.send(Cmd::Tap(tap));
+    }
+
+    /// Silence the local output without stopping the transport.
+    pub fn set_muted(&self, muted: bool) {
+        self.shared.muted.store(muted, Ordering::Relaxed);
     }
 
     /// Hear a sound on its own through the speakers (the library window's Preview), or stop the

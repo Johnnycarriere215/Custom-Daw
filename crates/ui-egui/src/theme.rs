@@ -6,7 +6,7 @@ use soundcraft_model::EditMode;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 /// Whether the Light palette is active. Dark is the default (the incumbent is dark-only).
-static ACTIVE: AtomicU8 = AtomicU8::new(Palette::Bright as u8);
+static ACTIVE: AtomicU8 = AtomicU8::new(Palette::FlStudio as u8);
 
 /// Unit tests that change or read the process-wide palette must own it until their assertions
 /// finish. The lock is re-entrant per thread, so a test may hold it and still build apps
@@ -68,24 +68,26 @@ mod palette_lock {
     }
 }
 
-/// The Appearance setting (`ui.theme {mode}`). Bright is the default: the friendly, high-contrast
-/// studio that opens a blank session. Dark and Light are the original studio palettes, QWorkspace
-/// the slate-and-cyan desktop theme, Midnight the deep-violet one, and System follows the desktop.
+/// The Appearance setting (`ui.theme {mode}`). FL Studio is the default: a dark slate theme with
+/// orange highlights, modelled on the FL Studio window layout. Bright, Dark and Light are the
+/// original studio palettes, QWorkspace the slate-and-cyan desktop theme, Midnight the deep-violet
+/// one, and System follows the desktop.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ThemeMode {
     System,
     Dark,
     Light,
-    #[default]
     Bright,
+    #[default]
+    FlStudio,
     QWorkspace,
     Midnight,
 }
 
 impl ThemeMode {
     /// The picker's order: the default first, then the others, then the desktop-following one.
-    pub const ALL: [Self; 6] = [Self::Bright, Self::Dark, Self::Light, Self::QWorkspace, Self::Midnight, Self::System];
+    pub const ALL: [Self; 7] = [Self::FlStudio, Self::Bright, Self::Dark, Self::Light, Self::QWorkspace, Self::Midnight, Self::System];
 
     pub const fn label(self) -> &'static str {
         match self {
@@ -93,6 +95,7 @@ impl ThemeMode {
             Self::Dark => "Dark",
             Self::Light => "Light",
             Self::Bright => "Bright",
+            Self::FlStudio => "FL Studio",
             Self::QWorkspace => "QWorkspace",
             Self::Midnight => "Midnight",
         }
@@ -105,6 +108,7 @@ impl ThemeMode {
             Self::Dark => "dark",
             Self::Light => "light",
             Self::Bright => "bright",
+            Self::FlStudio => "fl",
             Self::QWorkspace => "qworkspace",
             Self::Midnight => "midnight",
         }
@@ -122,14 +126,15 @@ impl ThemeMode {
 pub enum Palette {
     Dark = 0,
     Light = 1,
-    #[default]
     Bright = 2,
     QWorkspace = 3,
     Midnight = 4,
+    #[default]
+    FlStudio = 5,
 }
 
 impl Palette {
-    pub const ALL: [Self; 5] = [Self::Bright, Self::Dark, Self::Light, Self::QWorkspace, Self::Midnight];
+    pub const ALL: [Self; 6] = [Self::FlStudio, Self::Bright, Self::Dark, Self::Light, Self::QWorkspace, Self::Midnight];
 
     /// Whether this palette paints light surfaces and dark ink.
     pub const fn light(self) -> bool {
@@ -141,6 +146,7 @@ impl Palette {
             Self::Dark => "Dark",
             Self::Light => "Light",
             Self::Bright => "Bright",
+            Self::FlStudio => "FL Studio",
             Self::QWorkspace => "QWorkspace",
             Self::Midnight => "Midnight",
         }
@@ -153,6 +159,7 @@ impl Palette {
             Self::Bright => Tokens::BRIGHT,
             Self::QWorkspace => Tokens::QWORKSPACE,
             Self::Midnight => Tokens::MIDNIGHT,
+            Self::FlStudio => Tokens::FL_STUDIO,
         }
     }
 
@@ -162,6 +169,7 @@ impl Palette {
             1 => Self::Light,
             3 => Self::QWorkspace,
             4 => Self::Midnight,
+            5 => Self::FlStudio,
             _ => Self::Bright,
         }
     }
@@ -380,6 +388,99 @@ impl Tokens {
         slot_face: [Color32::from_rgb(62, 62, 68), Color32::from_rgb(52, 52, 58)],
         slot_bypassed: [Color32::from_rgb(58, 72, 116), Color32::from_rgb(48, 58, 96)],
         slot_mark: Color32::from_rgb(170, 172, 182),
+    };
+
+    /// FL Studio-style dark slate with orange highlights: dark blue-grey panels, a dark
+    /// playlist grid, warm orange accent and green "on" keys.
+    pub const FL_STUDIO: Tokens = Tokens {
+        window_bg: Color32::from_rgb(24, 30, 38),
+        panel_bg: Color32::from_rgb(32, 40, 50),
+        panel_bg2: Color32::from_rgb(39, 48, 59),
+        toolbar_bg: Color32::from_rgb(28, 35, 44),
+        toolbar_group: Color32::from_rgb(38, 47, 58),
+        border: Color32::from_rgb(52, 64, 78),
+        border_light: Color32::from_rgb(76, 92, 110),
+        edge_light: Color32::from_rgba_premultiplied(255, 255, 255, 16),
+        text: Color32::from_rgb(232, 238, 245),
+        text_dim: Color32::from_rgb(142, 156, 172),
+        text_dark: Color32::from_rgb(15, 19, 24),
+        header_text: Color32::from_rgb(236, 241, 247),
+        counter_bg: Color32::from_rgb(16, 21, 27),
+        counter_text: Color32::from_rgb(240, 245, 250),
+        counter_label: Color32::from_rgb(146, 160, 175),
+        accent: Color32::from_rgb(242, 140, 40),
+        accent_dark: Color32::from_rgb(140, 74, 18),
+        mode_on: Color32::from_rgb(122, 178, 70),
+        mode_on_text: Color32::from_rgb(12, 24, 8),
+        mode_off_text: Color32::from_rgb(146, 160, 175),
+        button: Color32::from_rgb(46, 56, 68),
+        button_hi: Color32::from_rgb(60, 72, 87),
+        button_border: Color32::from_rgb(72, 86, 102),
+        name_field: Color32::from_rgb(39, 48, 59),
+        name_field_sel: Color32::from_rgb(52, 64, 78),
+        ruler_bg: Color32::from_rgb(27, 34, 43),
+        ruler_label_bg: Color32::from_rgb(27, 34, 43),
+        ruler_text: Color32::from_rgb(202, 212, 224),
+        ruler_tick: Color32::from_rgb(106, 122, 139),
+        tempo_ruler: Color32::from_rgb(32, 42, 56),
+        meter_ruler: Color32::from_rgb(35, 43, 56),
+        marker_ruler: Color32::from_rgb(32, 40, 50),
+        playlist_bg: Color32::from_rgb(24, 31, 40),
+        playlist_alt: Color32::from_rgb(28, 36, 46),
+        grid_line: Color32::from_rgb(40, 50, 62),
+        bar_line: Color32::from_rgb(59, 73, 90),
+        selection: Color32::from_rgba_premultiplied(242, 140, 40, 70),
+        playhead: Color32::from_rgb(255, 176, 84),
+        insertion: Color32::from_rgb(255, 214, 150),
+        playback: Color32::from_rgb(124, 138, 154),
+        solo: Color32::from_rgb(255, 210, 54),
+        mute: Color32::from_rgb(112, 164, 220),
+        rec: Color32::from_rgb(244, 84, 72),
+        input: Color32::from_rgb(122, 190, 100),
+        auto_read: Color32::from_rgb(242, 140, 40),
+        auto_write: Color32::from_rgb(244, 110, 150),
+        auto_touch: Color32::from_rgb(255, 210, 54),
+        auto_latch: Color32::from_rgb(170, 142, 250),
+        meter_green: Color32::from_rgb(122, 196, 84),
+        meter_yellow: Color32::from_rgb(246, 202, 64),
+        meter_red: Color32::from_rgb(244, 82, 78),
+        fader_track: Color32::from_rgb(18, 24, 30),
+        strip_bg: Color32::from_rgb(32, 40, 50),
+        strip_section: Color32::from_rgb(26, 33, 42),
+        slot_bg: Color32::from_rgb(24, 31, 40),
+        automation_line: Color32::from_rgb(250, 214, 156),
+        menu_bar: Color32::from_rgb(24, 30, 38),
+        group_border: Color32::from_rgb(58, 72, 88),
+        mode_off: Color32::from_rgb(44, 55, 67),
+        mode_shuffle: Color32::from_rgb(238, 108, 94),
+        mode_spot: Color32::from_rgb(242, 152, 58),
+        mode_slip: Color32::from_rgb(126, 190, 112),
+        mode_grid: Color32::from_rgb(94, 170, 232),
+        mode_grid_relative: Color32::from_rgb(182, 140, 240),
+        counter_off: Color32::from_rgb(36, 45, 56),
+        counter_border: Color32::from_rgb(64, 79, 96),
+        counter_rule: Color32::from_rgb(45, 56, 69),
+        tool_bracket_off: Color32::from_rgb(76, 92, 110),
+        row_selected: Color32::from_rgb(66, 48, 30),
+        visible_dot: Color32::from_rgb(212, 220, 230),
+        big_counter_bg: Color32::from_rgb(14, 19, 25),
+        header_selected: Color32::from_rgb(50, 48, 44),
+        strip_selected: Color32::from_rgb(48, 55, 64),
+        marker_text: Color32::from_rgb(240, 244, 250),
+        playlist_lane: Color32::from_rgb(17, 22, 29),
+        universe_bg: Color32::from_rgb(12, 16, 22),
+        universe_view: Color32::from_rgb(238, 242, 247),
+        meter_bg: Color32::from_rgb(8, 12, 16),
+        meter_clip_off: Color32::from_rgb(68, 22, 28),
+        knob_bg: Color32::from_rgb(18, 24, 31),
+        knob_ring: Color32::from_rgb(150, 164, 180),
+        knob_pointer: Color32::from_rgb(246, 248, 251),
+        section_label: Color32::from_rgb(160, 174, 190),
+        slot_well: Color32::from_rgb(24, 32, 41),
+        slot_empty: Color32::from_rgb(36, 46, 58),
+        slot_face: [Color32::from_rgb(52, 65, 80), Color32::from_rgb(42, 53, 66)],
+        slot_bypassed: [Color32::from_rgb(60, 74, 112), Color32::from_rgb(50, 61, 94)],
+        slot_mark: Color32::from_rgb(174, 184, 196),
     };
 
     pub const LIGHT: Tokens = Tokens {
@@ -670,6 +771,7 @@ pub fn palette_for(ctx: &egui::Context, mode: ThemeMode) -> Palette {
         ThemeMode::Dark => Palette::Dark,
         ThemeMode::Light => Palette::Light,
         ThemeMode::Bright => Palette::Bright,
+        ThemeMode::FlStudio => Palette::FlStudio,
         ThemeMode::QWorkspace => Palette::QWorkspace,
         ThemeMode::Midnight => Palette::Midnight,
         ThemeMode::System => {
@@ -814,13 +916,13 @@ mod tests {
     }
 
     #[test]
-    fn bright_is_the_default() {
-        assert_eq!(ThemeMode::default(), ThemeMode::Bright);
-        assert_eq!(UiState::default().theme, ThemeMode::Bright);
+    fn fl_studio_is_the_default() {
+        assert_eq!(ThemeMode::default(), ThemeMode::FlStudio);
+        assert_eq!(UiState::default().theme, ThemeMode::FlStudio);
         assert_eq!(UiState::default().language, crate::localization::Language::English);
         // Prefs saved before the setting existed load as the default.
         let old: UiState = serde_json::from_value(json!({"show_tracks_list": false})).unwrap();
-        assert_eq!(old.theme, ThemeMode::Bright);
+        assert_eq!(old.theme, ThemeMode::FlStudio);
         assert_eq!(old.language, crate::localization::Language::English);
         assert!(!old.show_tracks_list);
     }
@@ -846,7 +948,7 @@ mod tests {
     #[test]
     fn theme_command_sets_and_reports_the_mode() {
         let mut app = SoundApp::new(soundcraft_engine::Engine::default(), None, Services::default());
-        assert_eq!(app.run("ui.theme", json!({})), Ok(json!({"mode": "bright"})));
+        assert_eq!(app.run("ui.theme", json!({})), Ok(json!({"mode": "fl"})));
         assert_eq!(app.run("ui.theme", json!({"mode": "light"})), Ok(json!({"mode": "light"})));
         assert_eq!(app.ui.theme, ThemeMode::Light);
         assert!(app.run("ui.theme", json!({"mode": "sepia"})).is_err());

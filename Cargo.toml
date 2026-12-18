@@ -4,7 +4,7 @@ members = ["crates/*", "apps/*", "xtask"]
 default-members = ["crates/*", "apps/*", "xtask"]
 
 [workspace.package]
-version = "0.20.7"
+version = "0.21.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.95"
@@ -28,7 +28,15 @@ soundcraft-mix = { path = "crates/mix" }
 soundcraft-engine = { path = "crates/engine" }
 soundcraft-playback = { path = "crates/playback" }
 soundcraft-automation = { path = "crates/automation" }
+soundcraft-collab = { path = "crates/collab" }
 soundcraft-ui-egui = { path = "crates/ui-egui" }
+
+# collaboration (native only): iroh QUIC with public relay fallback and NAT traversal.
+iroh = "=1.7.0"
+iroh-tickets = "=1.0.0"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "io-util", "macros"] }
+bytes = "1"
+getrandom = "0.3"
 
 # foundation
 thiserror = "2"

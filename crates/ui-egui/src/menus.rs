@@ -78,6 +78,12 @@ pub const UI_COMMANDS: &[(&str, &str, &str, Option<&str>)] = &[
     ("ui.bounce_dialog", "Bounce Mix…", "", None),
     ("ui.set", "Set UI State", "", None),
     ("ui.language", "Language", "", None),
+    ("window.collaboration", "Collaborate", "", None),
+    ("collab.host", "Host Session", "", None),
+    ("collab.join", "Join Session", "", None),
+    ("collab.leave", "Leave Session", "", None),
+    ("collab.status", "Collaboration Status", "", None),
+    ("collab.chat", "Send Chat Message", "", None),
     ("ui.theme", "Appearance", "", None),
     ("ui.reduce_visual_effects", "Reduce Visual Effects", "", None),
     ("ui.undo_levels", "Levels of Undo", "", None),
@@ -681,6 +687,7 @@ pub fn run_ui_command(app: &mut SoundApp, id: &str, p: &Value) -> Option<Result<
             toggle(&mut app.ui.show_audio_health)
         }
         "window.about" => toggle(&mut app.ui.show_about),
+        "window.collaboration" => toggle(&mut app.ui.show_collaboration),
         "window.midi_editor" => toggle(&mut app.ui.show_midi_editor),
         "window.midi_front" => {
             app.ui.show_midi_editor = true;

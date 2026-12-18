@@ -24,7 +24,9 @@ pub enum Glyph {
     Sliders,
 }
 
-/// Draw the bar above the studio window.
+/// Draw the bar above the studio window, in the FL Studio tool-bar arrangement: the app mark and
+/// screen tabs at the left, edit keys beside them, and the main panel buttons (Playlist, Piano
+/// Roll, Channel Rack, Mixer, Browser) at the right.
 pub fn bar(app: &mut SoundApp, ui: &mut Ui) {
     let t = Tokens::current();
     egui::Panel::top("daw_chrome")
@@ -39,43 +41,70 @@ pub fn bar(app: &mut SoundApp, ui: &mut Ui) {
                 // controls called DAW would make both ambiguous to a screen reader and to tests.
                 let (word, _) = ui.allocate_exact_size(vec2(34.0, 18.0), Sense::hover());
                 ui.painter().text(pos2(word.min.x, word.center().y), Align2::LEFT_CENTER, PRODUCT, bold(13.5), t.text);
-                ui.add_space(16.0);
+                ui.add_space(14.0);
                 for screen in Screen::ALL {
                     if pill(ui, text(screen.label()), app.ui.daw.screen == screen, true).clicked() {
                         app.ui.daw.screen = screen;
                     }
                     ui.add_space(2.0);
                 }
+                ui.add_space(8.0);
+                // Save, undo and redo sit next to the screen tabs, where the hand starts.
+                if crate::widgets::icon_button(ui, vec2(26.0, 20.0), "undo", false, text("Undo (Cmd+Z)")).clicked() {
+                    let _ = app.run("edit.undo", serde_json::json!({}));
+                }
+                if crate::widgets::icon_button(ui, vec2(26.0, 20.0), "redo", false, text("Redo (Cmd+Shift+Z)")).clicked() {
+                    let _ = app.run("edit.redo", serde_json::json!({}));
+                }
+                if pill(ui, text("Save Session"), app.engine.is_dirty(), true).on_hover_text(text("Save the session (Cmd+S)")).clicked()
+                    && !crate::menus::invoke_shortcut_dialog(app, "session.save")
+                {
+                    let _ = app.run("session.save", serde_json::json!({}));
+                }
+                ui.add_space(4.0);
+                // Tracks only exist in the studio, so the button belongs there.
+                if app.ui.daw.screen == Screen::Studio {
+                    super::effects::bar_button(app, ui);
+                }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    // Save is always in reach, filled in while there is something to keep; the
-                    // back and forward arrows undo and redo from here as well as from Edit.
-                    if pill(ui, text("Save Session"), app.engine.is_dirty(), true).on_hover_text(text("Save the session (Cmd+S)")).clicked()
-                        && !crate::menus::invoke_shortcut_dialog(app, "session.save")
-                    {
-                        let _ = app.run("session.save", serde_json::json!({}));
-                    }
-                    ui.add_space(4.0);
-                    if crate::widgets::icon_button(ui, vec2(26.0, 20.0), "redo", false, text("Redo (Cmd+Shift+Z)")).clicked() {
-                        let _ = app.run("edit.redo", serde_json::json!({}));
-                    }
-                    if crate::widgets::icon_button(ui, vec2(26.0, 20.0), "undo", false, text("Undo (Cmd+Z)")).clicked() {
-                        let _ = app.run("edit.undo", serde_json::json!({}));
-                    }
-                    ui.add_space(4.0);
-                    // Tracks only exist in the studio, so the button belongs there.
-                    if app.ui.daw.screen == Screen::Studio {
-                        super::effects::bar_button(app, ui);
-                    }
-                    if pill(ui, text("Sounds"), app.library.open, true).on_hover_text(text("Free sample packs to download")).clicked() {
-                        app.library.open = !app.library.open;
-                    }
-                    if pill(ui, text("Mixer"), app.ui.daw.mixer_float, true).clicked() {
-                        app.ui.daw.mixer_float = !app.ui.daw.mixer_float;
-                    }
-                    ui.add_space(12.0);
                     let dirty = if app.engine.is_dirty() { " *" } else { "" };
                     let name = format!("{}{dirty}", app.engine.session().name);
                     ui.label(RichText::new(name).font(regular(11.5)).color(t.text_dim));
+                    ui.add_space(10.0);
+                    // Panel buttons, called as in FL Studio; each opens its panel or view.
+                    if pill(ui, text("Collaborate"), app.collab.role.is_some() || app.ui.show_collaboration, true)
+                        .on_hover_text(text("Host or join a shared session"))
+                        .clicked()
+                    {
+                        app.ui.show_collaboration = !app.ui.show_collaboration;
+                    }
+                    if pill(ui, text("Browser"), app.library.open, true).on_hover_text(text("Open the Browser (sounds and samples)")).clicked() {
+                        app.library.open = !app.library.open;
+                    }
+                    if pill(ui, text("Mixer"), app.ui.daw.screen == Screen::Studio && app.ui.window == crate::MainWindow::Mix, true)
+                        .on_hover_text(text("Open the Mixer"))
+                        .clicked()
+                    {
+                        let _ = app.run("window.mix", serde_json::json!({}));
+                        app.ui.daw.screen = Screen::Studio;
+                    }
+                    if pill(ui, text("Channel Rack"), app.ui.show_tracks_list, true)
+                        .on_hover_text(text("Open the Channel Rack (track list)"))
+                        .clicked()
+                    {
+                        let _ = app.run("window.track_list", serde_json::json!({}));
+                    }
+                    if pill(ui, text("Piano Roll"), app.ui.show_midi_editor, true).on_hover_text(text("Open the Piano Roll (MIDI editor)")).clicked()
+                    {
+                        let _ = app.run("window.midi_editor", serde_json::json!({}));
+                    }
+                    if pill(ui, text("Playlist"), app.ui.daw.screen == Screen::Studio && app.ui.window == crate::MainWindow::Edit, true)
+                        .on_hover_text(text("Open the Playlist (tracks and clips)"))
+                        .clicked()
+                    {
+                        let _ = app.run("window.edit", serde_json::json!({}));
+                        app.ui.daw.screen = Screen::Studio;
+                    }
                 });
             });
         });

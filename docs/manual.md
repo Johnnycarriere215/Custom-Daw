@@ -47,8 +47,10 @@ in the folder the last session was saved to, rather than in your home folder.
 
 From the top down:
 
-1. **DAW bar** — Home / Studio / Live, the **Mixer** toggle, **Add effect** for the selected track,
-   and the session name with `*` when there are unsaved changes.
+1. **DAW bar** — Home / Studio / Live, undo/redo, **Save Session**, **Add effect** for the
+   selected track, and on the right the FL Studio-style panel buttons: **Playlist**, **Piano
+   Roll**, **Channel Rack**, **Mixer**, **Browser** and **Collaborate**, then the session name
+   with `*` when there are unsaved changes.
 2. **Keys strip** — appears only while a MIDI keyboard is connected (section 4).
 3. **Transport and counters** — play, stop, record, loop, metronome, tempo, meter, the main
    counter, start/end/length and the edit-mode keys (Shuffle, Spot, Slip, Grid).
@@ -352,7 +354,8 @@ palette. The setting applies to the whole app at once:
 
 | Theme | Look |
 |---|---|
-| **Bright** (default) | White panels on a pale desk, teal accent, colourful tracks. The friendly studio. |
+| **FL Studio** (default) | Dark blue-grey panels with orange highlights, a dark playlist grid and green on-keys, laid out like FL Studio. |
+| **Bright** | White panels on a pale desk, teal accent, colourful tracks. The friendly studio. |
 | **Dark** | The neutral grey studio palette. |
 | **Light** | The industrial light grey studio palette. |
 | **QWorkspace** | Dark slate with cyan accents. |
@@ -455,13 +458,42 @@ tracks, transport and plugins are not involved at all. No session needs to be op
 - **Session setlist…** opens the older setlist of session files (`.dawshow`) — songs that open a
   whole session, with its tempo and mutes — from the same Live screen.
 
-## 12. Files and logs
+## 12. Collaborate with friends
+
+One person hosts the session on their own computer and friends join with a code. There is no
+account, no server to pay for and no port forwarding: the hosts connect directly when the network
+allows it, and fall back to a public relay when it does not.
+
+- **Host**: click **Collaborate** in the DAW bar and then **Host Session**. The window shows a join
+  code (it starts with `SC1:`). Copy it and send it to your friends any way you like.
+- **Join**: click **Collaborate**, paste the code into **Join code**, type your name and click
+  **Join Session**. Your app loads the host's session (including its audio files, downloaded into
+  your app's `Collab` folder) and shows the people in the session.
+- **Work together**: everyone can edit at the same time. Your edits show on screen at once and
+  reach the host, who sends the updated session to everyone. Two people editing different tracks
+  keep each other's work; if two people change the same value, the last change wins. Each guest
+  keeps their own zoom and selection, so moving around does not pull the other person's view.
+- **Hear the song**: while the host plays the transport (anyone in the session can start or stop
+  it), the host's live mix is sent to every guest and played on their speakers. The guest's local
+  player is silenced during the session so the same audio is not heard twice.
+- **Chat**: the **Chat** box in the same window sends short messages to everyone. The join code
+  is also shown in the window while you host.
+- **Leave**: **Leave Session** ends hosting or disconnects the guest. The host keeps its session.
+- **Scripting**: the same actions are commands: `collab.host`, `collab.join` (`{"code": "SC1:…"}`),
+  `collab.leave`, `collab.status` (`{"role", "code", "host", "peers", "status", "audio", "chat"}`)
+  and `collab.chat` (`{"text": "…"}`). The collaboration window is `window.collaboration`.
+
+Guests can edit tracks, clips, MIDI, events, automation, markers, the mixer and the transport, but
+they cannot run the host's session, file or app commands (saving, opening, quitting and so on).
+Collaboration needs the desktop app; the web build cannot host or join.
+
+## 13. Files and logs
 
 Sessions are single files (or bundles with media). Settings, autosaves, presets and logs live in
 the platform settings directory; **Help › About** shows the version. When something goes wrong,
 the log file named in the README's *Logs* section is what to attach to a report.
 
-## 13. Known limits
+## 14. Known limits
 
 - MIDI input has been exercised on Linux, and on Windows with a Donner DMK-25 Pro; on macOS it
   builds and is wired the same way but has not been tried with a device in this repository's test
@@ -473,6 +505,8 @@ the log file named in the README's *Logs* section is what to attach to a report.
   cases apart (a number that never changes means nothing is arriving).
 - There is no MIDI input on FreeBSD or the web build.
 - Builds are unsigned.
+- A guest cannot yet bring a new audio file from their own computer into the host's session;
+  audio already in the session (including takes recorded on the host) is shared and heard.
 - Live pads play a whole recording once (or loop, for the wind): a pad released early still rings
   out, which is what a drum sample wants but a sustained pad would not. Live maps notes only, not
   control changes, and its pads have a level and the song's two tone bands rather than their own

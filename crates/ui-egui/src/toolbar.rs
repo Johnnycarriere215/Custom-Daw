@@ -31,16 +31,16 @@ pub fn show(app: &mut SoundApp, ui: &mut Ui) {
             ui.horizontal(|ui| {
                 ui.add_space(8.0);
                 ui.spacing_mut().item_spacing.x = 8.0;
+                // FL Studio-style order: mode and tool keys at the left, transport and the
+                // large time/tempo readouts in the middle, grid and meter after them.
                 edit_modes(app, ui);
-                zoom_group(app, ui);
                 tools(app, ui);
-                counters(app, ui);
-                grid_nudge(app, ui);
+                zoom_group(app, ui);
                 transport(app, ui);
+                counters(app, ui);
                 tempo_meter(app, ui);
+                grid_nudge(app, ui);
                 output_meter(app, ui);
-                // History and Save come last, so the transport and tempo keep their places on a
-                // narrow window; the Studio bar carries the same three keys at all times.
                 history_group(app, ui);
                 save_button(app, ui);
             });

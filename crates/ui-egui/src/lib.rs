@@ -16,6 +16,7 @@ pub const UPDATE_APP: craft_update::app::App = craft_update::app::App {
 pub mod aaf_import;
 pub mod appearance;
 pub mod bounce;
+pub mod collab_ui;
 pub mod control;
 pub mod credits;
 pub mod daw;
@@ -131,6 +132,9 @@ pub struct UiState {
     /// Setup › Preferences. The selected page is kept per machine; the search and staged values
     /// live in [`preferences::PreferencesState`] and are discarded when the window closes.
     pub show_preferences: bool,
+    /// Window › Collaborate (the collaboration window).
+    #[serde(default)]
+    pub show_collaboration: bool,
     pub preferences_page: preferences::PreferencesPage,
     pub preferences_window_pos: Option<[f32; 2]>,
     pub reduce_visual_effects: preferences::ReduceVisualEffects,
@@ -212,6 +216,7 @@ impl Default for UiState {
             show_configurations: false,
             show_playback_engine: false,
             show_preferences: false,
+            show_collaboration: false,
             preferences_page: preferences::PreferencesPage::default(),
             preferences_window_pos: None,
             reduce_visual_effects: preferences::ReduceVisualEffects::default(),
@@ -326,6 +331,8 @@ pub struct SoundApp {
     pub ui: UiState,
     /// Live mode: the show, its songs and the pads on stage.
     pub live: live_mode::LiveState,
+    /// Collaboration: hosting or joining a session.
+    pub collab: collab_ui::CollabUi,
     pub audio_health_report: Option<Result<Value, String>>,
     pub services: Services,
     /// Set only by a desktop host after installing an OS menu bar.

@@ -296,6 +296,42 @@ impl Engine {
         &mut Arc::make_mut(&mut self.doc).edit.zoom
     }
 
+    /// Install a document received from a collaboration host (the host is authoritative).
+    ///
+    /// Local view state (zoom, selection, tool) is kept so a guest's screen does not jump when
+    /// someone else edits. Audio sources whose paths have a local cached copy in `local_files`
+    /// are decoded into the pool and pointed at that copy; any other source is left for a later
+    /// snapshot once its file has arrived. Undo and Redo are cleared because the history belongs
+    /// to the host's document, not this one. Never panics.
+    pub fn apply_remote_session(&mut self, mut s: Session, local_files: &std::collections::HashMap<String, std::path::PathBuf>) {
+        {
+            let local = &self.doc.edit;
+            s.edit.zoom = local.zoom;
+            s.edit.selection = local.selection;
+            s.edit.selected_tracks = local.selected_tracks.clone();
+            s.edit.selected_clips = local.selected_clips.clone();
+            s.edit.selected_sources = local.selected_sources.clone();
+            s.edit.tool = local.tool;
+        }
+        let sources: Vec<(soundcraft_model::SourceId, String)> = s.sources.iter().map(|src| (src.id, src.path.clone())).collect();
+        for (id, original) in sources {
+            let Some(path) = local_files.get(&original) else { continue };
+            let loaded = crate::io::load_source_file(&mut s, id, path).is_ok();
+            if loaded && let Some(src) = s.sources.iter_mut().find(|src| src.id == id) {
+                src.path = path.to_string_lossy().into_owned();
+                src.unsaved = false;
+            }
+        }
+        s.folder = None;
+        self.doc = Arc::new(s);
+        self.saved = Arc::clone(&self.doc);
+        self.undo.clear();
+        self.redo.clear();
+        self.last_selection = None;
+        self.revision = self.revision.wrapping_add(1);
+        self.dirty = true;
+    }
+
     /// Replace the whole document (open / new); clears history.
     pub fn replace_session(&mut self, s: Session) {
         self.transport = TransportStatus { position: s.edit.selection.start.max(0), ..TransportStatus::default() };
