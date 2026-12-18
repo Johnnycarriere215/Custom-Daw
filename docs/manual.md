@@ -13,6 +13,10 @@ Install from the releases page (Windows `.msi` or portable `.zip`, macOS `.dmg`,
 `.deb`, `.rpm` or Flatpak). Builds are unsigned: Windows SmartScreen and macOS Gatekeeper will ask
 you to confirm the first launch.
 
+On Linux the main window is resizable and reflows when it is narrower: the top bar wraps onto two
+rows, so every button stays reachable. On Hyprland the app starts on native Wayland, where resizing
+and tiling work best; set `SOUNDCRAFT_WAYLAND=0` to force XWayland instead.
+
 The app reopens the screen you left it on; **Home** is one pill away in the top bar. Three screens sit behind those pills:
 
 | Screen | What it is for |
@@ -24,6 +28,13 @@ The app reopens the screen you left it on; **Home** is one pill away in the top 
 The menu bar above everything holds the full command set (`File`, `Edit`, `Track`, `Clip`,
 `Event`, `AudioSuite`, `Options`, `Setup`, `Window`). Nothing in the friendly screens is the only
 way to do something: every button is also a menu item, a shortcut and a scriptable command.
+
+**Guided tutorial.** The **Tutorial** button (the `?` icon, right side of the DAW bar) opens a
+short guided tour. It dims the window, outlines the control each step talks about and shows a
+card with **Back**, **Next**, **Close** and **Skip tour**; the arrow keys also move between steps
+and `Esc` closes it. There is an **Open it** button on steps that open a screen, and the last
+step has **Replay**. Open the tour again any time from the same button, or with the
+`window.tutorial` command. It is not shown automatically on first start.
 
 ## 2. Start a session
 
@@ -49,8 +60,9 @@ From the top down:
 
 1. **DAW bar** — Home / Studio / Live, undo/redo, **Save Session**, **Add effect** for the
    selected track, and on the right the FL Studio-style panel buttons: **Playlist**, **Piano
-   Roll**, **Channel Rack**, **Mixer**, **Browser** and **Collaborate**, then the session name
-   with `*` when there are unsaved changes.
+   Roll**, **Channel Rack**, **Mixer**, **Browser**, **Collaborate** and **Tutorial** (the `?`
+   icon), then the session name with `*` when there are unsaved changes. Each button has its own
+   coloured icon, and the bar wraps onto two rows when the window is too narrow.
 2. **Keys strip** — appears only while a MIDI keyboard is connected (section 4).
 3. **Transport and counters** — play, stop, record, loop, metronome, tempo, meter, the main
    counter, start/end/length and the edit-mode keys (Shuffle, Spot, Slip, Grid).
@@ -142,9 +154,18 @@ pointer, all the way down to individual samples however long the recording is �
 it again — and Shift-wheel or a middle-button drag moves along it, with the scale in the corner. A clip's waveform in the timeline scales with **⌘⌥[ / ]** (`Ctrl+Alt+[ / ]`),
 the toolbar's wave key, or Alt+wheel over the tracks.
 
-**Sounds from the internet.** **Sounds** on the Studio bar opens the sound library: free packs,
-each with its licence, downloaded with one click into a single folder (`…/SoundCraft/Sound
-Library`) that every session shares and every later run reads again. **Stargate Drum Kit** brings
+**Starter Sounds, built in.** **Browser** on the Studio bar opens the sound library. The
+**Starter Sounds** pack is written into the library folder on first start, so sounds are ready at
+once and work offline: a 12-piece **808 Drum Kit** (kick, snare, clap, closed and open hat,
+cowbell, low and high tom, rim, crash, ride and conga — **New drum kit** loads them all onto the
+step grid), **Butter Strings** and **Butter Strings Staccato**, and synths (**Neon Lead**, **Warm
+Pad**, **Glass Pluck**, **Future Bass Chord**, **Analog Brass**, **Choir Aah** and **Deep Bass**).
+They are synthesised by SoundCraft itself, with no third-party samples. Type in the **Filter
+sounds** box to narrow the list, and use **Preview** and **New track** as for any other sound.
+
+**Sounds from the internet.** The same window lists free packs, each with its licence,
+downloaded with one click into a single folder (`…/SoundCraft/Sound Library`) that every session
+shares and every later run reads again. **Stargate Drum Kit** brings
 16 one-shot drums — kicks, snares, claps, closed and open hats, crash, ride, toms, rim and
 percussion — and **Studio Colours** brings 10 recorded instruments for keys and bass: two pianos,
 harpsichord, church organ, FM piano, synth bass, marimba, glockenspiel, vibraphone and kalimba.

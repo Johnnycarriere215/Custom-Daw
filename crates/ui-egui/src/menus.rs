@@ -72,6 +72,7 @@ pub const UI_COMMANDS: &[(&str, &str, &str, Option<&str>)] = &[
     ("ui.audio_device", "Audio Device", "", None),
     ("window.io_setup", "I/O Setup", "", None),
     ("window.shortcuts", "Keyboard Shortcuts", "", None),
+    ("window.tutorial", "Tutorial", "", None),
     ("view.mix_section", "Mix Window View", "", None),
     ("view.scroll_into_view", "Scroll Into View", "", None),
     ("ui.new_tracks_dialog", "New Tracks…", "", None),
@@ -718,6 +719,15 @@ pub fn run_ui_command(app: &mut SoundApp, id: &str, p: &Value) -> Option<Result<
         }
         "window.io_setup" => toggle(&mut app.ui.show_io_setup),
         "window.shortcuts" => toggle(&mut app.ui.show_shortcuts),
+        "window.tutorial" => {
+            let open = p.get("value").and_then(Value::as_bool).unwrap_or(!app.tutorial.open);
+            if open {
+                crate::tutorial::start(app);
+            } else {
+                app.tutorial.open = false;
+            }
+            json!({"value": app.tutorial.open, "step": app.tutorial.step})
+        }
         "window.color_palette" => toggle(&mut app.ui.show_color_palette),
         "window.disk_usage" => toggle(&mut app.ui.show_disk_usage),
         "window.system_usage" => toggle(&mut app.ui.show_system_usage),

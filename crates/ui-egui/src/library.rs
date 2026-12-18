@@ -140,6 +140,8 @@ pub struct Library {
     /// The pack being downloaded and its progress, if one is.
     downloading: Option<(String, usize, usize)>,
     worker: Option<Receiver<Message>>,
+    /// The filter typed in the Sounds window.
+    pub search: String,
 }
 
 impl Default for Library {
@@ -161,6 +163,7 @@ impl Library {
             message: String::new(),
             downloading: None,
             worker: None,
+            search: String::new(),
         }
     }
 
@@ -170,8 +173,22 @@ impl Library {
         let index = self.read_index();
         self.installed = index.packs;
         self.folders = index.folders;
+        // Built-in sounds are written on first start, so the Browser always has sounds ready.
+        let builtin = self.root.as_ref().and_then(|root| crate::builtin_sounds::ensure(root));
+        let mut changed = false;
+        if let Some(pack) = builtin {
+            let same = self
+                .installed
+                .iter()
+                .any(|p| p.id == pack.id && p.sounds.len() == pack.sounds.len() && !p.sounds.is_empty() && p.sounds[0].path == pack.sounds[0].path);
+            if !same {
+                self.installed.retain(|p| p.id != pack.id);
+                self.installed.push(pack);
+                changed = true;
+            }
+        }
         // A pack downloaded before packs had pads gets them back, so it still makes a kit.
-        if self.take_pads_from_the_catalogue() {
+        if self.take_pads_from_the_catalogue() || changed {
             self.write_index();
         }
     }
@@ -517,6 +534,7 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
     }
     let mut open = true;
     let mut action = None;
+    let mut search = std::mem::take(&mut app.library.search);
     let library = &app.library;
     let mut window = egui::Window::new(crate::localization::text("Sounds")).resizable(true).default_width(560.0);
     window = window.open(&mut open);
@@ -525,6 +543,18 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
             RichText::new(crate::localization::text("Free packs from the internet, downloaded once into one folder that every session shares."))
                 .color(ui.visuals().weak_text_color()),
         );
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut search)
+                    .id(egui::Id::unique("sound_search"))
+                    .hint_text(crate::localization::text("Filter sounds"))
+                    .desired_width(260.0),
+            );
+            if !search.is_empty() && ui.small_button(crate::localization::text("Clear")).clicked() {
+                search.clear();
+            }
+        });
+        let needle = search.trim().to_lowercase();
         if let Some(root) = library.root() {
             ui.label(RichText::new(root.display().to_string()).small().color(ui.visuals().weak_text_color()));
         } else {
@@ -593,7 +623,9 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
                 {
                     action = Some(Action::NewKit(pack.clone()));
                 }
-                if ui
+                if pack.id == crate::builtin_sounds::PACK_ID {
+                    ui.label(RichText::new(crate::localization::text("Built in")).small().color(ui.visuals().weak_text_color()));
+                } else if ui
                     .button(crate::localization::text("Remove"))
                     .on_hover_text(match &pack.folder {
                         Some(_) => crate::localization::text("Forget this folder; your files are not deleted"),
@@ -605,6 +637,9 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
                 }
             });
             for sound in &pack.sounds {
+                if !needle.is_empty() && !sound.name.to_lowercase().contains(&needle) && !sound.category.to_lowercase().contains(&needle) {
+                    continue;
+                }
                 ui.horizontal(|ui| {
                     ui.label(&sound.name);
                     if !sound.category.is_empty() {
@@ -626,7 +661,9 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
     });
     if !open {
         app.library.open = false;
+        search.clear();
     }
+    app.library.search = search;
     match action {
         Some(Action::Download(id)) => {
             if let Some(pack) = app.library.catalogue.packs.iter().find(|p| p.id == id).cloned() {
@@ -717,7 +754,8 @@ mod tests {
         let dir = scratch("index");
         let mut library = Library::new();
         library.set_root(Some(dir.clone()));
-        assert!(library.installed.is_empty());
+        // Only the built-in pack is there before anything is downloaded or indexed.
+        assert!(library.installed.iter().all(|p| p.id == crate::builtin_sounds::PACK_ID));
         library.add_pack(InstalledPack {
             id: "p".into(),
             name: "Pack".into(),
@@ -735,13 +773,13 @@ mod tests {
         });
         let mut again = Library::new();
         again.set_root(Some(dir.clone()));
-        assert_eq!(again.installed.len(), 1);
-        assert_eq!(again.installed[0].sounds[0].name, "Kick");
-        assert!(again.installed[0].sounds[0].one_shot);
+        let pack = again.installed.iter().find(|p| p.id == "p").expect("the saved pack is restored");
+        assert_eq!(pack.sounds[0].name, "Kick");
+        assert!(pack.sounds[0].one_shot);
         let credits = std::fs::read_to_string(dir.join("CREDITS.txt")).unwrap();
         assert!(credits.contains("Pack — CC0"), "{credits}");
         again.remove("p");
-        assert!(again.installed.is_empty());
+        assert!(again.installed.iter().all(|p| p.id != "p"));
         assert!(!dir.join("p").exists());
     }
 
@@ -840,7 +878,8 @@ mod tests {
         assert_eq!(library.folders.len(), 1);
         library.remove(&pack.id);
         assert!(drums.join("kick.wav").exists() && dir.join("snare.wav").exists(), "the user's files were deleted");
-        assert!(library.installed.is_empty() && library.folders.is_empty());
+        assert!(library.installed.iter().all(|p| p.id == crate::builtin_sounds::PACK_ID));
+        assert!(library.folders.is_empty());
     }
 
     /// A drum pack's key makes one step-grid track whose pads are the pack's drums, in pad order.

@@ -59,6 +59,15 @@ impl Screen {
     pub fn parse(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|screen| screen.id().eq_ignore_ascii_case(name.trim()))
     }
+
+    /// The id the tutorial uses to find this screen's top-bar button.
+    pub const fn mark(self) -> &'static str {
+        match self {
+            Self::Home => "btn_home",
+            Self::Studio => "btn_studio",
+            Self::Live => "btn_live",
+        }
+    }
 }
 
 /// Which screen the application opens on (`ui.daw_start`).

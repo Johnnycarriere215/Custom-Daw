@@ -31,6 +31,7 @@ const GUTTER_W: f32 = 10.0;
 
 /// Tracks and Groups panels: headers, track and group lists, and their scrollbars in the panel gutter.
 pub fn tracks_and_groups(app: &mut SoundApp, ui: &mut Ui) {
+    crate::tutorial::mark(ui.ctx(), "channel_rack", ui.max_rect());
     let t = Tokens::current();
     let full = ui.max_rect();
     let gutter = full.with_min_x(full.max.x - GUTTER_W);

@@ -16,6 +16,7 @@ pub const UPDATE_APP: craft_update::app::App = craft_update::app::App {
 pub mod aaf_import;
 pub mod appearance;
 pub mod bounce;
+pub mod builtin_sounds;
 pub mod collab_ui;
 pub mod control;
 pub mod credits;
@@ -37,6 +38,7 @@ pub mod preferences;
 pub mod shortcuts;
 pub mod theme;
 pub mod toolbar;
+pub mod tutorial;
 pub mod updates_ui;
 pub mod video_track;
 pub mod waveform;
@@ -162,8 +164,8 @@ pub struct UiState {
     pub configurations: Vec<(String, Value)>,
     /// Interface language (`ui.language`).
     pub language: localization::Language,
-    /// Appearance (`ui.theme`): Bright by default, with Dark, Light, QWorkspace, Midnight or
-    /// follow-the-system on request.
+    /// Appearance (`ui.theme`): FL Studio by default, with Bright, Dark, Light, QWorkspace, Midnight
+    /// or follow-the-system on request.
     pub theme: theme::ThemeMode,
     /// The main window's size (logical points) and maximized state, and the interface scale, as
     /// the desktop app last saw them; it restores them at launch.
@@ -333,6 +335,8 @@ pub struct SoundApp {
     pub live: live_mode::LiveState,
     /// Collaboration: hosting or joining a session.
     pub collab: collab_ui::CollabUi,
+    /// The replayable guided tutorial.
+    pub tutorial: tutorial::TutorialState,
     pub audio_health_report: Option<Result<Value, String>>,
     pub services: Services,
     /// Set only by a desktop host after installing an OS menu bar.

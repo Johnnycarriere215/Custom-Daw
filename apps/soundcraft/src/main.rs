@@ -234,6 +234,7 @@ fn main() -> eframe::Result {
             .with_inner_size(sane_window_size(prefs.window_size))
             .with_maximized(prefs.window_maximized)
             .with_min_inner_size([960.0, 600.0])
+            .with_resizable(true)
             .with_drag_and_drop(true)
             .with_app_id("ai.storyteller.soundcraft"),
         ..Default::default()
@@ -248,7 +249,7 @@ fn main() -> eframe::Result {
     // winit has no file drag-and-drop on Wayland (only on X11), so dropping files from the file
     // manager showed a "no" cursor. Run through XWayland when it's there; SOUNDCRAFT_WAYLAND=1
     // keeps the native Wayland backend.
-    if env.use_xwayland(std::env::var_os("DISPLAY").as_ref()) {
+    if env.use_xwayland(std::env::var_os("DISPLAY").as_ref(), std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").as_ref()) {
         options.event_loop_builder = Some(Box::new(|b| {
             use winit::platform::x11::EventLoopBuilderExtX11;
             b.with_x11();

@@ -72,7 +72,7 @@ mod palette_lock {
 /// orange highlights, modelled on the FL Studio window layout. Bright, Dark and Light are the
 /// original studio palettes, QWorkspace the slate-and-cyan desktop theme, Midnight the deep-violet
 /// one, and System follows the desktop.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ThemeMode {
     System,
@@ -115,7 +115,31 @@ impl ThemeMode {
     }
 
     pub fn parse(s: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|m| m.id().eq_ignore_ascii_case(s.trim()))
+        let s = s.trim().to_ascii_lowercase();
+        Self::ALL.into_iter().find(|m| m.id().eq_ignore_ascii_case(&s) || serde_name(*m) == s)
+    }
+}
+
+/// The name `serde` writes for a mode (`flstudio`, `qworkspace`, …), which differs from [`ThemeMode::id`]
+/// for FL Studio.
+fn serde_name(mode: ThemeMode) -> &'static str {
+    match mode {
+        ThemeMode::System => "system",
+        ThemeMode::Dark => "dark",
+        ThemeMode::Light => "light",
+        ThemeMode::Bright => "bright",
+        ThemeMode::FlStudio => "flstudio",
+        ThemeMode::QWorkspace => "qworkspace",
+        ThemeMode::Midnight => "midnight",
+    }
+}
+
+/// A saved theme this build does not know (for example an old `kanagawa` value) falls back to the
+/// default instead of rejecting the whole settings file, so the other saved settings still load.
+impl<'de> serde::Deserialize<'de> for ThemeMode {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let name = <String as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(Self::parse(&name).unwrap_or_default())
     }
 }
 
@@ -942,7 +966,16 @@ mod tests {
             assert_eq!(back.theme, mode);
         }
         assert_eq!(ThemeMode::parse(" Light "), Some(ThemeMode::Light));
+        assert_eq!(ThemeMode::parse("flstudio"), Some(ThemeMode::FlStudio));
         assert_eq!(ThemeMode::parse("sepia"), None);
+    }
+
+    #[test]
+    fn an_unknown_saved_theme_falls_back_and_keeps_other_settings() {
+        let ui: UiState = serde_json::from_value(json!({"theme": "kanagawa", "show_tracks_list": false, "window_size": [1000.0, 700.0]})).unwrap();
+        assert_eq!(ui.theme, ThemeMode::FlStudio);
+        assert!(!ui.show_tracks_list);
+        assert_eq!(ui.window_size, [1000.0, 700.0]);
     }
 
     #[test]

@@ -23,7 +23,7 @@ pub(crate) const VARS: &[(&str, &str)] = &[
     (CONFIG_DIR, "The settings folder (ui.json, Autosave, Presets, logs); empty: none (unlike the others, where empty counts as unset)"),
     (NO_PREFS, "1 doesn't read or write preferences and logs to stderr only; 0 or unset is off"),
     (NO_SYSTEM_FONTS, "1 uses the built-in fonts only; 0 or unset is off"),
-    (WAYLAND, "Linux: 1 keeps the native Wayland backend instead of XWayland; 0 or unset is off"),
+    (WAYLAND, "Linux: 1 forces native Wayland, 0 forces XWayland; Hyprland uses native Wayland by default"),
     (RUST_LOG, "Log filter, env_logger style: debug, warn,soundcraft_mix=trace"),
 ];
 
@@ -86,10 +86,16 @@ impl Env {
 
     /// Whether to run through XWayland: winit has no file drag-and-drop on Wayland, so dropping
     /// files from the file manager showed a "no" cursor. Needs a nonempty `DISPLAY`
-    /// (`display`); `SOUNDCRAFT_WAYLAND=1` keeps the native backend.
+    /// (`display`). `SOUNDCRAFT_WAYLAND=1` keeps the native backend. Under Hyprland
+    /// (`HYPRLAND_INSTANCE_SIGNATURE` set and `SOUNDCRAFT_WAYLAND` not `0`) the native Wayland
+    /// backend is used instead, because resizing and tiling work better there.
     #[cfg(any(test, all(unix, not(target_os = "macos"))))]
-    pub(crate) fn use_xwayland(&self, display: Option<&OsString>) -> bool {
-        display.is_some_and(|d| !d.is_empty()) && self.wayland != Switch::On
+    pub(crate) fn use_xwayland(&self, display: Option<&OsString>, hyprland: Option<&OsString>) -> bool {
+        let hyprland = hyprland.is_some_and(|v| !v.is_empty());
+        if self.wayland == Switch::On || (hyprland && self.wayland != Switch::Off) {
+            return false;
+        }
+        display.is_some_and(|d| !d.is_empty())
     }
 }
 
@@ -136,11 +142,16 @@ mod tests {
     #[test]
     fn xwayland_needs_a_display_and_wayland_not_forced() {
         let display = OsString::from(":0");
-        assert!(Env::default().use_xwayland(Some(&display)));
-        assert!(Env { wayland: Switch::Off, ..Env::default() }.use_xwayland(Some(&display)));
-        assert!(!Env { wayland: Switch::On, ..Env::default() }.use_xwayland(Some(&display)));
-        assert!(!Env::default().use_xwayland(None));
-        assert!(!Env::default().use_xwayland(Some(&OsString::new())));
+        let empty = OsString::new();
+        let hypr = OsString::from("abc123");
+        assert!(Env::default().use_xwayland(Some(&display), None));
+        assert!(Env { wayland: Switch::Off, ..Env::default() }.use_xwayland(Some(&display), Some(&hypr)));
+        assert!(!Env { wayland: Switch::On, ..Env::default() }.use_xwayland(Some(&display), None));
+        assert!(!Env::default().use_xwayland(None, None));
+        assert!(!Env::default().use_xwayland(Some(&empty), None));
+        // Hyprland uses native Wayland by default, and XWayland only when asked for.
+        assert!(!Env::default().use_xwayland(Some(&display), Some(&hypr)));
+        assert!(Env::default().use_xwayland(Some(&display), Some(&empty)), "an empty Hyprland marker is not Hyprland");
     }
 
     #[test]
