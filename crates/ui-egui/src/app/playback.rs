@@ -440,7 +440,7 @@ impl SoundApp {
             if from != i64::MIN {
                 point["from"] = from.into();
             }
-            let _ = self.engine.execute_merged("automation.set_point", &point, PASS);
+            let _ = self.execute_merged("automation.set_point", &point, PASS);
         }
         if !playing {
             self.touched.clear();

@@ -134,13 +134,13 @@ pub(super) fn plugin_windows(app: &mut SoundApp, ctx: &egui::Context) {
                                 ui.label(egui::RichText::new(shown).font(mono(11.0)));
                             }
                             if (x - v).abs() > f32::EPSILON && instrument {
-                                let _ = app.engine.execute_merged(
+                                let _ = app.execute_merged(
                                     "mix.instrument_param",
                                     &json!({"track": tid.0, "param": p.id, "value": x}),
                                     &format!("instrument_param:{}:{}", tid.0, p.id),
                                 );
                             } else if (x - v).abs() > f32::EPSILON {
-                                let _ = app.engine.execute_merged(
+                                let _ = app.execute_merged(
                                     "mix.insert_param",
                                     &json!({"track": tid.0, "slot": slot, "param": p.id, "value": x}),
                                     &format!("param:{}:{slot}:{}", tid.0, p.id),
@@ -312,7 +312,7 @@ fn eq_curve(
 
 /// Set one parameter of an insert from the curve; `merge` makes a whole drag one undo step.
 fn eq_set(app: &mut SoundApp, tid: soundcraft_model::TrackId, slot: usize, id: &str, value: f32, merge: &str) {
-    let _ = app.engine.execute_merged("mix.insert_param", &json!({"track": tid.0, "slot": slot, "param": id, "value": value}), merge);
+    let _ = app.execute_merged("mix.insert_param", &json!({"track": tid.0, "slot": slot, "param": id, "value": value}), merge);
 }
 
 /// Folder for a plugin's user presets.

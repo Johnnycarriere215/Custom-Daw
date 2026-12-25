@@ -83,7 +83,7 @@ fn resize_edge(app: &mut SoundApp, ui: &mut Ui, track: &Track, head: Rect) {
         let s = app.engine.session();
         let tracks = height_targets(s, m, &[id]);
         if tracks.iter().any(|t| s.track(TrackId(*t)).is_some_and(|tr| tr.height != best)) {
-            let _ = app.engine.execute_merged("track.height", &json!({"tracks": tracks, "height": best.points()}), &format!("track_height:{}", id.0));
+            let _ = app.execute_merged("track.height", &json!({"tracks": tracks, "height": best.points()}), &format!("track_height:{}", id.0));
             ui.ctx().request_repaint();
         }
     }
@@ -320,7 +320,7 @@ fn inline_volume(app: &mut SoundApp, ui: &mut Ui, track: &Track, r: Rect) {
     }
     if resp.double_clicked() {
         if db.abs() > f32::EPSILON {
-            let _ = app.engine.execute_merged("mix.volume", &json!({"track": id.0, "db": 0.0}), &key);
+            let _ = app.execute_merged("mix.volume", &json!({"track": id.0, "db": 0.0}), &key);
         }
     } else if resp.dragged()
         && let Some(p) = resp.interact_pointer_pos()
@@ -328,7 +328,7 @@ fn inline_volume(app: &mut SoundApp, ui: &mut Ui, track: &Track, r: Rect) {
         let norm = ((p.x - r.min.x) / r.width()).clamp(0.0, 1.0);
         let want = -60.0 + norm * 66.0;
         if (want - db).abs() > 0.05 {
-            let _ = app.engine.execute_merged("mix.volume", &json!({"track": id.0, "db": want}), &key);
+            let _ = app.execute_merged("mix.volume", &json!({"track": id.0, "db": want}), &key);
         }
     }
     // A slim well with the level filled in the track's colour and a knob at the value.
@@ -359,14 +359,14 @@ fn inline_pan(app: &mut SoundApp, ui: &mut Ui, track: &Track, r: Rect) {
     let key = format!("hdr-pan:{}", id.0);
     if resp.double_clicked() {
         if pan.abs() > f32::EPSILON {
-            let _ = app.engine.execute_merged("mix.pan", &json!({"track": id.0, "pan": 0.0, "index": 0}), &key);
+            let _ = app.execute_merged("mix.pan", &json!({"track": id.0, "pan": 0.0, "index": 0}), &key);
         }
     } else if resp.dragged()
         && let Some(p) = resp.interact_pointer_pos()
     {
         let want = (((p.x - r.min.x) / r.width()) * 2.0 - 1.0).clamp(-1.0, 1.0);
         if (want - pan).abs() > 0.005 {
-            let _ = app.engine.execute_merged("mix.pan", &json!({"track": id.0, "pan": want, "index": 0}), &key);
+            let _ = app.execute_merged("mix.pan", &json!({"track": id.0, "pan": want, "index": 0}), &key);
         }
     }
     let ink = if resp.hovered() || resp.dragged() { t.text } else { t.text_dim };
@@ -672,8 +672,7 @@ pub(super) fn header_column(app: &mut SoundApp, ui: &mut Ui, track: &Track, col:
                 &crate::localized_format!("Comments for {}", track.name),
             );
             if field.changed() {
-                let _ =
-                    app.engine.execute_merged("track.comments", &json!({"track": track.id.0, "comments": c}), &format!("comments:{}", track.id.0));
+                let _ = app.execute_merged("track.comments", &json!({"track": track.id.0, "comments": c}), &format!("comments:{}", track.id.0));
             }
         }
         _ => plugin_column(app, ui, track, col, r),
@@ -757,7 +756,7 @@ fn io_column(app: &mut SoundApp, ui: &mut Ui, track: &Track, r: Rect) {
         let alt = ui.input(|i| i.modifiers.alt);
         if vol.clicked() && alt && m.volume_db.abs() > f32::EPSILON {
             // Merged, so a reset during an automation pass joins the pass's undo step; the merge ends by itself on the next frame.
-            let _ = app.engine.execute_merged("mix.volume", &json!({"track": id.0, "db": 0.0}), &format!("fader:{}", id.0));
+            let _ = app.execute_merged("mix.volume", &json!({"track": id.0, "db": 0.0}), &format!("fader:{}", id.0));
         }
         if let Some(resp) = &pan_resp
             && resp.clicked()
@@ -810,7 +809,7 @@ fn reset_pan(app: &mut SoundApp, track: &Track) {
         let to = default_pan(track, i);
         // Only a real change may start the merged step: a no-op first call would leave the next one folded into an older edit.
         if (now - to).abs() > f32::EPSILON {
-            let _ = app.engine.execute_merged("mix.pan", &json!({"track": track.id.0, "pan": to, "index": i}), &key);
+            let _ = app.execute_merged("mix.pan", &json!({"track": track.id.0, "pan": to, "index": i}), &key);
         }
     }
 }
@@ -838,14 +837,14 @@ fn volume_fader(app: &mut SoundApp, ui: &mut Ui, track: &Track) {
         },
     );
     if let Some(db) = typed {
-        let _ = app.engine.execute_merged("mix.volume", &json!({"track": id.0, "db": db}), &key);
+        let _ = app.execute_merged("mix.volume", &json!({"track": id.0, "db": db}), &key);
     }
     ui.add_space(4.0);
     // The fader takes the arrow keys once clicked; the readout above it still takes a typed value.
     let (slot, _) = ui.allocate_exact_size(vec2(56.0, 170.0), Sense::hover());
     if let Some(moved) = crate::widgets::fader(ui, slot, db, ui.scope_id().with(("io-fader", id.0)), &format!("{} level", track.name)) {
         app.gesture = Some(Gesture::Fader { track: id, start_db: db });
-        let _ = app.engine.execute_merged("mix.volume", &json!({"track": id.0, "db": moved}), &key);
+        let _ = app.execute_merged("mix.volume", &json!({"track": id.0, "db": moved}), &key);
     }
 }
 
@@ -864,7 +863,7 @@ fn pan_sliders(app: &mut SoundApp, ui: &mut Ui, track: &Track) {
             .custom_parser(|s| crate::mix_window::parse_pan(s).map(f64::from));
         ui.add(slider);
         if (pan - before).abs() > f32::EPSILON {
-            let _ = app.engine.execute_merged("mix.pan", &json!({"track": track.id.0, "pan": pan, "index": i}), &format!("pan:{}:{i}", track.id.0));
+            let _ = app.execute_merged("mix.pan", &json!({"track": track.id.0, "pan": pan, "index": i}), &format!("pan:{}:{i}", track.id.0));
         }
     }
 }

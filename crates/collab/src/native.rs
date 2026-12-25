@@ -12,7 +12,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use iroh::endpoint::{Connection, RecvStream, SendStream, presets};
 use iroh::protocol::{AcceptError, ProtocolHandler, Router};
-use iroh::{Endpoint, EndpointAddr};
+use iroh::{Endpoint, EndpointAddr, SecretKey};
 use iroh_tickets::endpoint::EndpointTicket;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -20,7 +20,7 @@ use soundcraft_playback::OutputTap;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
-use crate::{CODE_PREFIX, JoinCode, MAX_CHAT_BYTES, MAX_FILE_BYTES, MAX_FRAME_BYTES, parse_code};
+use crate::{CODE_PREFIX, HostIdentity, JoinCode, MAX_CHAT_BYTES, MAX_FILE_BYTES, MAX_FRAME_BYTES, parse_code};
 
 /// Protocol version exchanged in the handshake. A peer with another version is refused.
 pub const PROTOCOL_VERSION: u32 = 1;
@@ -121,6 +121,38 @@ enum FileHeader {
     FileBegin { path: String, size: u64 },
 }
 
+fn hex_encode(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        out.push_str(&format!("{b:02x}"));
+    }
+    out
+}
+
+fn hex_decode(hex: &str) -> Option<Vec<u8>> {
+    if !hex.len().is_multiple_of(2) {
+        return None;
+    }
+    let mut out = Vec::with_capacity(hex.len() / 2);
+    for pair in hex.as_bytes().as_chunks::<2>().0 {
+        let hi = (pair[0] as char).to_digit(16)?;
+        let lo = (pair[1] as char).to_digit(16)?;
+        out.push((hi * 16 + lo) as u8);
+    }
+    Some(out)
+}
+
+fn parse_secret(hex: &str) -> Option<SecretKey> {
+    let bytes: [u8; 32] = hex_decode(hex)?.try_into().ok()?;
+    Some(SecretKey::from_bytes(&bytes))
+}
+
+/// A fresh room identity: a new join token and a new endpoint secret key.
+pub fn new_host_identity() -> HostIdentity {
+    let key = SecretKey::generate();
+    HostIdentity { token: random_token(), secret: hex_encode(&key.to_bytes()) }
+}
+
 fn random_token() -> String {
     let mut bytes = [0u8; 16];
     if getrandom::fill(&mut bytes).is_err() {
@@ -206,12 +238,21 @@ impl HostShared {
     }
 
     fn broadcast<T: Serialize>(&self, msg: &T) {
+        self.broadcast_except(None, msg);
+    }
+
+    /// Send to every peer except `skip`. Used for chat: the sender shows its own message at
+    /// once, so an echo back to it would show the message twice.
+    fn broadcast_except<T: Serialize>(&self, skip: Option<u64>, msg: &T) {
         let Ok(bytes) = serde_json::to_vec(msg) else { return };
         if bytes.len() > MAX_FRAME_BYTES {
             return;
         }
         let peers = self.peers.lock().unwrap_or_else(PoisonError::into_inner);
-        for p in peers.values() {
+        for (id, p) in peers.iter() {
+            if Some(*id) == skip {
+                continue;
+            }
             let _ = p.tx.send(bytes.clone());
         }
     }
@@ -386,7 +427,7 @@ async fn handle_guest_connection(connection: Connection, shared: Arc<HostShared>
                     continue;
                 }
                 let _ = shared.events.send(Event::Chat { from: name.clone(), text: text.clone() });
-                shared.broadcast(&ServerMsg::Chat { from: name.clone(), text });
+                shared.broadcast_except(Some(peer_id), &ServerMsg::Chat { from: name.clone(), text });
             }
             ClientMsg::Hello { .. } => {}
         }
@@ -435,8 +476,11 @@ async fn serve_file(connection: &Connection, original: &str, local: &Path) -> io
     Ok(())
 }
 
-async fn host_main(shared: Arc<HostShared>, mut cmds: UnboundedReceiver<Cmd>, mut cancel: tokio::sync::oneshot::Receiver<()>) {
-    let endpoint = match Endpoint::bind(presets::N0).await {
+async fn host_main(shared: Arc<HostShared>, mut cmds: UnboundedReceiver<Cmd>, mut cancel: tokio::sync::oneshot::Receiver<()>, secret_hex: String) {
+    // A saved room passes its old secret key so the endpoint id (and the join ticket) stays the
+    // same when the host comes back online.
+    let secret = parse_secret(&secret_hex).unwrap_or_else(SecretKey::generate);
+    let endpoint = match Endpoint::builder(presets::N0).secret_key(secret).bind().await {
         Ok(ep) => ep,
         Err(e) => {
             let _ = shared.events.send(Event::Error(format!("could not start the collaboration network: {e}")));
@@ -544,15 +588,22 @@ async fn host_main(shared: Arc<HostShared>, mut cmds: UnboundedReceiver<Cmd>, mu
     let _ = shared.events.send(Event::Disconnected { reason: "host stopped".into() });
 }
 
-/// Start hosting. The join code arrives as [`Event::HostReady`].
+/// Start hosting with a new room identity. The join code arrives as [`Event::HostReady`].
 pub fn start_host(host_name: String, revision: u64, session: String) -> NetSession {
+    start_host_with_identity(host_name, revision, session, new_host_identity())
+}
+
+/// Start hosting with a saved room identity, so guests can reach the same room again.
+pub fn start_host_with_identity(host_name: String, revision: u64, session: String, identity: HostIdentity) -> NetSession {
+    let token = if identity.token.is_empty() { random_token() } else { identity.token };
+    let secret_hex = identity.secret;
     let (events_tx, events_rx) = channel();
     let (_audio_tx, audio_rx) = channel();
     let (cmds_tx, cmds_rx) = unbounded_channel();
     let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
     let (audio_bcast_tx, _) = tokio::sync::broadcast::channel::<Bytes>(16);
     let shared = Arc::new(HostShared {
-        token: random_token(),
+        token,
         host_name: Mutex::new(if host_name.trim().is_empty() { "Host".into() } else { truncated(host_name.trim(), 48) }),
         state: Mutex::new((revision, session)),
         files: Mutex::new(HashMap::new()),
@@ -570,7 +621,7 @@ pub fn start_host(host_name: String, revision: u64, session: String) -> NetSessi
                 return;
             }
         };
-        rt.block_on(host_main(spawn_shared, cmds_rx, cancel_rx));
+        rt.block_on(host_main(spawn_shared, cmds_rx, cancel_rx, secret_hex));
     });
     if let Err(e) = spawned {
         let _ = shared.events.send(Event::Error(format!("could not start the network thread: {e}")));

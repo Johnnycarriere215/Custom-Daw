@@ -1,7 +1,7 @@
 //! End-to-end transport check: a host and a guest connect with a join code, exchange a document,
 //! send a command and chat, and transfer an audio file.
 
-use soundcraft_collab::{Cmd, Event, start_guest, start_host};
+use soundcraft_collab::{Cmd, Event, new_host_identity, start_guest, start_host, start_host_with_identity};
 use soundcraft_playback::OutputTap;
 use std::time::{Duration, Instant};
 
@@ -86,6 +86,12 @@ fn host_and_guest_share_session_commands_chat_and_files() {
         }
         (saw_command && saw_chat).then_some(())
     });
+    // The host must not echo a guest's chat back to that guest: the guest shows its own message
+    // at once, so an echo would make it appear twice. Give the echo time to arrive.
+    std::thread::sleep(Duration::from_millis(300));
+    while let Ok(ev) = guest.events.try_recv() {
+        assert!(!matches!(ev, Event::Chat { .. }), "guest got its own chat echoed back: {ev:?}");
+    }
 
     // Host broadcasts a new document; guest receives it.
     host.send(Cmd::UpdateState { revision: 2, session: r#"{"format_version":1,"name":"Updated"}"#.into() });
@@ -102,6 +108,43 @@ fn host_and_guest_share_session_commands_chat_and_files() {
     guest.send(Cmd::Shutdown);
     host.send(Cmd::Shutdown);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_saved_host_identity_reuses_its_token_and_survives_a_bad_secret() {
+    let id = new_host_identity();
+    assert!(!id.token.is_empty());
+    assert_eq!(id.secret.len(), 64);
+    let host = start_host_with_identity("Host".into(), 1, r#"{"format_version":1,"name":"Saved"}"#.into(), id.clone());
+    let code = wait_for("host code", Duration::from_secs(30), || {
+        while let Ok(ev) = host.events.try_recv() {
+            match ev {
+                Event::HostReady { code } => return Some(code),
+                Event::Error(e) => panic!("host error: {e}"),
+                _ => {}
+            }
+        }
+        None
+    });
+    let parsed = soundcraft_collab::parse_code(&code).unwrap();
+    assert_eq!(parsed.token, id.token);
+    host.send(Cmd::Shutdown);
+
+    // A damaged saved secret must not stop hosting: a fresh endpoint key is used instead.
+    let damaged = soundcraft_collab::HostIdentity { token: id.token.clone(), secret: "not-hex".into() };
+    let recovered = start_host_with_identity("Host".into(), 1, r#"{"format_version":1,"name":"Saved"}"#.into(), damaged);
+    let code = wait_for("recovered code", Duration::from_secs(30), || {
+        while let Ok(ev) = recovered.events.try_recv() {
+            match ev {
+                Event::HostReady { code } => return Some(code),
+                Event::Error(e) => panic!("host error: {e}"),
+                _ => {}
+            }
+        }
+        None
+    });
+    assert_eq!(soundcraft_collab::parse_code(&code).unwrap().token, id.token);
+    recovered.send(Cmd::Shutdown);
 }
 
 #[test]

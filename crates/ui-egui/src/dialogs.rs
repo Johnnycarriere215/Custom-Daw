@@ -32,30 +32,109 @@ pub mod spot;
 #[derive(Debug, Clone)]
 pub enum Dialog {
     NewTracks(new_tracks::NewTracks),
-    NewSession { name: String, sample_rate: u32, demo: bool },
-    Bounce { path: String, format: EncodeFormat, bit_depth: String, normalize: bool, dither: bool },
-    RenameTrack { id: TrackId, name: String },
-    RenameClip { id: ClipId, name: String },
-    RenameMarker { id: soundcraft_model::MarkerId, name: String },
-    ClearClips { clips: Vec<ClipId>, sources: Vec<SourceId>, message: String },
-    PathPrompt { cmd: String, title: String, path: String, key: String },
-    Number { cmd: String, title: String, key: String, value: f64, suffix: String },
-    TempoChange { at: Samples, bpm: f64 }, // from double-clicking the tempo ruler
+    NewSession {
+        name: String,
+        sample_rate: u32,
+        demo: bool,
+    },
+    Bounce {
+        path: String,
+        format: EncodeFormat,
+        bit_depth: String,
+        normalize: bool,
+        dither: bool,
+    },
+    RenameTrack {
+        id: TrackId,
+        name: String,
+    },
+    RenameClip {
+        id: ClipId,
+        name: String,
+    },
+    RenameMarker {
+        id: soundcraft_model::MarkerId,
+        name: String,
+    },
+    ClearClips {
+        clips: Vec<ClipId>,
+        sources: Vec<SourceId>,
+        message: String,
+    },
+    PathPrompt {
+        cmd: String,
+        title: String,
+        path: String,
+        key: String,
+    },
+    Number {
+        cmd: String,
+        title: String,
+        key: String,
+        value: f64,
+        suffix: String,
+    },
+    TempoChange {
+        at: Samples,
+        bpm: f64,
+    }, // from double-clicking the tempo ruler
     Spot(crate::spot::Spot),
-    Fades { shape: String },
-    StripSilence { threshold: f64, min_ms: f64, pre_ms: f64, post_ms: f64 },
+    Fades {
+        shape: String,
+    },
+    StripSilence {
+        threshold: f64,
+        min_ms: f64,
+        pre_ms: f64,
+        post_ms: f64,
+    },
     // Strip Silence › Rename: `strip` holds the Strip Silence values to return to.
-    StripSilenceRename { strip: [f64; 4], names: StripNames },
+    StripSilenceRename {
+        strip: [f64; 4],
+        names: StripNames,
+    },
     // Clip List › Auto Rename: the names that editing gives the clips it separates from `clips`.
-    AutoRename { clips: Vec<ClipId>, names: StripNames },
+    AutoRename {
+        clips: Vec<ClipId>,
+        names: StripNames,
+    },
     // `id: None` creates (Track › Group…); `id: Some` modifies that group (Groups list › Modify Group…).
-    Group { id: Option<GroupId>, name: String, edit: bool, mix: bool, members: Vec<(u64, String, bool)> },
-    Session { frame_rate: String, bit_depth: String },
+    Group {
+        id: Option<GroupId>,
+        name: String,
+        edit: bool,
+        mix: bool,
+        members: Vec<(u64, String, bool)>,
+    },
+    Session {
+        frame_rate: String,
+        bit_depth: String,
+    },
     // Clip › Loop…: `length` is typed in `format`, measured from `start` (the first selected clip's).
     // `filled` is the text the field opened with and the exact length it stands for.
-    Loop { by: LoopBy, count: u32, length: String, format: soundcraft_time::TimeFormat, start: Samples, filled: (String, Samples) },
-    ScoreSetup { title: String, composer: String, bars_per_system: u32, show_track_names: bool },
-    SaveChanges { then: (String, Value) },
+    Loop {
+        by: LoopBy,
+        count: u32,
+        length: String,
+        format: soundcraft_time::TimeFormat,
+        start: Samples,
+        filled: (String, Samples),
+    },
+    ScoreSetup {
+        title: String,
+        composer: String,
+        bars_per_system: u32,
+        show_track_names: bool,
+    },
+    SaveChanges {
+        then: (String, Value),
+    },
+    /// Closing a collaboration session: "Save this session" keeps it for later; without saving the
+    /// host's access is removed. `then` runs after the session closes (for Quit).
+    CollabClose {
+        hosting: bool,
+        then: Option<(String, Value)>,
+    },
 }
 
 /// The Clip Looping dialog's choice of how far a clip is looped.
@@ -74,6 +153,8 @@ pub struct Dialogs {
     pub open: Option<Dialog>,
     /// Runs once the session has been saved from `SaveChanges`.
     after_save: Option<(String, Value)>,
+    /// Runs once a closing collaboration session has finished closing (Quit).
+    after_collab: Option<(String, Value)>,
     /// A session the browser read while the open one had changes, waiting for `SaveChanges`.
     pending_session: Option<(String, Vec<u8>)>,
     /// The naming scheme Strip Silence gives the clips it leaves, kept from one use to the next.
@@ -135,6 +216,7 @@ impl Dialogs {
             Dialog::Loop { .. } => "clip_looping",
             Dialog::ScoreSetup { .. } => "score_setup",
             Dialog::SaveChanges { .. } => "save_changes",
+            Dialog::CollabClose { .. } => "collab_close",
         })
     }
 
@@ -184,6 +266,7 @@ impl Dialogs {
     pub(crate) fn set(&mut self, d: Dialog) {
         self.open = Some(d);
         self.shown = false;
+        self.after_collab = None;
     }
 
     /// Clip List › Auto Rename: the clips' naming scheme, filled in from the first clip's. False
@@ -527,7 +610,7 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
     let mut action: Option<(String, Value)> = None;
     let mut bounce_params: Option<Value> = None;
     let mut save_first: Option<(String, Value)> = None;
-    let confirmed = matches!(d, Dialog::SaveChanges { .. });
+    let confirmed = matches!(d, Dialog::SaveChanges { .. } | Dialog::CollabClose { .. });
     // Strip Silence's Rename button, and the naming scheme its dialog's OK keeps.
     let mut rename_from: Option<[f64; 4]> = None;
     let mut renamed: Option<StripNames> = None;
@@ -555,6 +638,7 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
         Dialog::ScoreSetup { .. } => "Score Setup",
         Dialog::SaveChanges { then } if then.0 == "session.revert" => "Revert to Saved",
         Dialog::SaveChanges { .. } => "Unsaved Changes",
+        Dialog::CollabClose { .. } => "Close Session",
     }
     .to_string();
     // egui treats Enter on a focused button, checkbox, radio button or combo box as a click, so Enter presses the default
@@ -802,6 +886,34 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
                         ));
                     }
                 }
+                Dialog::CollabClose { hosting, then } => {
+                    if *hosting {
+                        ui.label(crate::localization::text("Save this session to keep it for later? If you do not save, the join code is deleted and the other person can no longer join."));
+                    } else {
+                        ui.label(crate::localization::text("Save a copy of this session before leaving?"));
+                    }
+                    ui.label(crate::localization::text("Chat is always deleted."));
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        let save_clicked = ui.button(crate::localization::text("Save this session")).clicked() || (enter && !first_frame);
+                        if save_clicked {
+                            if *hosting {
+                                action = Some(("collab.leave".into(), json!({"save": true})));
+                            } else {
+                                save_first = Some(("collab.leave".into(), json!({})));
+                            }
+                            app.dialogs.after_collab = then.clone();
+                        }
+                        let leave_label = if *hosting { "End Session" } else { "Leave without saving" };
+                        if ui.button(crate::localization::text(leave_label)).clicked() {
+                            action = Some(("collab.leave".into(), json!({})));
+                            app.dialogs.after_collab = then.clone();
+                        }
+                        if ui.button(crate::localization::text("Cancel")).clicked() {
+                            keep = false;
+                        }
+                    });
+                }
                 Dialog::SaveChanges { then } => {
                     let name = &app.engine.session().name;
                     let revert = then.0 == "session.revert";
@@ -907,6 +1019,12 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
         && let Err(e) = run_then(app, &then, params)
     {
         app.ui.status = e;
+    }
+    // Closing a collaboration session can carry on to Quit (and its save prompt if needed).
+    if app.collab.role.is_none()
+        && let Some((cmd, params)) = app.dialogs.after_collab.take()
+    {
+        let _ = run_or_ask(app, &cmd, params);
     }
     if keep {
         app.dialogs.open = Some(d);

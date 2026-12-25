@@ -298,7 +298,7 @@ pub fn sample_strip(app: &mut SoundApp, ui: &mut Ui, tid: TrackId, ins: &Insert)
         && let (Some(id), Some(pos)) = (grabbed.as_deref(), resp.interact_pointer_pos())
     {
         let pct = (view[0] + (pos.x - r.min.x) / r.width().max(1.0) * view[1]).clamp(0.0, 100.0);
-        let _ = app.engine.execute_merged(
+        let _ = app.execute_merged(
             "mix.instrument_param",
             &json!({"track": tid.0, "param": id, "value": pct}),
             &format!("instrument_param:{}:{id}", tid.0),

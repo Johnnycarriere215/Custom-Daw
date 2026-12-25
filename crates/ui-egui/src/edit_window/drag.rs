@@ -106,9 +106,11 @@ pub(super) fn drive_drag(app: &mut SoundApp, ctx: &egui::Context) {
                     if to != *from {
                         let clear = json!({"track": track.0, "param": pid, "start": *from, "end": from.saturating_add(1)});
                         let _ = app.engine.execute_merged("automation.clear", &clear, &key);
+                        crate::collab_ui::share_guest_command(&app.collab, "automation.clear", &clear);
                     }
-                    let _ =
-                        app.engine.execute_merged("automation.set_point", &json!({"track": track.0, "param": pid, "at": to, "value": value}), &key);
+                    let point = json!({"track": track.0, "param": pid, "at": to, "value": value});
+                    let _ = app.engine.execute_merged("automation.set_point", &point, &key);
+                    crate::collab_ui::share_guest_command(&app.collab, "automation.set_point", &point);
                     *from = to;
                 }
             }

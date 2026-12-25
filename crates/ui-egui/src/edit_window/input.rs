@@ -342,7 +342,9 @@ fn drag_clip_gain(app: &mut SoundApp, ui: &mut Ui, c: &LaneCtx<'_>, resp: &egui:
         *pos = (anchor.1 + (anchor.0 - p.y) / CLIP_FADER_TRAVEL * scale).clamp(0.0, 1.0);
         let db = crate::widgets::clip_gain_from_pos(*pos);
         if s.find_clip(*clip).is_some_and(|(_, c)| (c.gain_db - db).abs() > 0.001) {
-            let _ = app.engine.execute_merged("clip.gain", &json!({"clips": [clip.0], "db": db}), &format!("clip_gain:{}", clip.0));
+            let gain = json!({"clips": [clip.0], "db": db});
+            let _ = app.engine.execute_merged("clip.gain", &gain, &format!("clip_gain:{}", clip.0));
+            crate::collab_ui::share_guest_command(&app.collab, "clip.gain", &gain);
         }
         ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
         clip_gain_popup(ui.ctx(), *fader_bottom, *pos);

@@ -70,11 +70,8 @@ fn output_window_contents(app: &mut SoundApp, ctx: &egui::Context) {
                                 let before = v;
                                 pan_knob(ui, 32.0, &mut v, &format!("{name} output pan {} (drag; double-click centres)", i + 1));
                                 if (v - before).abs() > f32::EPSILON {
-                                    let _ = app.engine.execute_merged(
-                                        "mix.pan",
-                                        &json!({"track": id.0, "pan": v, "index": i}),
-                                        &format!("pan:{}:{i}", id.0),
-                                    );
+                                    let _ =
+                                        app.execute_merged("mix.pan", &json!({"track": id.0, "pan": v, "index": i}), &format!("pan:{}:{i}", id.0));
                                 }
                                 let (pr, _) = ui.allocate_exact_size(vec2(32.0, 13.0), egui::Sense::hover());
                                 ui.painter().rect_filled(pr, 1.0, t.counter_bg);
@@ -92,11 +89,8 @@ fn output_window_contents(app: &mut SoundApp, ctx: &egui::Context) {
                                 );
                                 // The strip's merge key, so a typed value joins a running automation pass.
                                 if let Some(v) = typed {
-                                    let _ = app.engine.execute_merged(
-                                        "mix.pan",
-                                        &json!({"track": id.0, "pan": v, "index": i}),
-                                        &format!("pan:{}:{i}", id.0),
-                                    );
+                                    let _ =
+                                        app.execute_merged("mix.pan", &json!({"track": id.0, "pan": v, "index": i}), &format!("pan:{}:{i}", id.0));
                                 }
                             });
                         }
@@ -108,7 +102,7 @@ fn output_window_contents(app: &mut SoundApp, ctx: &egui::Context) {
                 if let Some(db) = fader(ui, fr, track.mixer.volume_db, ui.scope_id().with("output_fader"), &format!("{name} output level")) {
                     app.gesture = Some(crate::Gesture::Fader { track: id, start_db: track.mixer.volume_db });
                     // The strip's merge key: one undo step for a drag, whichever fader it uses.
-                    let _ = app.engine.execute_merged("mix.volume", &json!({"track": id.0, "db": db}), &format!("fader:{}", id.0));
+                    let _ = app.execute_merged("mix.volume", &json!({"track": id.0, "db": db}), &format!("fader:{}", id.0));
                 }
                 let (rr, _) = ui.allocate_exact_size(vec2(64.0, 15.0), egui::Sense::hover());
                 ui.painter().rect_filled(rr, 1.0, t.counter_bg);
@@ -125,7 +119,7 @@ fn output_window_contents(app: &mut SoundApp, ctx: &egui::Context) {
                     },
                 );
                 if let Some(db) = typed {
-                    let _ = app.engine.execute_merged("mix.volume", &json!({"track": id.0, "db": db}), &format!("fader:{}", id.0));
+                    let _ = app.execute_merged("mix.volume", &json!({"track": id.0, "db": db}), &format!("fader:{}", id.0));
                 }
             });
         });

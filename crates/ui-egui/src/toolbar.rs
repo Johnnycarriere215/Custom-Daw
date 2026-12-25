@@ -792,7 +792,7 @@ fn tempo_value(app: &mut SoundApp, ui: &mut Ui, right: f32, y: f32, bpm: f64) {
         let tick = s.tempo.samples_to_ticks(app.position(), s.sample_rate);
         let event = s.tempo.tempos().iter().rev().find(|e| e.tick <= tick).map_or(0, |e| e.tick);
         let at = s.tempo.tick_to_samples(event, s.sample_rate);
-        let _ = app.engine.execute_merged("event.tempo", &json!({"bpm": value, "at": at}), "toolbar_tempo");
+        let _ = app.execute_merged("event.tempo", &json!({"bpm": value, "at": at}), "toolbar_tempo");
     }
     if resp.drag_stopped() || resp.lost_focus() {
         app.engine.end_merge();

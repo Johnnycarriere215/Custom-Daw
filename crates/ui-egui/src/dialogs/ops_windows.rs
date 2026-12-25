@@ -316,7 +316,7 @@ fn rtp(app: &mut SoundApp, ctx: &egui::Context) {
                 ui.add(egui::Slider::new(&mut app.ops.rtp_duration, 1.0..=400.0).text(crate::localization::text("Duration %"))).changed();
             changed.delay = ui.add(egui::Slider::new(&mut app.ops.rtp_delay, -960..=960).text(crate::localization::text("Delay (ticks)"))).changed();
             if let Some(p) = rtp_params(changed, &app.ops) {
-                let _ = app.engine.execute_merged("event.midi_rtp", &p, "rtp");
+                let _ = app.execute_merged("event.midi_rtp", &p, "rtp");
             }
             ui.horizontal(|ui| {
                 if ui.button(crate::localization::text("Write to Notes")).clicked() {

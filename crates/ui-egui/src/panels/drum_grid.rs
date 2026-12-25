@@ -74,7 +74,7 @@ fn paint_hit(app: &mut SoundApp, track: TrackId, clip: ClipId, pitch: u8, step: 
         hit_at(&sequence.notes, pitch, step, step_ticks)
     };
     let run = |app: &mut SoundApp, id: &str, p: serde_json::Value| match merge {
-        Some(key) => app.engine.execute_merged(id, &p, key).is_ok(),
+        Some(key) => app.execute_merged(id, &p, key).is_ok(),
         None => app.run(id, p).is_ok(),
     };
     match (adding, hit) {

@@ -63,6 +63,18 @@ impl SoundApp {
         }
     }
 
+    /// Run an edit that coalesces into one undo step while its gesture key is held. A guest
+    /// shares the edit with the host after every change, so a drag in the mixer, a fader or a
+    /// clip effect is seen by everyone. Other commands that keep the view local use
+    /// [`Self::run`].
+    pub fn execute_merged(&mut self, id: &str, params: &Value, key: &str) -> Result<Value, String> {
+        let result = self.engine.execute_merged(id, params, key).map_err(|e| e.to_string());
+        if result.is_ok() {
+            self.share_guest_command(id, params);
+        }
+        result
+    }
+
     /// A zoom from a key, menu or button keeps what the user is looking at in the middle of the
     /// timeline. Without a pixel the engine anchors on the edit cursor and can jump the view to it,
     /// which loses the take the user scrolled to; scripts that pass `engine.execute` are unchanged.

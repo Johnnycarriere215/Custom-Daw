@@ -350,7 +350,10 @@ very welcome, in the issues or on Discord.
 | arm64 (Snapdragon and other ARM PCs) | `soundcraft-<ver>-windows-arm64.msi` | `soundcraft-<ver>-windows-arm64-portable.zip` |
 | x86 (32-bit) | `soundcraft-<ver>-windows-x86.msi` | `soundcraft-<ver>-windows-x86-portable.zip` |
 
-Installers and executables are code-signed.
+Code signing is optional. Releases built without signing secrets are unsigned: Windows
+SmartScreen shows a warning when you run the MSI or portable EXE (choose **More info › Run
+anyway**), and macOS builds are ad-hoc signed only, so Gatekeeper asks you to right-click the app
+and choose **Open**. Check `SHA256SUMS.txt` to verify a download.
 
 **If the app doesn't open on Windows:** the desktop app initializes only DirectX 12 by default.
 Letting wgpu also create an OpenGL instance can crash some graphics drivers (AMD's

@@ -264,6 +264,10 @@ fn main() -> eframe::Result {
             let mut app = SoundApp::new(engine, player, services());
             app.set_system_fonts(env.system_fonts());
             app.autosave_dir = env.config_dir.as_ref().map(|d| d.join("Autosave"));
+            // Demo and explicit file launches must not replace their session with a saved collab room.
+            if demo || !files.is_empty() {
+                app.collab.auto_resume = false;
+            }
             app.leftovers = app.autosave_dir.as_deref().map(soundcraft_engine::autosave::leftovers).unwrap_or_default();
             app.preset_dir = env.config_dir.as_ref().map(|d| d.join("Presets"));
             // One sound library for every session the app opens.

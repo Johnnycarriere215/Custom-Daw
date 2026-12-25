@@ -53,8 +53,14 @@ impl SoundApp {
             // A state read while a knob is dragged (or a pass recorded) joins that gesture, so it
             // stays one undo step.
             let stored = match self.engine.merge_key().map(str::to_string) {
-                Some(key) => self.engine.execute_merged("mix.insert_state", &params, &key),
-                None => self.engine.execute("mix.insert_state", &params),
+                Some(key) => self.execute_merged("mix.insert_state", &params, &key),
+                None => {
+                    let stored = self.engine.execute("mix.insert_state", &params).map_err(|e| e.to_string());
+                    if stored.is_ok() {
+                        self.share_guest_command("mix.insert_state", &params);
+                    }
+                    stored
+                }
             };
             if let Err(e) = stored {
                 log::warn!("storing plugin state: {e}");
@@ -122,7 +128,7 @@ impl SoundApp {
                 continue;
             }
             let key = format!("param:{}:{slot}:{param}", t.0);
-            let _ = self.engine.execute_merged("mix.insert_param", &json!({"track": t.0, "slot": slot, "param": param, "value": value}), &key);
+            let _ = self.execute_merged("mix.insert_param", &json!({"track": t.0, "slot": slot, "param": param, "value": value}), &key);
         }
         self.store_plugin_states(states);
     }

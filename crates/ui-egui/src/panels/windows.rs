@@ -266,7 +266,7 @@ fn event_list(app: &mut SoundApp, ctx: &egui::Context) {
                     ui.label(soundcraft_midi::note_name(n.pitch));
                     let mut v = i64::from(n.velocity);
                     if ui.add(egui::DragValue::new(&mut v).range(1..=127)).accessible_name(crate::localization::text("Note velocity")).changed() {
-                        let _ = app.engine.execute("midi.note_edit", &json!({"clip": cid.0, "index": i, "velocity": v}));
+                        let _ = app.run("midi.note_edit", json!({"clip": cid.0, "index": i, "velocity": v}));
                     }
                     ui.label(n.length.to_string());
                     if crate::widgets::close_button(ui, "Delete note").clicked() {
@@ -941,11 +941,7 @@ pub fn clip_effects(app: &mut SoundApp, ctx: &egui::Context) {
                         if (v - before).abs() > f32::EPSILON {
                             let mut m = serde_json::Map::new();
                             m.insert(key.clone(), json!(v));
-                            let _ = app.engine.execute_merged(
-                                "clip.effects_set",
-                                &json!({"clips": [cid.0], "params": m}),
-                                &format!("cfx:{}:{key}", cid.0),
-                            );
+                            let _ = app.execute_merged("clip.effects_set", &json!({"clips": [cid.0], "params": m}), &format!("cfx:{}:{key}", cid.0));
                         }
                     }
                 }
@@ -959,8 +955,7 @@ pub fn clip_effects(app: &mut SoundApp, ctx: &egui::Context) {
                 .show(ui);
             g = wide as f32;
             if (g - before).abs() > f32::EPSILON {
-                let _ =
-                    app.engine.execute_merged("clip.effects_set", &json!({"clips": [cid.0], "params": {"gain": g}}), &format!("cfx:{}:gain", cid.0));
+                let _ = app.execute_merged("clip.effects_set", &json!({"clips": [cid.0], "params": {"gain": g}}), &format!("cfx:{}:gain", cid.0));
             }
         });
     });

@@ -499,10 +499,28 @@ allows it, and fall back to a public relay when it does not.
   player is silenced during the session so the same audio is not heard twice.
 - **Chat**: the **Chat** box in the same window sends short messages to everyone. The join code
   is also shown in the window while you host.
-- **Leave**: **Leave Session** ends hosting or disconnects the guest. The host keeps its session.
+- **Saving and ending the session**: closing a session opens a pop-up. Click **Save this session**
+  to keep it for later, or **End Session** / **Leave without saving** to discard it; **Cancel**
+  stays in the session.
+  - On the host, **Save this session** stores a copy of the song and the room's access in the
+    app's `Collab` folder. The host's **End Session** without saving deletes that saved room: guests
+    are disconnected and the join code stops working, so nobody can join that session again. The
+    song open on the host's computer is not deleted; only the shared access is gone.
+  - On the host, a saved session stays reachable with the same join code while the host computer
+    is on. If the host goes offline, guests lose the connection; when SoundCraft starts again the
+    saved room resumes automatically, loads the saved song and hosts with the same room identity,
+    so guests can reconnect with the same code. A normal **Quit** while hosting also asks to save
+    the session first. Demo and file launches do not replace the opened song with a saved room.
+  - On a guest, **Save this session** saves a local copy of the song first and then disconnects;
+    **Leave without saving** disconnects at once. The host's session stays available for others.
+  - **Chat is always deleted**: chat messages are never saved with a session and are cleared on
+    every way out of a session, whether you save or not.
 - **Scripting**: the same actions are commands: `collab.host`, `collab.join` (`{"code": "SC1:…"}`),
-  `collab.leave`, `collab.status` (`{"role", "code", "host", "peers", "status", "audio", "chat"}`)
-  and `collab.chat` (`{"text": "…"}`). The collaboration window is `window.collaboration`.
+  `collab.leave` (on the host `{"save": true}` saves the room before ending; the default or
+  `{"save": false}` deletes the saved room and revokes the code), `collab.status` (`{"role", "code",
+  "host", "peers", "status", "audio", "chat"}`) and `collab.chat` (`{"text": "…"}`). The
+  collaboration window is `window.collaboration`. Programmatic `collab.leave` and `app.quit` do not
+  open dialogs.
 
 Guests can edit tracks, clips, MIDI, events, automation, markers, the mixer and the transport, but
 they cannot run the host's session, file or app commands (saving, opening, quitting and so on).

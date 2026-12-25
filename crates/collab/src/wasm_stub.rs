@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel, sync_channel};
 
+use crate::HostIdentity;
 pub const PROTOCOL_VERSION: u32 = 1;
 
 #[derive(Debug)]
@@ -42,6 +43,14 @@ pub struct NetSession {
 
 impl NetSession {
     pub fn send(&self, _cmd: Cmd) {}
+}
+
+pub fn new_host_identity() -> HostIdentity {
+    HostIdentity { token: String::new(), secret: String::new() }
+}
+
+pub fn start_host_with_identity(name: String, revision: u64, session: String, _identity: HostIdentity) -> NetSession {
+    start_host(name, revision, session)
 }
 
 pub fn start_host(_name: String, _revision: u64, _session: String) -> NetSession {

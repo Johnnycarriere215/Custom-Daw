@@ -3,6 +3,21 @@ use super::{Dialog, SoundApp, Value, json};
 /// When `id` would close a session with unsaved changes, ask first; true when the question is
 /// open instead. A take in progress is stopped first, so it counts as a change.
 pub fn ask_to_save(app: &mut SoundApp, id: &str, params: &Value) -> bool {
+    if id == "collab.leave" {
+        if let Some(role) = app.collab.role {
+            let hosting = role == crate::collab_ui::CollabRole::Host;
+            app.dialogs.set(Dialog::CollabClose { hosting, then: None });
+            return true;
+        }
+        return false;
+    }
+    if id == "app.quit"
+        && let Some(role) = app.collab.role
+    {
+        let hosting = role == crate::collab_ui::CollabRole::Host;
+        app.dialogs.set(Dialog::CollabClose { hosting, then: Some(("app.quit".into(), json!({}))) });
+        return true;
+    }
     if !matches!(id, "session.new" | "session.open" | "session.close" | "session.revert" | "app.quit" | OPEN_PENDING)
         || soundcraft_engine::find_command(id).is_some_and(|c| (c.enabled)(&app.engine).is_err())
     {

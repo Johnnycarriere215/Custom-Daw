@@ -16,12 +16,12 @@
 mod native;
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use native::{Cmd, Event, NetSession, PROTOCOL_VERSION, start_guest, start_host};
+pub use native::{Cmd, Event, NetSession, PROTOCOL_VERSION, new_host_identity, start_guest, start_host, start_host_with_identity};
 
 #[cfg(target_arch = "wasm32")]
 mod wasm_stub;
 #[cfg(target_arch = "wasm32")]
-pub use wasm_stub::{Cmd, Event, NetSession, PROTOCOL_VERSION, start_guest, start_host};
+pub use wasm_stub::{Cmd, Event, NetSession, PROTOCOL_VERSION, new_host_identity, start_guest, start_host, start_host_with_identity};
 
 /// The most bytes one JSON frame may hold. Plugin states travel base64-encoded inside a session
 /// snapshot, so this allows the same 64 MiB plugin state the control channel allows plus room
@@ -36,6 +36,15 @@ pub const MAX_CHAT_BYTES: usize = 4096;
 
 /// The prefix of a join code.
 pub const CODE_PREFIX: &str = "SC1";
+
+/// The host's long-lived room identity: the join token and the endpoint secret key (hex).
+/// Keeping it lets a saved session resume later with the same endpoint and token, so guests
+/// can reach the same room again while the host is online.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct HostIdentity {
+    pub token: String,
+    pub secret: String,
+}
 
 /// A parsed join code: the random room token and the host's endpoint ticket.
 #[derive(Debug, Clone, PartialEq, Eq)]

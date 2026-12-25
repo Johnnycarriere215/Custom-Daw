@@ -630,7 +630,7 @@ fn velocity_lane(app: &mut SoundApp, ui: &mut Ui, g: &Roll<'_>, cid: ClipId, bas
             && (g.x_of(n.start) - p.x).abs() < 8.0
         {
             let v = (((vel.max.y - 2.0 - p.y) / (vel.height() - 4.0)) * 127.0).round().clamp(1.0, 127.0) as i64;
-            let _ = app.engine.execute_merged("midi.note_edit", &json!({"clip": cid.0, "index": i, "velocity": v}), &format!("vel:{}", cid.0));
+            let _ = app.execute_merged("midi.note_edit", &json!({"clip": cid.0, "index": i, "velocity": v}), &format!("vel:{}", cid.0));
         }
         return;
     };
@@ -660,11 +660,7 @@ fn controller_lane(app: &mut SoundApp, ui: &mut Ui, g: &Roll<'_>, cid: ClipId, c
     {
         let value = (((vel.max.y - 2.0 - p.y) / (vel.height() - 4.0)) * 127.0).round().clamp(0.0, 127.0) as i64;
         let tick = g.snap((p.x - vel.min.x) / g.px_per_tick).max(0);
-        let _ = app.engine.execute_merged(
-            "midi.cc_set",
-            &json!({"clip": cid.0, "cc": cc, "tick": tick, "value": value}),
-            &format!("cc:{}:{}", cid.0, cc),
-        );
+        let _ = app.execute_merged("midi.cc_set", &json!({"clip": cid.0, "cc": cc, "tick": tick, "value": value}), &format!("cc:{}:{}", cid.0, cc));
     }
     if resp.secondary_clicked()
         && let Some(p) = resp.interact_pointer_pos()

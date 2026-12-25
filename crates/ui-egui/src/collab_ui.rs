@@ -8,8 +8,9 @@
 
 use crate::SoundApp;
 use egui::TextEdit;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use soundcraft_collab::{Cmd, Event, NetSession, start_guest, start_host};
+use soundcraft_collab::{Cmd, Event, HostIdentity, NetSession, new_host_identity, start_guest, start_host_with_identity};
 use soundcraft_model::Session;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
@@ -37,6 +38,16 @@ pub struct CollabUi {
     pub chat_input: String,
     pub audio_active: bool,
     last_audio_at: f64,
+    /// Host: the room identity kept in the saved room, so a resumed session gets the same
+    /// endpoint and token.
+    host_identity: Option<HostIdentity>,
+    /// Whether the saved host room was already checked for resuming on this run.
+    room_checked: bool,
+    /// Resume a saved host room on the first frame (off for demo or file launches).
+    pub auto_resume: bool,
+    /// Revision and time of the last room snapshot copy.
+    room_saved_rev: u64,
+    room_saved_at: f64,
     session: Option<NetSession>,
     /// Guest: incoming audio chunks from the session's audio receiver.
     audio_rx: Option<Receiver<(Vec<i16>, u32)>>,
@@ -65,6 +76,11 @@ impl Default for CollabUi {
             chat_input: String::new(),
             audio_active: false,
             last_audio_at: f64::NEG_INFINITY,
+            host_identity: None,
+            room_checked: false,
+            auto_resume: true,
+            room_saved_rev: 0,
+            room_saved_at: 0.0,
             session: None,
             audio_rx: None,
             remote_audio: None,
@@ -86,6 +102,70 @@ fn cache_dir(app: &SoundApp) -> PathBuf {
         return parent.join("Collab");
     }
     std::env::temp_dir().join("soundcraft-collab")
+}
+
+const ROOM_FILE: &str = "host-room.json";
+const ROOM_SESSION: &str = "Session.scraft";
+
+/// The saved host room: access identity, last join code, and the session snapshot. Chat is never
+/// part of it.
+#[derive(Serialize, Deserialize)]
+struct SavedRoom {
+    version: u32,
+    token: String,
+    secret: String,
+    host_name: String,
+    code: String,
+    session_file: String,
+}
+
+/// The folder holding a saved host room, or `None` when the app has no settings folder (test runs
+/// without preferences keep their rooms in memory only).
+fn room_dir(app: &SoundApp) -> Option<PathBuf> {
+    Some(app.autosave_dir.as_ref()?.parent()?.join("Collab").join("room"))
+}
+
+/// Write the saved room record and (when `refresh_snapshot` is set, or no snapshot exists yet) a
+/// copy of the current session and its audio into the room folder.
+fn save_room(app: &SoundApp, refresh_snapshot: bool) -> Result<(), String> {
+    let Some(dir) = room_dir(app) else { return Ok(()) };
+    let Some(identity) = &app.collab.host_identity else { return Err("the session has no room identity".into()) };
+    std::fs::create_dir_all(&dir).map_err(|e| format!("could not create the session folder: {e}"))?;
+    let session_path = dir.join(ROOM_SESSION);
+    if refresh_snapshot || !session_path.is_file() {
+        let path = session_path.to_str().ok_or("the session folder path is not valid Unicode")?;
+        soundcraft_engine::io::save_session_copy(&app.engine, path).map_err(|e| format!("could not save the session: {e}"))?;
+    }
+    let room = SavedRoom {
+        version: 1,
+        token: identity.token.clone(),
+        secret: identity.secret.clone(),
+        host_name: app.collab.host_name.clone(),
+        code: app.collab.host_code.clone(),
+        session_file: ROOM_SESSION.into(),
+    };
+    let bytes = serde_json::to_vec_pretty(&room).map_err(|e| format!("could not write the session record: {e}"))?;
+    let tmp = dir.join("host-room.tmp");
+    std::fs::write(&tmp, bytes).map_err(|e| format!("could not write the session record: {e}"))?;
+    std::fs::rename(&tmp, dir.join(ROOM_FILE)).map_err(|e| format!("could not write the session record: {e}"))?;
+    Ok(())
+}
+
+fn read_saved_room(app: &SoundApp) -> Option<SavedRoom> {
+    let path = room_dir(app)?.join(ROOM_FILE);
+    let bytes = std::fs::read(path).ok()?;
+    let room: SavedRoom = serde_json::from_slice(&bytes).ok()?;
+    (room.version == 1 && !room.token.is_empty() && !room.secret.is_empty()).then_some(room)
+}
+
+/// Delete the saved room: its join code stops working and it will not resume later.
+fn discard_room(app: &SoundApp) {
+    if let Some(dir) = room_dir(app)
+        && let Err(e) = std::fs::remove_dir_all(&dir)
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        log::warn!("collab: could not delete the saved room: {e}");
+    }
 }
 
 fn path_hash(s: &str) -> u64 {
@@ -167,17 +247,74 @@ fn cleanup(app: &mut SoundApp) {
     app.collab.files.clear();
     app.collab.latest_state = None;
     app.collab.host_code.clear();
+    app.collab.host_identity = None;
     app.collab.audio_active = false;
     app.collab.last_audio_at = f64::NEG_INFINITY;
     app.collab.tap = None;
+    // Chat is never kept: it is deleted on every way out of a session, saved or not.
+    app.collab.chat.clear();
+    app.collab.chat_input.clear();
 }
 
-fn leave(app: &mut SoundApp) {
+/// Leave the current session. On the host, `save` keeps the room and its session snapshot so the
+/// same join code works again later; without it the saved room is deleted and the code revoked.
+/// Leaving a guest copy only closes this machine's connection. Chat is always cleared.
+fn leave(app: &mut SoundApp, save: bool) -> Result<(), String> {
+    let host = app.collab.role == Some(CollabRole::Host);
+    if host && save {
+        save_room(app, true)?;
+    }
+    if host && !save {
+        discard_room(app);
+    }
     if let Some(sess) = &app.collab.session {
         sess.send(Cmd::Shutdown);
     }
     cleanup(app);
-    app.collab.status = "Left the collaboration session".into();
+    app.collab.status = if host {
+        if save {
+            crate::localization::text("Session saved. It will reopen with the same join code.").into()
+        } else {
+            crate::localization::text("Session ended. The join code no longer works.").into()
+        }
+    } else {
+        crate::localization::text("Left the collaboration session").into()
+    };
+    Ok(())
+}
+
+/// Resume the saved host room on startup: load its session snapshot, then host again with the
+/// saved identity. Returns true when hosting started.
+pub fn resume_saved_room(app: &mut SoundApp) -> bool {
+    if app.collab.session.is_some() || app.collab.role.is_some() {
+        return false;
+    }
+    let Some(dir) = room_dir(app) else { return false };
+    let Some(room) = read_saved_room(app) else { return false };
+    let session_path = dir.join(&room.session_file);
+    if session_path.is_file() {
+        match soundcraft_engine::io::open_session(&mut app.engine, &session_path) {
+            Ok(_) => {
+                app.engine.path = None;
+                app.document_replaced();
+            }
+            Err(e) => {
+                log::warn!("collab: could not restore the saved session: {e}");
+                app.collab.status = crate::localized_format!("Could not restore the saved session: {e}", e = e);
+                return false;
+            }
+        }
+    }
+    app.collab.host_name = if room.host_name.trim().is_empty() { "Host".into() } else { room.host_name };
+    app.collab.host_identity = Some(HostIdentity { token: room.token, secret: room.secret });
+    app.collab.room_saved_rev = app.engine.revision;
+    app.collab.room_saved_at = app.uptime;
+    if let Err(e) = host(app, &json!({"name": app.collab.host_name})) {
+        app.collab.status = e;
+        return false;
+    }
+    app.collab.status = crate::localization::text("Resumed the saved session").into();
+    true
 }
 
 fn host(app: &mut SoundApp, p: &Value) -> Result<Value, String> {
@@ -197,7 +334,9 @@ fn host(app: &mut SoundApp, p: &Value) -> Result<Value, String> {
         player.set_output_tap(Some(std::sync::Arc::clone(&tap)));
         player.set_muted(false);
     }
-    let sess = start_host(app.collab.host_name.clone(), rev, json);
+    let identity = app.collab.host_identity.clone().unwrap_or_else(new_host_identity);
+    app.collab.host_identity = Some(identity.clone());
+    let sess = start_host_with_identity(app.collab.host_name.clone(), rev, json, identity);
     sess.send(Cmd::SetFiles { files });
     sess.send(Cmd::SetAudioTap { tap: Some(tap.clone()) });
     app.collab.tap = Some(tap);
@@ -209,6 +348,8 @@ fn host(app: &mut SoundApp, p: &Value) -> Result<Value, String> {
     app.collab.last_sent_rev = 0;
     app.collab.last_broadcast_at = f64::NEG_INFINITY;
     app.collab.last_sources_sig = sources_signature(app.engine.session());
+    app.collab.room_saved_rev = 0;
+    app.collab.room_saved_at = 0.0;
     app.ui.show_collaboration = true;
     Ok(json!({"hosting": true, "name": app.collab.host_name}))
 }
@@ -291,8 +432,8 @@ pub fn command(app: &mut SoundApp, id: &str, p: &Value) -> Option<Result<Value, 
         "collab.host" => Some(host(app, p)),
         "collab.join" => Some(join(app, p)),
         "collab.leave" => {
-            leave(app);
-            Some(Ok(json!({})))
+            let save = p.get("save").and_then(Value::as_bool).unwrap_or(false);
+            Some(leave(app, save).map(|()| json!({})))
         }
         "collab.status" => Some(Ok(status(app))),
         "collab.chat" => Some(chat(app, p)),
@@ -336,18 +477,25 @@ fn should_share_from_guest(id: &str) -> bool {
     guest_command_allowed(id)
 }
 
+/// Called after a command ran on a guest: send the edit to the host so everyone sees it.
+/// Takes `CollabUi` directly so a gesture that already borrows another field of `SoundApp` can
+/// still share its edit.
+pub(crate) fn share_guest_command(collab: &CollabUi, id: &str, params: &Value) {
+    if collab.role != Some(CollabRole::Guest) {
+        return;
+    }
+    if !should_share_from_guest(id) {
+        return;
+    }
+    if let Some(sess) = &collab.session {
+        sess.send(Cmd::SendCommand { id: id.to_string(), params: params.clone() });
+    }
+}
+
 impl SoundApp {
     /// Called after a command ran on a guest: send the edit to the host so everyone sees it.
     pub(crate) fn share_guest_command(&self, id: &str, params: &Value) {
-        if self.collab.role != Some(CollabRole::Guest) {
-            return;
-        }
-        if !should_share_from_guest(id) {
-            return;
-        }
-        if let Some(sess) = &self.collab.session {
-            sess.send(Cmd::SendCommand { id: id.to_string(), params: params.clone() });
-        }
+        share_guest_command(&self.collab, id, params);
     }
 }
 
@@ -375,6 +523,12 @@ fn apply_guest_state(app: &mut SoundApp, revision: u64, json: &str, sess: &NetSe
 
 /// Per-frame collaboration work: receive events, apply state, broadcast host changes, poll audio.
 pub fn tick(app: &mut SoundApp, ctx: &egui::Context) {
+    if !app.collab.room_checked {
+        app.collab.room_checked = true;
+        if app.collab.auto_resume && app.collab.role.is_none() && app.engine.path.is_none() {
+            resume_saved_room(app);
+        }
+    }
     let Some(sess) = app.collab.session.take() else { return };
     let mut keep = true;
     let role = app.collab.role;
@@ -382,12 +536,18 @@ pub fn tick(app: &mut SoundApp, ctx: &egui::Context) {
         match ev {
             Event::HostReady { code } => {
                 app.collab.host_code = code;
-                app.collab.status = "Hosting. Share the join code with your friends.".into();
+                app.collab.status = crate::localization::text("Hosting. Share the join code with your friends.").into();
                 if let Ok(json) = app.engine.session().to_json() {
                     sess.send(Cmd::UpdateState { revision: app.engine.revision, session: json });
                     app.collab.last_sent_rev = app.engine.revision;
                     app.collab.last_broadcast_at = app.uptime;
                 }
+                // Keep a saved room from the start, so a crash or power loss can resume it.
+                if let Err(e) = save_room(app, true) {
+                    log::warn!("collab: saved room: {e}");
+                }
+                app.collab.room_saved_rev = app.engine.revision;
+                app.collab.room_saved_at = app.uptime;
             }
             Event::PeerJoined { name, .. } => {
                 app.collab.status = format!("{name} joined");
@@ -455,6 +615,17 @@ pub fn tick(app: &mut SoundApp, ctx: &egui::Context) {
     }
     if keep {
         if role == Some(CollabRole::Host) {
+            // Refresh the saved snapshot every ten seconds while edits keep coming in.
+            let rev = app.engine.revision;
+            if rev != app.collab.room_saved_rev && app.uptime - app.collab.room_saved_at >= 10.0 {
+                match save_room(app, true) {
+                    Ok(()) => {
+                        app.collab.room_saved_rev = rev;
+                        app.collab.room_saved_at = app.uptime;
+                    }
+                    Err(e) => log::warn!("collab: saved room: {e}"),
+                }
+            }
             // Announce changed audio sources before a document that refers to them.
             let sig = sources_signature(app.engine.session());
             if sig != app.collab.last_sources_sig {
@@ -540,8 +711,10 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
                 }
             });
             ui.separator();
-            if ui.button(crate::localization::text("Leave Session")).clicked() {
-                leave(app);
+            let hosting = app.collab.role == Some(CollabRole::Host);
+            let label = if hosting { crate::localization::text("End Session") } else { crate::localization::text("Leave Session") };
+            if ui.button(label).clicked() {
+                app.dialogs.set(crate::dialogs::Dialog::CollabClose { hosting, then: None });
             }
         }
     });
