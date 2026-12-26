@@ -320,14 +320,29 @@ fn install_kind(exe: &Path) -> PackageKind {
     }
     #[cfg(target_os = "linux")]
     {
-        let _ = exe;
-        if std::env::var_os("APPIMAGE").is_some_and(|v| !v.is_empty()) { PackageKind::AppImage } else { PackageKind::TarGz }
+        if appimage_path(exe).is_some() { PackageKind::AppImage } else { PackageKind::TarGz }
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = exe;
         PackageKind::TarGz
     }
+}
+
+/// The AppImage file this program runs from, if it runs from one. `APPIMAGE` alone is not enough:
+/// a parent AppImage (such as a launcher) sets it for every child process it starts, so the
+/// program's own path must also sit inside `APPDIR`, and the file must carry our app's name.
+#[cfg(target_os = "linux")]
+fn appimage_path(exe: &Path) -> Option<PathBuf> {
+    appimage_for(exe, std::env::var_os("APPDIR").as_deref(), std::env::var_os("APPIMAGE").as_deref())
+}
+
+#[cfg(target_os = "linux")]
+fn appimage_for(exe: &Path, appdir: Option<&std::ffi::OsStr>, appimage: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
+    let appdir = Path::new(appdir?);
+    let image = PathBuf::from(appimage?);
+    let own_name = image.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.to_ascii_lowercase().starts_with(crate::UPDATE_APP.id));
+    (own_name && appdir.is_dir() && exe.starts_with(appdir) && image.is_file()).then_some(image)
 }
 
 #[cfg(windows)]
@@ -379,7 +394,7 @@ fn install_release(release: &Release, progress: &mut dyn FnMut(u64, u64), instal
 fn install_download(download: &Path, exe: &Path, kind: PackageKind) -> Result<(), String> {
     let target = match kind {
         PackageKind::AppImage => {
-            let image = std::env::var_os("APPIMAGE").map(PathBuf::from).ok_or("The AppImage path is unknown.")?;
+            let image = appimage_path(exe).ok_or("The AppImage path is unknown.")?;
             let staged = stage_file(download, &image, 0o755)?;
             std::fs::rename(&staged, &image).map_err(|e| {
                 let _ = std::fs::remove_file(&staged);
@@ -667,6 +682,23 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         assert_eq!(app.updates_rt.phase, Phase::Failed("offline".into()));
+    }
+
+    #[test]
+    fn a_parent_appimages_variables_do_not_make_this_copy_an_appimage() {
+        let dir = std::env::temp_dir().join(format!("soundcraft-appimage-test-{}", std::process::id()));
+        let appdir = dir.join("mount");
+        std::fs::create_dir_all(&appdir).unwrap();
+        let inside = appdir.join("usr/bin/soundcraft");
+        let outside = dir.join("bin/soundcraft");
+        let other = dir.join("Freebuff.AppImage");
+        let own = dir.join("soundcraft-0.22.0-linux-x86_64.AppImage");
+        std::fs::write(&other, b"x").unwrap();
+        std::fs::write(&own, b"x").unwrap();
+        assert_eq!(appimage_for(&inside, Some(appdir.as_os_str()), Some(own.as_os_str())), Some(own.clone()));
+        assert_eq!(appimage_for(&outside, Some(appdir.as_os_str()), Some(own.as_os_str())), None, "our program is not inside that mount");
+        assert_eq!(appimage_for(&outside, Some(appdir.as_os_str()), Some(other.as_os_str())), None, "a parent AppImage is not ours");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
