@@ -5,6 +5,7 @@
 .DESCRIPTION
   Produces, in $env:DIST (default: dist/release):
     soundcraft-<version>-windows-<arch>.msi            per-machine installer (WiX v5)
+    soundcraft-<version>-windows-<arch>-setup.exe      one-file per-account installer (no admin)
     soundcraft-<version>-windows-<arch>-portable.zip   soundcraft.exe + soundcraft-cli.exe
 
   The binaries link the C runtime statically (+crt-static), so neither the MSI nor the portable
@@ -77,7 +78,7 @@ function Get-PeHeader([string] $Path) {
   return @{ Machine = [BitConverter]::ToUInt16($bytes, $pe + 4); Subsystem = [BitConverter]::ToUInt16($bytes, $pe + 0x5C) }
 }
 $Machine = switch ($Arch) { 'x64' { 0x8664 } 'x86' { 0x14C } 'arm64' { 0xAA64 } }
-foreach ($check in @(@('soundcraft.exe', 2), @('soundcraft-cli.exe', 3))) {
+foreach ($check in @(@('soundcraft.exe', 2), @('soundcraft-cli.exe', 3), @('soundcraft-setup.exe', 2))) {
   $h = Get-PeHeader (Join-Path $Bin $check[0])
   if ($h.Machine -ne $Machine) { throw "$($check[0]) is for machine 0x$('{0:X}' -f $h.Machine), expected 0x$('{0:X}' -f $Machine) ($Arch)" }
   if ($h.Subsystem -ne $check[1]) { throw "$($check[0]) has PE subsystem $($h.Subsystem), expected $($check[1])" }
@@ -122,6 +123,27 @@ $Zip = Join-Path $Dist "soundcraft-$Version-windows-$Arch-portable.zip"
 Remove-Item -Force $Zip -ErrorAction SilentlyContinue
 Compress-Archive -Path $Portable -DestinationPath $Zip
 
+# ---- setup exe ---------------------------------------------------------------------------------
+# The one-file installer embeds a payload zip (same files as the portable zip, without
+# portable.txt so an installed copy keeps its settings under %APPDATA%). See apps/setup.
+$Payload = Join-Path $TargetDir "windows-package\$Arch-payload"
+Remove-Item -Recurse -Force $Payload -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force -Path $Payload | Out-Null
+Copy-Item (Join-Path $Stage '*.exe') $Payload
+foreach ($f in 'README.md', 'LICENSE', 'LICENSE-MIT', 'LICENSE-APACHE', 'NOTICE', 'ATTRIBUTION.md') {
+  $p = Join-Path $Root $f
+  if (Test-Path $p) { Copy-Item $p $Payload }
+}
+$PayloadZip = Join-Path $TargetDir "windows-package\$Arch-payload.zip"
+Remove-Item -Force $PayloadZip -ErrorAction SilentlyContinue
+Compress-Archive -Path (Join-Path $Payload '*') -DestinationPath $PayloadZip
+$env:SOUNDCRAFT_WINDOWS_ZIP = $PayloadZip
+$env:SOUNDCRAFT_REQUIRE_WINRES = '1'
+Invoke-Native "cargo build soundcraft-setup ($Target)" { cargo build --release --locked -p soundcraft-setup --features installer --target $Target }
+$Setup = Join-Path $Dist "soundcraft-$Version-windows-$Arch-setup.exe"
+Copy-Item (Join-Path $Bin 'soundcraft-setup.exe') $Setup -Force
+& (Join-Path $PSScriptRoot 'sign.ps1') $Setup
+
 # Smoke-test the CLI when this machine can run it. An ARM64 build made on an x64 runner can't run
 # here; .github/workflows/windows-arm64.yml installs and runs it on ARM64 instead.
 $HostArch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
@@ -130,4 +152,4 @@ if ($Arch -ne 'arm64' -or $HostArch -eq 'arm64') {
 } else {
   Write-Output "skipping soundcraft-cli --version: an $Arch build doesn't run on this $HostArch machine"
 }
-Get-Item $Msi, $Zip | Format-Table Name, Length
+Get-Item $Msi, $Zip, $Setup | Format-Table Name, Length

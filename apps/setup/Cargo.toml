@@ -1,0 +1,33 @@
+[package]
+name = "soundcraft-setup"
+description = "SoundCraft Windows installer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+# The installer binary is built only when packaging; point SOUNDCRAFT_WINDOWS_ZIP at the payload zip
+# (packaging/windows/setup.sh does this).
+installer = []
+
+[[bin]]
+name = "soundcraft-setup"
+path = "src/main.rs"
+required-features = ["installer"]
+
+[dependencies]
+eframe = { workspace = true, features = ["default_fonts", "wgpu"] }
+egui = { workspace = true, features = ["default_fonts"] }
+image.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Only so the installer window also builds on Linux for checks and screenshots; the installer
+# itself installs on Windows.
+winit = { version = "0.30", default-features = false, features = ["x11", "wayland"] }
+
+[build-dependencies]
+winresource = "0.1"

@@ -36,7 +36,13 @@ reconciled before publication. Nothing here changes macOS/Linux native packaging
 
 ## Installing from a release
 
-Releases carry the portable zip that `package.ps1` builds from source. From any PowerShell window
+Releases carry `soundcraft-<version>-windows-x64-setup.exe`, one file that installs SoundCraft for
+the current account under `%LOCALAPPDATA%\Programs\ArtCraft\SoundCraft` with Start menu and desktop
+shortcuts, `.scraft` and "Open with" registration, an Uninstall entry in Windows Settings and an
+optional launch at the end. It needs no administrator rights and is built from `apps/setup`
+(`packaging/windows/setup.sh` cross-builds it on Linux; `package.ps1` builds it on Windows).
+
+Releases also carry the portable zip that `package.ps1` builds from source. From any PowerShell window
 (with the GitHub CLI signed in, since the repository is private):
 
 ```powershell

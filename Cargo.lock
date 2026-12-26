@@ -6673,6 +6673,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "soundcraft-setup"
+version = "0.22.0"
+dependencies = [
+ "eframe",
+ "egui",
+ "image",
+ "winit",
+ "winresource",
+]
+
+[[package]]
 name = "soundcraft-time"
 version = "0.22.0"
 dependencies = [

@@ -9,9 +9,17 @@ mix. It is meant to be read in order the first time and dipped into afterwards.
 
 ## 1. First start
 
-Install from the releases page (Windows `.msi` or portable `.zip`, macOS `.dmg`, Linux AppImage,
-`.deb`, `.rpm` or Flatpak). Builds are unsigned: Windows SmartScreen and macOS Gatekeeper will ask
-you to confirm the first launch.
+Install from the releases page (Windows setup `.exe`, `.msi` or portable `.zip`, macOS `.dmg`, Linux
+AppImage, `.deb`, `.rpm` or Flatpak). Builds are unsigned: Windows SmartScreen and macOS Gatekeeper
+will ask you to confirm the first launch.
+
+On Windows, the **setup `.exe`** is the easiest way: run it, press **Install SoundCraft**, and it
+installs for the current account without administrator rights. It adds Start menu and desktop
+shortcuts, registers SoundCraft for `.scraft` sessions and under **Open with** for audio and MIDI
+files, and adds an **Uninstall** entry in Windows Settings. Leave **Open SoundCraft when the install
+finishes** ticked to start the app right away. To remove SoundCraft, use that Uninstall entry (or
+run `uninstall.ps1` in the install folder). The installed copy updates itself through the Update
+button below.
 
 On Linux the main window is resizable and reflows when it is narrower: the top bar wraps onto two
 rows, so every button stays reachable. A Wayland session starts on native Wayland, where resizing
@@ -22,7 +30,7 @@ set `SOUNDCRAFT_WAYLAND=0` to force XWayland instead.
 newer release on this project's GitHub releases page. When there is one, the window shows its
 version; press **Update and Restart** and the app downloads it, checks its checksum, installs it in
 place and starts again as the new version. Save or close your work first: the update restarts the
-app. On Windows it updates a portable `.zip` copy and an MSI install; on Linux it updates an
+app. On Windows it updates the setup `.exe` install, a portable `.zip` copy and an MSI install; on Linux it updates an
 AppImage and a standalone copy such as `~/.local/bin/soundcraft`. If the app cannot write to its
 folder, the window still shows the error or that a new version exists; install that one from the
 release page. The same action is the `app.checkForUpdates` command.
