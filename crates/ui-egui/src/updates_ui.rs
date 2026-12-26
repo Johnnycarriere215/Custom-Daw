@@ -513,15 +513,20 @@ fn stage_file(from: &Path, to: &Path, mode: u32) -> Result<PathBuf, String> {
 /// arguments, so the new version starts after the old one has gone.
 #[cfg(target_os = "linux")]
 fn relaunch_linux(target: &Path) -> Result<(), String> {
-    let mut cmd = std::process::Command::new("/bin/sh");
-    cmd.arg("-c")
-        .arg(r#"while kill -0 "$1" 2>/dev/null; do sleep 0.1; done; shift; exec "$@""#)
-        .arg("sh")
-        .arg(std::process::id().to_string())
-        .arg(target);
-    cmd.args(std::env::args_os().skip(1));
-    cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
-    cmd.spawn().map_err(|e| format!("Couldn't restart the app ({e})."))?;
+    let script = r#"while kill -0 "$1" 2>/dev/null; do sleep 0.1; done; shift; exec "$@""#;
+    let pid = std::process::id().to_string();
+    let spawn = |program: &str, session: bool| -> std::io::Result<std::process::Child> {
+        let mut cmd = std::process::Command::new(program);
+        if session {
+            cmd.arg("/bin/sh");
+        }
+        cmd.arg("-c").arg(script).arg("sh").arg(&pid).arg(target);
+        cmd.args(std::env::args_os().skip(1));
+        cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+        cmd.spawn()
+    };
+    // A new session lets the helper outlive the terminal or launcher that started this copy.
+    spawn("setsid", true).or_else(|_| spawn("/bin/sh", false)).map_err(|e| format!("Couldn't restart the app ({e})."))?;
     Ok(())
 }
 
