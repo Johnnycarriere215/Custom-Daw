@@ -909,6 +909,10 @@ pub fn apply(ctx: &egui::Context, palette: Palette) {
         s.spacing.item_spacing = egui::vec2(6.0, 4.0);
         s.spacing.button_padding = egui::vec2(6.0, 2.0);
         s.interaction.tooltip_delay = 0.4;
+        // A plain wheel moves whatever scrolls under it, sideways-only strips too, and a thin bar
+        // stays in view wherever there is more to see.
+        s.always_scroll_the_only_direction = true;
+        s.spacing.scroll = egui::style::ScrollStyle { floating_width: 4.0, dormant_handle_opacity: 0.35, ..egui::style::ScrollStyle::floating() };
     });
 }
 

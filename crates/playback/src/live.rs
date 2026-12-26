@@ -18,6 +18,11 @@ const FADE_OUT_MS: f32 = 8.0;
 const MAX_FADE_S: f32 = 10.0;
 /// The shortest: a hair above nothing, so a fade always ends instead of hanging.
 const MIN_FADE_S: f32 = 0.0005;
+/// How long a sound with a held end takes to die away when it is not looping.
+const HOLD_END_S: f32 = 3.0;
+/// The softest hit an even set plays. Anything fainter is a pad shaken by its neighbour, which full
+/// level would turn into a note nobody played.
+const FAINTEST: u8 = 10;
 /// The tone's corner: below it is **Low**, above it **High**.
 const TONE_HZ: f32 = 700.0;
 
@@ -52,9 +57,14 @@ pub struct LivePad {
     pub gain_db: f32,
     /// Loops until the pad is hit again (the wind), instead of playing once.
     pub looping: bool,
+    /// Seconds into the recording where each repeat begins. What comes before plays once: a swell
+    /// builds, then holds. Past the end of the recording it is the start.
+    pub loop_from: f32,
     /// A hit starts the pad and the next hit fades it out, whatever the recording does at its end:
     /// a one-shot that is held under the song until the pad is hit again.
     pub toggle: bool,
+    /// Starting this pad fades out every other pad set the same way, so only one of them sounds.
+    pub exclusive: bool,
     /// Seconds the pad takes to reach full level after a hit: its fade in.
     pub fade_in: f32,
     /// Seconds it takes to die away once it is stopped: the next hit on a looping pad, the end of
@@ -65,11 +75,27 @@ pub struct LivePad {
 impl LivePad {
     /// A pad with no recording and the default fades: silent until a sound is chosen.
     pub fn plain() -> Self {
-        LivePad { note: 0, sound: None, gain_db: 0.0, looping: false, fade_in: FADE_IN_MS / 1000.0, fade_out: FADE_OUT_MS / 1000.0, toggle: false }
+        LivePad {
+            note: 0,
+            sound: None,
+            gain_db: 0.0,
+            looping: false,
+            loop_from: 0.0,
+            toggle: false,
+            exclusive: false,
+            fade_in: FADE_IN_MS / 1000.0,
+            fade_out: FADE_OUT_MS / 1000.0,
+        }
     }
 
     fn gain(&self) -> f32 {
         gain(self.gain_db)
+    }
+
+    /// The recording's frame each repeat begins at.
+    fn loop_frame(&self, sound: &LiveSound) -> f64 {
+        let at = (f64::from(self.loop_from) * sound.rate).floor();
+        if at > 0.0 && at + 1.0 < sound.frames() as f64 { at } else { 0.0 }
     }
 }
 
@@ -78,6 +104,11 @@ impl LivePad {
 pub struct LiveSet {
     pub name: String,
     pub pads: Vec<LivePad>,
+    /// Notes that play the pad of another note, `(heard, pad's)`: a controller can send more than
+    /// one note from the same pad.
+    pub aliases: Vec<(u8, u8)>,
+    /// Every hit plays at full level, however softly the pad was struck.
+    pub even: bool,
     pub master_db: f32,
     /// The two-band tone: below [`TONE_HZ`] and above it, in dB.
     pub low_db: f32,
@@ -119,6 +150,8 @@ struct Voice {
     /// edit of the trim keeps the level of what is already sounding.
     velocity: f32,
     looping: bool,
+    /// The frame each repeat begins at.
+    loop_frame: f64,
     /// 0 just started, 1 at full level, and down again once it is stopping.
     env: f32,
     attack: f32,
@@ -135,7 +168,7 @@ impl Voice {
             return 0.0;
         }
         let i = (self.pos.floor() as usize).min(c.len() - 1);
-        let next = if i + 1 < c.len() { i + 1 } else { 0 };
+        let next = if i + 1 < c.len() { i + 1 } else { self.loop_frame as usize };
         let f = (self.pos - i as f64) as f32;
         c[i] * (1.0 - f) + c[next] * f
     }
@@ -194,6 +227,7 @@ impl LiveMixer {
                 Some(pad) if pad.sound.as_ref().is_some_and(|s| Arc::ptr_eq(s, &voice.sound)) => {
                     voice.gain = pad.gain() * voice.velocity;
                     voice.looping = pad.looping;
+                    voice.loop_frame = pad.loop_frame(&voice.sound);
                     voice.attack = fade(pad.fade_in, self.sr);
                     voice.release = fade(pad.fade_out, self.sr);
                 }
@@ -220,6 +254,10 @@ impl LiveMixer {
     pub(crate) fn note_on(&mut self, note: u8, velocity: u8) {
         let sr = self.sr;
         let Some(set) = self.set.clone() else { return };
+        if set.even && velocity < FAINTEST {
+            return;
+        }
+        let note = set.aliases.iter().find(|(heard, _)| *heard == note).map_or(note, |(_, pad)| *pad);
         let Some(pad) = set.pad(note).cloned() else { return };
         let Some(sound) = pad.sound.clone() else { return };
         if (pad.toggle || pad.looping) && self.voices.iter().any(|v| v.note == note && !v.stopping) {
@@ -228,13 +266,19 @@ impl LiveMixer {
             }
             return;
         }
+        if pad.exclusive {
+            for v in self.voices.iter_mut().filter(|v| set.pad(v.note).is_some_and(|p| p.exclusive)) {
+                v.stopping = true;
+            }
+        }
         if self.voices.len() >= MAX_VOICES {
             // The oldest goes, so a pad is never silent for want of a voice.
             self.voices.remove(0);
         }
-        let velocity = (f32::from(velocity) / 127.0).clamp(0.0, 1.0);
+        let velocity = if set.even { 1.0 } else { (f32::from(velocity) / 127.0).clamp(0.0, 1.0) };
         let step = if self.sr > 0.0 { sound.rate / f64::from(self.sr) } else { 1.0 };
         self.voices.push(Voice {
+            loop_frame: pad.loop_frame(&sound),
             sound,
             note,
             pos: 0.0,
@@ -262,11 +306,15 @@ impl LiveMixer {
         let mut i = 0;
         while i < self.voices.len() {
             let v = &mut self.voices[i];
+            // Not looping, the held end is only there to die away over.
+            let ending = !v.looping && v.loop_frame > 0.0 && v.pos >= v.loop_frame;
             let g = v.gain * v.env;
             l += v.read(0) * g;
             r += v.read(1) * g;
             if v.stopping {
                 v.env -= v.release;
+            } else if ending {
+                v.env -= fade(HOLD_END_S, self.sr);
             } else if v.env < 1.0 {
                 v.env = (v.env + v.attack).min(1.0);
             }
@@ -274,14 +322,14 @@ impl LiveMixer {
             let frames = v.sound.frames() as f64;
             if v.looping && frames > 1.0 {
                 while v.pos >= frames {
-                    v.pos -= frames;
+                    v.pos -= frames - v.loop_frame;
                 }
             } else if v.pos >= frames {
                 // The recording has played out: fade its last moments, then let it go.
                 v.stopping = true;
                 v.pos = frames;
             }
-            if v.stopping && v.env <= 0.0 {
+            if (v.stopping || ending) && v.env <= 0.0 {
                 self.voices.remove(i);
             } else {
                 i += 1;
@@ -442,6 +490,23 @@ mod tests {
         assert_eq!(m.voices(), 0, "and it is gone once the fade is over");
     }
 
+    /// Pads that sound one at a time hand over to each other: the next one fades out the last, and
+    /// a pad outside the group plays on.
+    #[test]
+    fn an_exclusive_pad_stops_the_others_of_its_kind() {
+        let mut m = LiveMixer::default();
+        let synth = |note| LivePad { toggle: true, exclusive: true, ..pad(note, sound(48_000.0, 48_000, 0.5), false, 0.0) };
+        m.set(Some(set(vec![synth(50), synth(51), pad(60, sound(48_000.0, 64, 0.5), true, 0.0)])), 48_000.0);
+        m.note_on(60, 100);
+        m.note_on(50, 100);
+        m.note_on(51, 100);
+        assert!(!m.voices_sounding(50), "the first synth is on its way out");
+        assert!(m.voices_sounding(51), "the next one has taken over");
+        assert!(m.voices_sounding(60), "the wind is not one of them");
+        m.note_on(51, 100);
+        assert!(!m.voices_sounding(51), "its own second hit still stops it");
+    }
+
     /// A song change stops the last song's loops: the wind of song one does not play through
     /// song two.
     #[test]
@@ -509,6 +574,82 @@ mod tests {
         assert_eq!(m.next_frame(), (0.0, 0.0));
     }
 
+    /// A loop with a start of its own plays what comes before it once, then holds the rest. One that
+    /// starts past the recording repeats the whole of it.
+    #[test]
+    fn a_loop_can_begin_partway_into_its_sound() {
+        let ramp: Vec<f32> = (0..1_000).map(|i| if i < 600 { 0.1 } else { 0.5 }).collect();
+        let sound = Arc::new(LiveSound { name: "Swell".into(), channels: vec![ramp], rate: 48_000.0 });
+        let lowest_after = |loop_from: f32| {
+            let mut m = LiveMixer::default();
+            let held = LivePad { loop_from, ..pad(36, sound.clone(), true, 0.0) };
+            m.set(Some(Arc::new(LiveSet { pads: vec![held], ..LiveSet::default() })), 48_000.0);
+            m.note_on(36, 127);
+            (0..5_000).map(|_| m.next_frame().0).skip(900).fold(f32::MAX, f32::min)
+        };
+        assert!(lowest_after(700.0 / 48_000.0) > 0.4, "the quiet beginning is not heard again");
+        assert!(lowest_after(0.0) < 0.2);
+        for odd in [9.0, -1.0, f32::NAN, f32::INFINITY] {
+            assert!(lowest_after(odd) < 0.2);
+        }
+    }
+
+    /// Switched off its loop, a sound with a held end plays its beginning and then dies away before
+    /// its recording is over, even when the loop is switched off while it is holding.
+    #[test]
+    fn a_held_end_dies_away_without_its_loop() {
+        let sr = 48_000.0;
+        let long = sound(sr, 48_000 * 10, 0.4);
+        let set = |looping: bool| {
+            let held = LivePad { loop_from: 1.0, ..pad(36, long.clone(), looping, 0.0) };
+            Some(Arc::new(LiveSet { pads: vec![held], ..LiveSet::default() }))
+        };
+        let run = |m: &mut LiveMixer, seconds: usize| (0..48_000 * seconds).for_each(|_| _ = m.next_frame());
+        let mut m = LiveMixer::default();
+        m.set(set(false), sr as f32);
+        m.note_on(36, 127);
+        run(&mut m, 1);
+        assert_eq!(m.voices(), 1, "the beginning plays in full");
+        run(&mut m, 5);
+        assert_eq!(m.voices(), 0);
+
+        m.update(set(true), sr as f32);
+        m.note_on(36, 127);
+        run(&mut m, 15);
+        assert_eq!(m.voices(), 1, "looping, it holds");
+        m.update(set(false), sr as f32);
+        run(&mut m, 5);
+        assert_eq!(m.voices(), 0);
+    }
+
+    /// With dynamics off a soft hit is as loud as a hard one; with them on it is quieter.
+    #[test]
+    fn an_even_set_plays_every_hit_at_the_same_level() {
+        let level = |even: bool, velocity: u8| {
+            let mut m = LiveMixer::default();
+            let pads = vec![pad(36, sound(48_000.0, 4_800, 0.4), false, 0.0)];
+            m.set(Some(Arc::new(LiveSet { pads, even, ..LiveSet::default() })), 48_000.0);
+            m.note_on(36, velocity);
+            (0..2_000).map(|_| m.next_frame().0.abs()).fold(0.0, f32::max)
+        };
+        assert!(level(false, 40) < level(false, 127));
+        assert_eq!(level(true, 40), level(true, 127));
+        assert!(level(false, 1) > 0.0);
+        assert_eq!(level(true, 1), 0.0, "a neighbour's shake is not played loud");
+    }
+
+    /// A pad that sends two notes is one pad: either starts it, and the other then stops it.
+    #[test]
+    fn a_pad_answers_to_every_note_it_sends() {
+        let mut m = LiveMixer::default();
+        let held = LivePad { toggle: true, ..pad(38, sound(48_000.0, 4_800, 0.4), false, 0.0) };
+        m.set(Some(Arc::new(LiveSet { pads: vec![held], aliases: vec![(41, 38)], ..LiveSet::default() })), 48_000.0);
+        m.note_on(41, 100);
+        assert!(m.voices_sounding(38));
+        m.note_on(38, 100);
+        assert!(!m.voices_sounding(38));
+    }
+
     /// The tone shelves what is below it and above it, so a boomy room can be quietened and a
     /// dull one brightened.
     #[test]
@@ -521,6 +662,7 @@ mod tests {
                 master_db: master,
                 low_db: low,
                 high_db: high,
+                ..LiveSet::default()
             });
             m.set(Some(s), 48_000.0);
             m.note_on(36, 127);

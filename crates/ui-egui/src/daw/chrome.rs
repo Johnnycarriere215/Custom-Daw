@@ -8,7 +8,7 @@ use egui::{Align, Align2, Color32, FontId, Layout, Rect, RichText, Sense, Stroke
 
 pub const HEIGHT: f32 = 38.0;
 /// Height when the bar wraps onto two rows at narrow window widths.
-const STACKED_HEIGHT: f32 = 66.0;
+pub const STACKED_HEIGHT: f32 = 66.0;
 
 /// The logo plate: FL-style amber, with a white sound wave, so the taskbar icon and this bar are
 /// one mark.

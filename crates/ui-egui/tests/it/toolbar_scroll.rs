@@ -32,15 +32,15 @@ fn a_narrow_window_scrolls_the_toolbar_to_reach_the_tempo() {
     }
     // Off the right edge, so egui culls it (or paints it beyond the window).
     assert!(tempo(&h).is_none_or(|(r, _)| r.min.x > WIDTH), "the tempo should start off-screen in a {WIDTH} pt window");
-    // Inside the Edit toolbar: below the menu bar and the DAW bar, above the ruler.
-    let y = 24.0 + soundcraft_ui_egui::daw::CHROME_HEIGHT + 24.0;
+    // Inside the Edit toolbar: below the menu bar and the DAW bar (two rows in a narrow window), above the ruler.
+    let y = 24.0 + soundcraft_ui_egui::daw::CHROME_STACKED_HEIGHT + 24.0;
 
-    // Wheel over the toolbar (a vertical wheel does not scroll a horizontal-only area, a horizontal one does).
+    // A plain vertical wheel over the toolbar moves it sideways.
     for _ in 0..12 {
         h.event(Event::PointerMoved(Pos2::new(WIDTH / 2.0, y)));
         h.event(Event::MouseWheel {
             unit: egui::MouseWheelUnit::Point,
-            delta: vec2(-300.0, 0.0),
+            delta: vec2(0.0, -300.0),
             modifiers: egui::Modifiers::NONE,
             phase: egui::TouchPhase::Move,
             source: egui::MouseWheelSource::Unknown,

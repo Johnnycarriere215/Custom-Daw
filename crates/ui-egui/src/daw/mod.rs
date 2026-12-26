@@ -12,7 +12,7 @@ mod live;
 mod mixer;
 mod showfile;
 
-pub use chrome::HEIGHT as CHROME_HEIGHT;
+pub use chrome::{HEIGHT as CHROME_HEIGHT, STACKED_HEIGHT as CHROME_STACKED_HEIGHT};
 pub(crate) use keyboard::release_all as keyboard_release_all;
 pub use keyboard::{SOUNDS, keys_panel, pads_active};
 pub(crate) use keyboard::{kit_pads, plays_kit};
@@ -155,8 +155,12 @@ pub fn add_track(app: &mut SoundApp, kind: &str, name: &str) {
 
 /// Draw the screen in front, then the windows that float over every screen.
 pub fn show(app: &mut SoundApp, ui: &mut egui::Ui) {
-    // Live mode's pads own the output; the session takes it back the moment Live is left.
-    if app.ui.daw.screen != Screen::Live && app.live.staged.is_some() {
+    // Live mode's pads play the song in front whenever its screen is open, and the session takes it
+    // back the moment Live is left.
+    let live = app.ui.daw.screen == Screen::Live && !app.ui.daw.session_setlist;
+    if live && app.live.staged != Some(app.live.song) && app.live.song().is_some() {
+        app.stage_live();
+    } else if !live && app.live.staged.is_some() {
         app.unstake_live();
     }
     match app.ui.daw.screen {

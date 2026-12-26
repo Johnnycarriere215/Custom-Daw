@@ -32,6 +32,10 @@ impl SoundApp {
         self.attach_midi(&player);
         player.locate(at);
         self.player = Some(player);
+        // A new player starts empty: the song that was on stage goes back on it.
+        if self.live.staged.is_some() {
+            self.stage_live();
+        }
         Ok(())
     }
 
@@ -131,6 +135,9 @@ impl SoundApp {
         let player = Player::with_config(self.engine.session_arc(), &self.ui.audio);
         self.attach_midi(&player);
         self.player = Some(player);
+        if self.live.staged.is_some() {
+            self.stage_live();
+        }
     }
 }
 

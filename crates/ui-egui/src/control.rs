@@ -464,9 +464,16 @@ fn handle(app: &mut SoundApp, ctx: &egui::Context, req: &ControlRequest) -> Opti
             "path": app.live.path.as_ref().map(|p| p.display().to_string()),
             "songs": app.live.show.songs.iter().map(|s| s.name.clone()).collect::<Vec<_>>(),
             "song": app.live.song,
+            "pad_notes": app.live.pads(),
+            "numbering": app.live.numbering,
+            "device": app.live.device().map(|d| json!({"name": d.name, "pads": d.pads})),
+            "devices": app.live.devices.devices.iter().map(|d| d.name.clone()).collect::<Vec<_>>(),
+            "kits": app.live.show.songs.iter().enumerate().filter(|(_, s)| s.kit).map(|(i, s)| json!({"song": i, "name": s.name})).collect::<Vec<_>>(),
+            "last_pad": app.live.last_note.and_then(|n| app.live.pad_number(n)),
             "pads": app.live.song().map(|s| s.pads.iter().map(|p| json!({
+                "number": app.live.pad_number(p.note), "exclusive": p.exclusive,
                 "note": p.note, "name": p.name, "sound": p.sound,
-                "gain_db": p.gain_db, "looping": p.looping, "toggle": p.toggle,
+                "gain_db": p.gain_db, "looping": p.looping, "loop_from": p.loop_from, "toggle": p.toggle,
                 "fade_in": p.fade_in, "fade_out": p.fade_out,
             })).collect::<Vec<_>>()).unwrap_or_default(),
             "staged": app.live.staged,
@@ -486,10 +493,15 @@ fn handle(app: &mut SoundApp, ctx: &egui::Context, req: &ControlRequest) -> Opti
                     app.live.song = i;
                     app.live.picking = None;
                     app.live.learning = None;
+                    if let (Some(on), Some(song)) = (p.get("dynamics").and_then(Value::as_bool), app.live.song_mut()) {
+                        song.dynamics = on;
+                        app.live.touch();
+                    }
                     if app.live.staged.is_some() {
                         app.stage_live();
                     }
-                    ok(json!({"song": i, "name": app.live.show.songs[i].name}))
+                    let song = &app.live.show.songs[i];
+                    ok(json!({"song": i, "name": song.name, "dynamics": song.dynamics}))
                 }
                 _ => err("live.song needs a song index or name that the show has"),
             }
@@ -501,6 +513,7 @@ fn handle(app: &mut SoundApp, ctx: &egui::Context, req: &ControlRequest) -> Opti
             let gain = p.get("gain_db").and_then(Value::as_f64).map(|g| g as f32);
             let looping = p.get("looping").and_then(Value::as_bool);
             let toggle = p.get("toggle").and_then(Value::as_bool);
+            let exclusive = p.get("exclusive").and_then(Value::as_bool);
             let fade_in = p.get("fade_in").and_then(Value::as_f64).map(|f| f as f32);
             let fade_out = p.get("fade_out").and_then(Value::as_f64).map(|f| f as f32);
             let note = match note {
@@ -523,6 +536,7 @@ fn handle(app: &mut SoundApp, ctx: &egui::Context, req: &ControlRequest) -> Opti
             let Some(pad) = song.pads.iter_mut().find(|pad| pad.note == note) else { return Some(err("the pad could not be made")) };
             if let Some(sound) = sound {
                 pad.sound = sound;
+                pad.loop_from = 0.0;
             }
             if let Some(name) = name {
                 pad.name = name;
@@ -533,8 +547,14 @@ fn handle(app: &mut SoundApp, ctx: &egui::Context, req: &ControlRequest) -> Opti
             if let Some(looping) = looping {
                 pad.looping = looping;
             }
+            if let Some(at) = p.get("loop_from").and_then(Value::as_f64) {
+                pad.loop_from = (at as f32).max(0.0);
+            }
             if let Some(toggle) = toggle {
                 pad.toggle = toggle;
+            }
+            if let Some(exclusive) = exclusive {
+                pad.exclusive = exclusive;
             }
             if let Some(fade) = fade_in {
                 pad.fade_in = fade.clamp(0.0, 10.0);
@@ -561,7 +581,9 @@ fn handle(app: &mut SoundApp, ctx: &egui::Context, req: &ControlRequest) -> Opti
                 sound: wind,
                 gain_db: -8.0,
                 looping: true,
+                loop_from: 0.0,
                 toggle: true,
+                exclusive: false,
                 fade_in: 2.0,
                 fade_out: 2.0,
             });
@@ -612,11 +634,45 @@ fn handle(app: &mut SoundApp, ctx: &egui::Context, req: &ControlRequest) -> Opti
             app.stop_mapping();
             ok(json!({"mapping": null}))
         }
+        // The controller's own pads, in number order: `notes` sets them outright, `listen` numbers
+        // them by hitting them, and `done` keeps what was hit.
+        "live.numbers" => {
+            if let Some(notes) = p.get("notes").and_then(Value::as_array) {
+                let parsed: Option<Vec<u8>> = notes.iter().map(|n| n.as_u64().and_then(|n| u8::try_from(n).ok()).filter(|n| *n < 128)).collect();
+                let Some(parsed) = parsed else { return Some(err("live.numbers needs notes from 0 to 127")) };
+                for (i, note) in parsed.iter().enumerate() {
+                    app.live.teach_pad(i + 1, *note);
+                }
+                app.sync_live();
+            } else if p.get("listen").and_then(Value::as_bool) == Some(true) {
+                app.number_pads();
+            } else if p.get("done").and_then(Value::as_bool) == Some(true) {
+                app.finish_numbering();
+            }
+            app.live.autosave();
+            ok(json!({"pad_notes": app.live.pads(), "numbering": app.live.numbering}))
+        }
+        "live.device" => live_device(app, p),
+        "live.kit" => live_kit(app, p),
+        // Put a row of the song on a numbered pad; a row already there trades places with it.
+        "live.assign" => {
+            let index = p.get("pad").and_then(Value::as_u64).map(|n| n as usize);
+            let number = p.get("number").and_then(Value::as_u64).map(|n| n as usize);
+            let (Some(index), Some(number)) = (index, number) else { return Some(err("live.assign needs a pad row and a number")) };
+            if !app.live.assign_pad(index, number) {
+                return Some(err("the song has no such row, or that pad has no number yet"));
+            }
+            app.sync_live();
+            app.live.autosave();
+            ok(json!({"pad": index, "number": number}))
+        }
         "live.stage" => {
             app.stage_live();
             ok(json!({"staged": app.live.staged}))
         }
         "live.off" => {
+            // The pads are live for as long as the Live screen is in front.
+            app.ui.daw.screen = crate::daw::Screen::Studio;
             app.unstake_live();
             ok(json!({"staged": null}))
         }
@@ -1017,3 +1073,45 @@ pub use craft_mime::transfer::base64;
 
 #[cfg(test)]
 mod tests;
+
+/// The saved controllers: use one by `name`, add one with `new`, or tell which `number` a pad that
+/// sends `note` has.
+fn live_device(app: &mut SoundApp, p: &Value) -> Value {
+    let text_of = |key: &str| p.get(key).and_then(Value::as_str);
+    let number = |key: &str| p.get(key).and_then(Value::as_u64).and_then(|n| u8::try_from(n).ok());
+    if let Some(name) = text_of("new") {
+        app.live.add_device(name);
+    } else if let Some(name) = text_of("name") {
+        let Some(index) = app.live.devices.devices.iter().position(|d| d.name == name) else {
+            return err("no saved device has that name");
+        };
+        app.live.use_device(index);
+    }
+    if let (Some(pad), Some(note)) = (number("number"), number("note"))
+        && !app.live.teach_pad(usize::from(pad), note)
+    {
+        return err("live.device needs a pad number from 1 to 16 and a note from 0 to 127");
+    }
+    app.after_song_list_changed();
+    ok(json!({"device": app.live.device().map(|d| json!({"name": d.name, "pads": d.pads}))}))
+}
+
+/// The device's kits: `new`, `save` (the song in front), `use` (add the kit in front to the
+/// setlist) or `delete` (the kit in front).
+fn live_kit(app: &mut SoundApp, p: &Value) -> Value {
+    let done = match p.get("do").and_then(Value::as_str) {
+        Some("new") => {
+            app.live.add_kit();
+            true
+        }
+        Some("save") => app.live.save_as_kit(),
+        Some("use") => app.live.kit_to_setlist(),
+        Some("delete") => app.live.delete_kit(),
+        _ => return err("live.kit needs do: new, save, use or delete"),
+    };
+    if !done {
+        return err("the song in front is not a kit");
+    }
+    app.after_song_list_changed();
+    ok(json!({"song": app.live.song, "name": app.live.song().map(|s| s.name.clone())}))
+}

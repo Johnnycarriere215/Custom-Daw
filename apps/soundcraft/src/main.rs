@@ -21,13 +21,21 @@ mod logging;
 #[cfg(target_os = "macos")]
 mod native_menu;
 mod switch;
+#[cfg(target_os = "linux")]
+mod tray;
 
 use env::Env;
 use soundcraft_engine::Engine;
 use soundcraft_ui_egui::{Services, SoundApp, UiState, dialogs};
 use std::sync::Arc;
 
-struct App(SoundApp, Option<&'static logging::AppLogger>, Env, #[cfg(target_os = "macos")] Option<native_menu::NativeMenu>);
+struct App(
+    SoundApp,
+    Option<&'static logging::AppLogger>,
+    Env,
+    #[cfg(target_os = "macos")] Option<native_menu::NativeMenu>,
+    #[cfg(target_os = "linux")] Option<Arc<tray::Tray>>,
+);
 
 /// Sends the title only when it changes, remembered here as X11 and Wayland can't read it back.
 fn set_title(ctx: &egui::Context, title: String) {
@@ -62,9 +70,28 @@ impl eframe::App for App {
                 dialogs::open_path(&mut self.0, f.path());
             }
         }
+        #[cfg(target_os = "linux")]
+        if let Some(tray) = self.3.clone() {
+            self.0.close_to_tray = tray.keeps_running();
+            if tray.take_quit() && !dialogs::ask_to_save(&mut self.0, "app.quit", &serde_json::json!({})) {
+                self.0.quit_requested = true;
+            }
+            if self.0.close_to_tray && !self.0.quit_requested && ctx.input(|i| i.viewport().close_requested()) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                self.0.hide_requested = true;
+            }
+            if std::mem::take(&mut self.0.hide_requested) {
+                // Put away, the window may draw no frames until it is back.
+                save_prefs(&self.2, &self.0.ui);
+                tray.hide();
+            }
+        }
         if self.0.quit_requested {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-        } else if ctx.input(|i| i.viewport().close_requested()) && dialogs::ask_to_save(&mut self.0, "app.quit", &serde_json::json!({})) {
+        } else if !self.0.close_to_tray
+            && ctx.input(|i| i.viewport().close_requested())
+            && dialogs::ask_to_save(&mut self.0, "app.quit", &serde_json::json!({}))
+        {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
         soundcraft_ui_egui::fit_window_to_screen(ctx);
@@ -204,6 +231,11 @@ fn main() -> eframe::Result {
     let env = Env::read();
     let (demo, no_audio, control_port) = (launch.demo, launch.no_audio, launch.control_port);
     let files = launch.files;
+    // The app put away in the tray comes back instead of a second copy starting beside it.
+    #[cfg(target_os = "linux")]
+    if !demo && control_port.is_none() && files.is_empty() && tray::show_running() {
+        return Ok(());
+    }
     log::info!("SoundCraft {}", soundcraft_automation::args::long_version());
     // The log file lives in the settings directory; opened after the arguments, so `--version`
     // leaves no file behind. Records logged until now are written to it first. Runs without
@@ -304,6 +336,8 @@ fn main() -> eframe::Result {
                 env,
                 #[cfg(target_os = "macos")]
                 menu,
+                #[cfg(target_os = "linux")]
+                tray::Tray::start(&cc.egui_ctx),
             )))
         }),
     )

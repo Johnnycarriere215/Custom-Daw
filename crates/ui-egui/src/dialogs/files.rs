@@ -33,8 +33,13 @@ pub fn ask_to_save(app: &mut SoundApp, id: &str, params: &Value) -> bool {
     true
 }
 
-/// Runs `id`, unless it asks to save first (`ask_to_save`).
+/// Runs `id`, unless it asks to save first (`ask_to_save`). Quit only puts the window away while
+/// the app stays in the tray, so a set goes on; the tray's own Quit ends it.
 pub fn run_or_ask(app: &mut SoundApp, id: &str, params: Value) -> Result<Value, String> {
+    if id == "app.quit" && app.close_to_tray {
+        app.hide_requested = true;
+        return Ok(json!({"hidden": true}));
+    }
     if ask_to_save(app, id, &params) {
         return Ok(Value::Null);
     }

@@ -66,6 +66,24 @@ fn closing_a_modified_session_asks_first() {
     assert!(h.state().quit_requested);
 }
 
+/// With a tray icon to come back from, Quit puts the window away and ends nothing, even with
+/// unsaved changes; only answering the tray's own Quit does.
+#[test]
+fn quit_puts_the_window_away_while_the_app_stays_in_the_tray() {
+    let mut h = harness();
+    mute_kick(&mut h);
+    h.state_mut().close_to_tray = true;
+    menus::invoke_menu(h.state_mut(), "app.quit", "");
+    steps(&mut h);
+    assert!(std::mem::take(&mut h.state_mut().hide_requested));
+    assert!(h.state().dialogs.open.is_none() && !h.state().quit_requested);
+
+    assert!(soundcraft_ui_egui::dialogs::ask_to_save(h.state_mut(), "app.quit", &serde_json::json!({})));
+    steps(&mut h);
+    click(&mut h, "Don't Save");
+    assert!(h.state().quit_requested && !h.state().hide_requested);
+}
+
 #[test]
 fn save_in_the_question_saves_before_closing() {
     let dir = std::env::temp_dir().join(format!("soundcraft-save-changes-{}", std::process::id()));

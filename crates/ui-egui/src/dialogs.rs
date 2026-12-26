@@ -1023,8 +1023,9 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
     // Closing a collaboration session can carry on to Quit (and its save prompt if needed).
     if app.collab.role.is_none()
         && let Some((cmd, params)) = app.dialogs.after_collab.take()
+        && !ask_to_save(app, &cmd, &params)
     {
-        let _ = run_or_ask(app, &cmd, params);
+        let _ = app.run(&cmd, params);
     }
     if keep {
         app.dialogs.open = Some(d);

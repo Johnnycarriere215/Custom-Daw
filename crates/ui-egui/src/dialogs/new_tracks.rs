@@ -171,7 +171,11 @@ impl NewTracks {
     pub(crate) fn show(&mut self, ui: &mut Ui, enter: bool, midi_devices: &[String]) -> Option<Value> {
         let shortcut_row_action = self.keys(ui.ctx());
         let widths = RowWidths::new(ui);
-        ui.set_min_width(widths.total(ui));
+        // In a window narrower than a row, the rows scroll sideways.
+        let widest = ui.ctx().content_rect().width() - 40.0;
+        let total = widths.total(ui);
+        ui.set_min_width(total.min(widest));
+        ui.set_max_width(total.max(ui.min_rect().width()).min(widest));
         // The old row must not consume text on the first frame after adding a new one.
         if self.focus_count && ui.is_enabled() && !ui.is_sizing_pass() {
             ui.memory_mut(|m| {
@@ -183,7 +187,8 @@ impl NewTracks {
         let mut insert = None;
         let mut remove = None;
         let len = self.rows.len();
-        egui::ScrollArea::vertical().id_salt("new_tracks_rows").max_height(300.0).auto_shrink([false, true]).show(ui, |ui| {
+        egui::ScrollArea::both().id_salt("new_tracks_rows").max_width(widest).max_height(300.0).auto_shrink([false, true]).show(ui, |ui| {
+            ui.set_min_width(total);
             for (index, row) in self.rows.iter_mut().enumerate() {
                 // Explicit row IDs keep editing state with the row when rows above it are removed.
                 let id = egui::Id::unique(("new_tracks_row", row.key));

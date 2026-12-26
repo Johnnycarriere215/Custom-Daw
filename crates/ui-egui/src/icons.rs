@@ -290,6 +290,13 @@ pub fn draw(painter: &Painter, r: Rect, name: &str, color: Color32) {
             line(at(12.0, 4.8), at(12.0, 19.2));
             line(at(4.8, 12.0), at(19.2, 12.0));
         }
+        "trash" => {
+            line(at(4.4, 6.8), at(19.6, 6.8));
+            path(&[at(9.2, 6.8), at(9.6, 3.8), at(14.4, 3.8), at(14.8, 6.8)]);
+            path(&[at(6.4, 6.8), at(7.4, 20.2), at(16.6, 20.2), at(17.6, 6.8)]);
+            line(at(10.2, 10.6), at(10.4, 16.6));
+            line(at(13.8, 10.6), at(13.6, 16.6));
+        }
         "minus" => line(at(4.8, 12.0), at(19.2, 12.0)),
         "triangle_down" => path(&[at(7.8, 9.8), at(12.0, 14.6), at(16.2, 9.8)]),
         "note" => {

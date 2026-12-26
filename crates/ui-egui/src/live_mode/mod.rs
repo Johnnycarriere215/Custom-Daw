@@ -8,6 +8,7 @@
 //! controller's notes do (the mapping is by note, so an old keyboard works while the new pad is
 //! still in the post).
 
+pub mod device;
 pub mod screen;
 pub mod wind;
 
@@ -24,6 +25,9 @@ pub const EXTENSION: &str = "dawlive";
 /// The note a new pad offers first: the first pad of most controllers.
 pub const FIRST_NOTE: u8 = 36;
 
+/// The most pads a controller can have numbered.
+pub const MAX_NUMBERED: usize = 16;
+
 /// The song the wind's variations are put on pads in, so they can be compared on the controller
 /// without touching the song that is played.
 pub const WIND_SONG: &str = "Wind tests";
@@ -37,6 +41,8 @@ pub const DEFAULT_FADE_OUT: f32 = 0.008;
 #[serde(default)]
 pub struct LiveShow {
     pub name: String,
+    /// The note each numbered pad goes by in the songs, pad 1 first (see [`device`]).
+    pub pad_notes: Vec<u8>,
     pub songs: Vec<LiveSong>,
 }
 
@@ -45,17 +51,31 @@ pub struct LiveShow {
 #[serde(default)]
 pub struct LiveSong {
     pub name: String,
+    /// One of the device's kits rather than a song of this show. Kits are saved with the device.
+    #[serde(skip)]
+    pub kit: bool,
     /// The controller this song was built on, by name. Empty for "any controller".
     pub device: String,
     pub pads: Vec<LivePadSpec>,
     pub master_db: f32,
     pub low_db: f32,
+    /// Soft hits play softer. Off, every hit plays at full level.
+    pub dynamics: bool,
     pub high_db: f32,
 }
 
 impl Default for LiveSong {
     fn default() -> Self {
-        LiveSong { name: String::new(), device: String::new(), pads: Vec::new(), master_db: 0.0, low_db: 0.0, high_db: 0.0 }
+        LiveSong {
+            name: String::new(),
+            kit: false,
+            device: String::new(),
+            pads: Vec::new(),
+            master_db: 0.0,
+            dynamics: true,
+            low_db: 0.0,
+            high_db: 0.0,
+        }
     }
 }
 
@@ -71,8 +91,12 @@ pub struct LivePadSpec {
     pub gain_db: f32,
     /// Loops until the pad is hit again (the wind).
     pub looping: bool,
+    /// Seconds into the recording where each repeat begins; what comes before plays once.
+    pub loop_from: f32,
     /// A hit starts it and the next hit fades it out, whatever the recording does at its end.
     pub toggle: bool,
+    /// Starting it fades out the song's other pads set the same way.
+    pub exclusive: bool,
     /// Seconds to reach full level after a hit.
     pub fade_in: f32,
     /// Seconds to die away once the pad is stopped: the next hit on a looping pad, the end of a
@@ -88,7 +112,9 @@ impl Default for LivePadSpec {
             sound: String::new(),
             gain_db: 0.0,
             looping: false,
+            loop_from: 0.0,
             toggle: false,
+            exclusive: false,
             fade_in: DEFAULT_FADE_IN,
             fade_out: DEFAULT_FADE_OUT,
         }
@@ -111,7 +137,9 @@ impl LiveShow {
         if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
             std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         }
-        let mut text = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
+        let songs = self.songs.iter().filter(|s| !s.kit).cloned().collect();
+        let show = LiveShow { name: self.name.clone(), pad_notes: self.pad_notes.clone(), songs };
+        let mut text = serde_json::to_string_pretty(&show).map_err(|e| e.to_string())?;
         text.push('\n');
         std::fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))
     }
@@ -122,6 +150,8 @@ impl LiveShow {
 #[derive(Debug)]
 pub struct LiveState {
     pub show: LiveShow,
+    /// The saved controllers.
+    pub devices: device::LiveDevices,
     pub path: Option<PathBuf>,
     /// The song whose pads the screen shows and the player holds.
     pub song: usize,
@@ -152,12 +182,17 @@ pub struct LiveState {
     /// The pad waiting for the next note while the whole set is being mapped, by index: the pads
     /// are walked in the order the screen lists them, so hitting them left to right maps them.
     pub mapping: Option<usize>,
+    /// The notes hit so far while the controller's pads are being numbered.
+    pub numbering: Option<Vec<u8>>,
+    /// The row last taken off the pads, and the song it came from, so the trash can give it back.
+    pub trashed: Option<(usize, LivePadSpec)>,
 }
 
 impl Default for LiveState {
     fn default() -> Self {
         LiveState {
             show: LiveShow::default(),
+            devices: device::LiveDevices::default(),
             path: None,
             song: 0,
             dir: None,
@@ -173,6 +208,8 @@ impl Default for LiveState {
             fresh: Vec::new(),
             learning: None,
             mapping: None,
+            numbering: None,
+            trashed: None,
         }
     }
 }
@@ -180,7 +217,7 @@ impl Default for LiveState {
 impl LiveState {
     /// A show with nothing but a place to start: one song, one name, no pads yet.
     pub fn starter() -> LiveShow {
-        LiveShow { name: "Live".into(), songs: vec![LiveSong { name: "Song 1".into(), ..LiveSong::default() }] }
+        LiveShow { name: "Live".into(), songs: vec![LiveSong { name: "Song 1".into(), ..LiveSong::default() }], ..LiveShow::default() }
     }
 
     /// Read the show saved with the app (`<dir>/show.dawlive`), or start one. A show that cannot
@@ -209,6 +246,7 @@ impl LiveState {
         if self.show.songs.is_empty() {
             self.show.songs.push(LiveSong { name: "Song 1".into(), ..LiveSong::default() });
         }
+        self.open_devices();
         self.saved_revision = self.revision;
     }
 
@@ -216,10 +254,12 @@ impl LiveState {
     pub fn load(&mut self, path: &Path) {
         match LiveShow::load(path) {
             Ok(show) => {
+                self.put_kits_away();
                 self.show = show;
                 if self.show.songs.is_empty() {
                     self.show.songs.push(LiveSong { name: "Song 1".into(), ..LiveSong::default() });
                 }
+                self.take_kits_out();
                 self.path = Some(path.to_path_buf());
                 self.song = 0;
                 self.revision += 1;
@@ -240,7 +280,7 @@ impl LiveState {
             }
         };
         let Some(path) = path else { return };
-        match self.show.save(&path) {
+        match self.show.save(&path).and_then(|()| self.save_devices()) {
             Ok(()) => {
                 self.path = Some(path.clone());
                 self.saved_revision = self.revision;
@@ -262,8 +302,9 @@ impl LiveState {
             return;
         }
         let Some(path) = self.path.clone() else { return };
-        if self.show.save(&path).is_ok() {
-            self.saved_revision = self.revision;
+        match self.show.save(&path).and_then(|()| self.save_devices()) {
+            Ok(()) => self.saved_revision = self.revision,
+            Err(e) => self.message = crate::localization::error_text(&e),
         }
     }
 
@@ -283,8 +324,10 @@ impl LiveState {
     /// Add a song after the one in front and show it.
     pub fn add_song(&mut self) {
         let name = format!("{} {}", crate::localization::text("Song"), self.show.songs.len() + 1);
-        self.show.songs.insert((self.song + 1).min(self.show.songs.len()), LiveSong { name, ..LiveSong::default() });
-        self.song = (self.song + 1).min(self.show.songs.len() - 1);
+        let at = (self.song + 1).min(self.kits_start());
+        self.show.songs.insert(at, LiveSong { name, ..LiveSong::default() });
+        self.song = at;
+        self.trashed = None;
         self.touch();
     }
 
@@ -302,7 +345,9 @@ impl LiveState {
                 sound: path.to_string_lossy().to_string(),
                 gain_db: 0.0,
                 looping: true,
+                loop_from: 0.0,
                 toggle: true,
+                exclusive: false,
                 fade_in: 2.5,
                 fade_out: 3.5,
             })
@@ -312,7 +357,8 @@ impl LiveState {
             self.show.songs[index].pads = pads;
             return index;
         }
-        let index = (self.song + 1).min(self.show.songs.len());
+        let index = (self.song + 1).min(self.kits_start());
+        self.trashed = None;
         self.show.songs.insert(index, LiveSong { name: WIND_SONG.to_owned(), pads, ..LiveSong::default() });
         index
     }
@@ -327,10 +373,68 @@ impl LiveState {
         self.show.songs.get_mut(self.song)?.pads.last_mut()
     }
 
-    /// The lowest note from [`FIRST_NOTE`] up that this song does not use yet.
+    /// The first numbered pad this song does not use yet, or else the lowest free note from
+    /// [`FIRST_NOTE`] up.
     pub fn free_note(&self) -> u8 {
         let used: Vec<u8> = self.song().map(|s| s.pads.iter().map(|p| p.note).collect()).unwrap_or_default();
-        (FIRST_NOTE..=127).find(|n| !used.contains(n)).unwrap_or(FIRST_NOTE)
+        self.pads().iter().copied().chain(FIRST_NOTE..=127).find(|n| !used.contains(n)).unwrap_or(FIRST_NOTE)
+    }
+
+    /// The number, from 1, of the controller pad that sends `note`.
+    pub fn pad_number(&self, note: u8) -> Option<usize> {
+        let id = self.heard_as(note);
+        self.pads().iter().position(|n| *n == id).map(|i| i + 1)
+    }
+
+    /// Put row `index` of the song in front on controller pad `number`. A row already there takes
+    /// the note this one had, so two sounds trade pads and neither is lost.
+    pub fn assign_pad(&mut self, index: usize, number: usize) -> bool {
+        let Some(&note) = number.checked_sub(1).and_then(|i| self.pads().get(i)) else { return false };
+        let Some(song) = self.song_mut() else { return false };
+        let Some(old) = song.pads.get(index).map(|p| p.note) else { return false };
+        for (i, pad) in song.pads.iter_mut().enumerate() {
+            if i == index {
+                pad.note = note;
+            } else if pad.note == note {
+                pad.note = old;
+            }
+        }
+        self.touch();
+        true
+    }
+
+    /// Take row `index` of the song in front off the pads. Its recording stays on disk, and
+    /// [`Self::restore_pad`] puts the row back.
+    pub fn trash_pad(&mut self, index: usize) -> bool {
+        let song = self.song;
+        let Some(pads) = self.song_mut().map(|s| &mut s.pads).filter(|p| index < p.len()) else { return false };
+        let pad = pads.remove(index);
+        // These point at rows by their place, which has changed.
+        (self.learning, self.mapping, self.picking) = (None, None, None);
+        self.trashed = Some((song, pad));
+        self.touch();
+        true
+    }
+
+    /// Put the row last taken off back in its song, on its own pad or, when that has another
+    /// sound by now, on the first empty one. It stays in the trash when no pad is free.
+    pub fn restore_pad(&mut self) -> bool {
+        let Some((at, mut pad)) = self.trashed.take() else { return false };
+        let notes = self.pads().to_vec();
+        let Some(song) = self.show.songs.get_mut(at) else { return false };
+        let taken = |note: u8| song.pads.iter().any(|p| p.note == note && !p.sound.trim().is_empty());
+        if taken(pad.note) {
+            let Some(&free) = notes.iter().find(|n| !taken(**n)) else {
+                self.trashed = Some((at, pad));
+                return false;
+            };
+            pad.note = free;
+        }
+        song.pads.retain(|p| p.note != pad.note || !p.sound.trim().is_empty());
+        song.pads.push(pad);
+        self.song = at;
+        self.touch();
+        true
     }
 
     /// The recording at `path`, decoded once and kept.
@@ -378,7 +482,9 @@ impl LiveState {
                 sound,
                 gain_db: spec.gain_db,
                 looping: spec.looping,
+                loop_from: spec.loop_from,
                 toggle: spec.toggle,
+                exclusive: spec.exclusive,
                 fade_in: spec.fade_in,
                 fade_out: spec.fade_out,
             });
@@ -386,7 +492,16 @@ impl LiveState {
         if missing > 0 {
             self.message = crate::localized_format!("{missing} pad sound files are missing", missing = missing);
         }
-        Some(Arc::new(LiveSet { name: song.name.clone(), pads, master_db: song.master_db, low_db: song.low_db, high_db: song.high_db }))
+        let aliases = self.aliases();
+        Some(Arc::new(LiveSet {
+            name: song.name.clone(),
+            pads,
+            aliases,
+            even: !song.dynamics,
+            master_db: song.master_db,
+            low_db: song.low_db,
+            high_db: song.high_db,
+        }))
     }
 }
 
@@ -395,7 +510,8 @@ impl SoundApp {
     pub fn stage_live(&mut self) {
         // A show can hold a wind that has since been remade: bring the recording on disk up to date
         // before the pads are handed over, so what is played is what the wind is now.
-        if self.live.dir.is_some() {
+        let pads = self.live.show.songs.iter().flat_map(|s| &s.pads);
+        if self.live.dir.as_ref().is_some_and(|dir| pads.into_iter().any(|p| Path::new(&p.sound) == dir.join(wind::FILE))) {
             let _ = self.live.wind();
         }
         let Some(set) = self.live.set() else { return };
@@ -459,8 +575,17 @@ impl SoundApp {
         self.live.staged = None;
     }
 
+    /// Songs or kits were added, removed or exchanged: what is on stage follows the one in front.
+    pub(crate) fn after_song_list_changed(&mut self) {
+        if self.live.staged.is_some() {
+            self.stage_live();
+        }
+        self.live.autosave();
+    }
+
     /// Hit a pad from the screen, as its controller would.
     pub fn hit_pad(&mut self, note: u8) {
+        let note = self.live.sent_by(note);
         if let Some(player) = &self.player {
             player.live_note(note, 100);
         } else if let Some(set) = self.live.set() {
@@ -494,6 +619,7 @@ impl SoundApp {
         }
         self.live.learning = Some(index);
         self.live.mapping = None;
+        self.live.numbering = None;
         self.live.message = crate::localization::text("Hit the pad on your controller now").to_owned();
     }
 
@@ -507,6 +633,7 @@ impl SoundApp {
         }
         self.live.fresh.clear();
         self.live.learning = None;
+        self.live.numbering = None;
         if self.live.staged != Some(self.live.song) {
             self.stage_live();
         }
@@ -518,6 +645,32 @@ impl SoundApp {
     pub fn stop_mapping(&mut self) {
         self.live.mapping = None;
         self.live.message = crate::localization::text("Mapping stopped").to_owned();
+    }
+
+    /// Listen for the controller's own pads: the first one hit is pad 1, the next pad 2. Nothing
+    /// changes until [`SoundApp::finish_numbering`].
+    pub fn number_pads(&mut self) {
+        self.live.fresh.clear();
+        self.live.learning = None;
+        self.live.mapping = None;
+        if self.live.staged != Some(self.live.song) {
+            self.stage_live();
+        }
+        self.live.numbering = Some(Vec::new());
+        self.live.message = crate::localization::text("Hit your pads in order, starting with pad 1").to_owned();
+    }
+
+    /// Keep the pads numbered so far. With none hit, the old numbers stay.
+    pub fn finish_numbering(&mut self) {
+        let Some(notes) = self.live.numbering.take() else { return };
+        if notes.is_empty() {
+            self.live.message = crate::localization::text("No pads were hit: the numbers are unchanged").to_owned();
+            return;
+        }
+        for (i, note) in notes.iter().enumerate() {
+            self.live.teach_pad(i + 1, *note);
+        }
+        self.live.message = crate::localized_format!("{count} pads numbered", count = notes.len());
     }
 
     /// Draw Live mode's screen.
@@ -556,17 +709,20 @@ mod tests {
         let dir = scratch("show");
         let path = dir.join("set.dawlive");
         let show = LiveShow {
+            pad_notes: vec![49, 57],
             name: "Tour".into(),
             songs: vec![
                 LiveSong {
                     name: "Opener".into(),
                     device: "DONNER DMK25Pro".into(),
                     pads: vec![LivePadSpec {
+                        exclusive: true,
                         note: 38,
                         name: "Wind".into(),
                         sound: "wind.wav".into(),
                         gain_db: -6.0,
                         looping: true,
+                        loop_from: 0.0,
                         toggle: true,
                         fade_in: 2.5,
                         fade_out: 1.5,
@@ -596,6 +752,7 @@ mod tests {
     fn each_song_keeps_its_own_pads() {
         let mut state = LiveState::default();
         state.show = LiveShow {
+            pad_notes: Vec::new(),
             name: "Set".into(),
             songs: vec![LiveSong { name: "One".into(), ..LiveSong::default() }, LiveSong { name: "Two".into(), ..LiveSong::default() }],
         };
@@ -619,6 +776,7 @@ mod tests {
         let mut state = LiveState::default();
         state.dir = Some(scratch("wind-song"));
         state.show = LiveShow {
+            pad_notes: Vec::new(),
             name: "S".into(),
             songs: vec![LiveSong {
                 name: "Mine".into(),
@@ -650,7 +808,7 @@ mod tests {
         let dir = scratch("wind");
         let mut state = LiveState::default();
         state.dir = Some(dir.clone());
-        state.show = LiveShow { name: "S".into(), songs: vec![LiveSong { name: "Windy".into(), ..LiveSong::default() }] };
+        state.show = LiveShow { name: "S".into(), pad_notes: Vec::new(), songs: vec![LiveSong { name: "Windy".into(), ..LiveSong::default() }] };
         let first = state.wind().expect("the wind is made");
         let bytes = std::fs::read(&first).unwrap();
         assert_eq!(&bytes[..4], b"RIFF");

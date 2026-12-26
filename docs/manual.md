@@ -410,6 +410,17 @@ palette can be changed without a mouse.
 audio callback itself, so a hit is heard one device buffer after it arrives and the session's
 tracks, transport and plugins are not involved at all. No session needs to be open.
 
+If hits feel late, choose a smaller buffer in **Setup › Playback Engine…** (128 is a good start; go
+back up if the sound crackles). The song on stage stays there when the device or buffer changes.
+Bluetooth headphones add a delay of their own, often a fifth of a second, that no buffer setting can
+remove: play through wired headphones or the computer's own output.
+
+On Linux, closing the window does not stop a set. While the desktop shows a tray, closing the window,
+**Quit** in the menu and its shortcut only put the window away: the pads keep playing. Click the
+tray icon, or start the app again, to bring the window back. **Quit** in the tray icon's menu is
+what ends the app, and it still asks about unsaved changes. Without a tray, closing quits as usual.
+On Wayland desktops other than Hyprland the window is minimised instead of hidden.
+
 - **Show** — one `.dawlive` file holds the setlist: a list of **songs**. The show is saved in the
   app's `Live` folder and written back whenever you change it; **Save show** writes it again, and
   **Open…** loads another.
@@ -417,10 +428,18 @@ tracks, transport and plugins are not involved at all. No session needs to be op
   **Level** trim, a **Loop** switch and its own **Fade in** and **Fade out**. Because every song
   carries its own pads, a sound that only exists to get from one song to the next lives in that
   song, in that setlist, and nowhere else.
+- **Loop / Once** on a pad's tile says whether its sound keeps playing, and a click changes it:
+  **Loop** goes on until you hit the pad again, **Once** plays it through and lets it end. Changing
+  it while the sound plays takes effect at once. It is the same switch as **Loop** on the pad's row.
 - **Start/stop** makes any sound behave like the wind's pad: a hit starts it and the next hit fades
   it out, instead of the next hit starting it over. It is the setting for a one-shot you want to
   hold under the song — a drone, a held chord, a texture — and it is on for every **Loop** pad
-  already, because a loop is played the same way.
+  already, because a loop is played the same way. A loop can hold just the end of its sound, so a
+  swell builds once and then keeps ringing: `live.pad` sets it with `loop_from`, in seconds, and
+  pointing at **Loop** shows it. Choosing another sound starts its loop at the beginning again.
+- **One at a time** makes pads hand over to each other: starting one fades out every other pad in
+  the song that has it on, over that pad's own **Fade out**. It is for long notes that should not
+  pile up, such as a run of synth notes. Pads without it play on.
 - **Fade in** is how long a pad takes to reach full level after a hit, in seconds; **Fade out** is
   how long it takes to die away once it is stopped — the second hit on a **Loop** pad, the end of a
   one-shot's recording, or **Stop all**. The default 0.002 s and 0.008 s are just enough that a
@@ -435,6 +454,25 @@ tracks, transport and plugins are not involved at all. No session needs to be op
 - **Controller** — the song remembers the controller it was built on, by name. Notes are mapped by
   note, so any controller plays the pads while the named one is unplugged: build the show at home,
   plug the pad in at the venue, and it answers the same notes.
+- **Your pads, by number** — the tiles above the rows are the controller's own pads, numbered, with
+  what each one plays in this song. Hit a pad while the song is live and its tile is outlined and
+  named (**You hit pad 4: …**). Click a tile to hear it, or an empty one to choose its sound.
+  Drag a tile onto another pad to move its sound there; if that pad has a sound, the two trade places.
+  Drop it on the trash can beside the last tile to take it off its pad. The recording stays on disk,
+  and clicking the trash can puts the last sound back.
+  Press **Number pads** once to set them up: hit the pads in order starting with pad 1, then press
+  **Done**. Sounds stay with the pad's number.
+- **Device** — the controller in use, saved by name in the `Live` folder (`devices.json`) and shared
+  by every show. It remembers every note each pad sends, because some controllers change them with
+  the preset chosen on them. When a pad sends a note the device does not know, the screen asks
+  **Which pad did you hit?**: press its number once and it is remembered. The menu holds your other
+  devices, **Add a device…** and **Remove this device** (once it has no kits).
+- **My kits** — under the setlist, sets of sounds of your own for that device. **New kit** starts
+  with empty pads; click a pad to choose its sound from a file, from any song or kit, or from the
+  sound library. A kit plays and is edited like a song, and saves itself. **Save as kit** copies the
+  song in front, **Add to setlist** copies a kit into the show, and **Delete kit** asks twice.
+- **No.** — the first column of each row: choose which numbered pad plays that sound. If another
+  sound is already there, the two trade places. A dash means the row's note is not a numbered pad.
 - **Learn** — the quick way to map a pad: arm it with **Learn**, hit the pad on the controller, and
   the note that arrives is written on that pad. **Learn** puts the song on stage first, because
   that is where the player listens, so you are mapping by playing rather than by looking up note
@@ -469,13 +507,16 @@ tracks, transport and plugins are not involved at all. No session needs to be op
   level. The files are `wind-calm.wav`,
   `wind-deep.wav`, `wind-air.wav` and `wind-snowstorm.wav`, so any of them can also be given to a pad with **Choose a
   file…** when one of them is the one you want on stage. The same four are also put on the first
-  four pads of a song of their own, **Wind tests**, in the setlist: select it, take it live, and
+  four pads of a song of their own, **Wind tests**, in the setlist: select it and
   hit those four pads to compare them on the controller. Your own song is left exactly as it is.
-- **Take live** puts the selected song on the output; **Stop all** releases everything. Leaving
-  **Live** hands the output back to the session. The **last note** readout shows what the player
+- **The pads are live whenever the Live screen is open**: the selected song has the output, and
+  there is nothing to switch on. **Stop all** releases everything. Leaving **Live**, or opening the
+  **Session setlist…**, hands the output back to the session. The **last note** readout shows what the player
   heard last, so you can see a pad arrive before you trust the mapping.
 - **Song output** sets the song's level and two tone bands, **Low** and **High**, shelving around
-  700 Hz for a boomy or a dull room.
+  700 Hz for a boomy or a dull room. **Dynamics** is on for every song to begin with: soft hits
+  play softer. Turn it off and every hit in that song plays at full volume, except
+  the faintest, which come from a neighbouring pad shaking this one.
 - **Session setlist…** opens the older setlist of session files (`.dawshow`) — songs that open a
   whole session, with its tempo and mutes — from the same Live screen.
 
