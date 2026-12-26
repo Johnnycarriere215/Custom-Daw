@@ -181,7 +181,7 @@ fn only_a_sends_fader_icon_opens_its_level() {
     assert_eq!(h.state().ui.send_window, None);
     click(&mut h, pos2(800.0, 990.0));
 
-    click(&mut h, send_a(65.5));
+    click(&mut h, send_a(78.5));
     assert_eq!(h.state().ui.send_window, Some((snare, 0)));
     assert!(h.query_by_label("DESTINATION").is_none());
 }

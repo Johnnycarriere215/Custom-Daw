@@ -27,7 +27,7 @@ pub(crate) use sends::{send_slot, send_window};
 pub(crate) use slots::{insert_slot, instrument_slot};
 
 pub fn strip_width(narrow: bool) -> f32 {
-    if narrow { 64.0 } else { 98.0 }
+    if narrow { 78.0 } else { 116.0 }
 }
 
 pub fn show(app: &mut SoundApp, ui: &mut Ui) {

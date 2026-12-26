@@ -99,7 +99,7 @@ fn paint_hit(app: &mut SoundApp, track: TrackId, clip: ClipId, pitch: u8, step: 
 /// Plays one hit of `track`'s kit for `pitch` through the speakers. The instrument is rendered here
 /// for a moment on its own and auditioned like a library sound: the session, the transport and the
 /// track's own voices are untouched.
-fn audition(app: &SoundApp, track: TrackId, pitch: u8, velocity: u8) {
+pub(crate) fn audition(app: &SoundApp, track: TrackId, pitch: u8, velocity: u8) {
     let Some(player) = &app.player else { return };
     let Some(ins) = app.engine.session().track(track).and_then(|t| t.instrument.clone()) else { return };
     let Some(info) = soundcraft_dsp::plugin_info(&ins.plugin) else { return };

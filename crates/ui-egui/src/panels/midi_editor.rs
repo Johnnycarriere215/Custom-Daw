@@ -7,9 +7,9 @@ use serde_json::json;
 use soundcraft_model::{ClipContent, ClipId, Tool};
 use soundcraft_time::TICKS_PER_QUARTER;
 
-const KEY_W: f32 = 48.0;
-const ROW_H: f32 = 9.0;
-const VEL_H: f32 = 64.0;
+const KEY_W: f32 = 56.0;
+const ROW_H: f32 = 12.0;
+const VEL_H: f32 = 72.0;
 
 #[derive(Debug, Clone, Default)]
 pub struct MidiEditorState {
@@ -21,6 +21,8 @@ pub struct MidiEditorState {
     pub band: Option<egui::Pos2>,
     /// The lane under the roll: `None` shows velocities, `Some(cc)` a MIDI controller.
     pub lane: Option<u8>,
+    /// Notes copied in the editor, with their earliest start moved to 0.
+    pub note_clipboard: Vec<soundcraft_midi::Note>,
 }
 
 impl MidiEditorState {
@@ -100,14 +102,16 @@ impl Roll<'_> {
         127 - ((y - self.roll.min.y + self.scroll) / ROW_H).floor() as i32
     }
 
-    /// The note under `pos` and whether `pos` is on its resize edge.
+    /// The note under `pos` and whether `pos` is on its resize edge. The edge zone is wide enough
+    /// for a trackpad, but at most two fifths of a short note so the note can still be dragged.
     fn hit(&self, pos: egui::Pos2) -> Option<(usize, bool)> {
         self.sequence.notes.iter().enumerate().rev().find_map(|(i, n)| {
             let r = Rect::from_min_max(
                 pos2(self.x_of(n.start), self.y_of(i32::from(n.pitch))),
-                pos2(self.x_of(n.start + n.length).max(self.x_of(n.start) + 3.0), self.y_of(i32::from(n.pitch)) + ROW_H),
+                pos2(self.x_of(n.start + n.length).max(self.x_of(n.start) + 7.0), self.y_of(i32::from(n.pitch)) + ROW_H),
             );
-            r.contains(pos).then_some((i, pos.x > r.max.x - 5.0))
+            let edge = 8.0_f32.min(r.width() * 0.4);
+            r.contains(pos).then_some((i, pos.x > r.max.x - edge))
         })
     }
 
@@ -159,7 +163,7 @@ pub fn show(app: &mut SoundApp, ui: &mut Ui) {
         pos2(header.min.x + 110.0, header.center().y),
         Align2::LEFT_CENTER,
         format!(
-            "{} · {} notes · {} selected · Pencil: add · drag: move/select · arrows: move · Delete: remove",
+            "{} · {} notes · {} selected · Pencil: add · drag: move · drag note edge or Shift+←/→: stretch · Cmd+C/V: copy/paste · Delete: remove",
             clip.name,
             sequence.notes.len(),
             app.midi.selected.len()
@@ -200,7 +204,7 @@ pub fn show(app: &mut SoundApp, ui: &mut Ui) {
     let base = egui::Color32::from_rgb(track_color[0], track_color[1], track_color[2]);
     draw_notes(app, &painter, &g, base);
     let roll_id = ui.scope_id().with(("roll", cid.0));
-    note_pointer(app, ui, &g, cid, s.edit.tool == Tool::Pencil, roll_id);
+    note_pointer(app, ui, &g, cid, track, s.edit.tool == Tool::Pencil, roll_id);
     note_keys(app, ui, &g, cid, roll_id);
     velocity_lane(app, ui, &g, cid, base, full.min.x + 6.0);
 }
@@ -440,7 +444,7 @@ fn draw_notes(app: &SoundApp, painter: &egui::Painter, g: &Roll<'_>, base: Color
                 p = (p + d.dy_semi as i32).clamp(0, 127);
             }
         }
-        let r = Rect::from_min_max(pos2(g.x_of(st), g.y_of(p) + 1.0), pos2(g.x_of(st + ln).max(g.x_of(st) + 3.0), g.y_of(p) + ROW_H - 1.0));
+        let r = Rect::from_min_max(pos2(g.x_of(st), g.y_of(p) + 1.0), pos2(g.x_of(st + ln).max(g.x_of(st) + 7.0), g.y_of(p) + ROW_H - 1.0));
         let sel = app.midi.selected.contains(&i);
         let k = 0.45 + 0.55 * f32::from(n.velocity) / 127.0;
         let fill = if sel {
@@ -453,7 +457,7 @@ fn draw_notes(app: &SoundApp, painter: &egui::Painter, g: &Roll<'_>, base: Color
 }
 
 /// Pointer interaction on the roll: note and band selection, drags and clicks.
-fn note_pointer(app: &mut SoundApp, ui: &mut Ui, g: &Roll<'_>, cid: ClipId, pencil: bool, roll_id: egui::Id) {
+fn note_pointer(app: &mut SoundApp, ui: &mut Ui, g: &Roll<'_>, cid: ClipId, track: soundcraft_model::TrackId, pencil: bool, roll_id: egui::Id) {
     let Roll { sequence, roll, px_per_tick, grid_ticks, .. } = *g;
     // Interaction.
     let resp = ui.interact(roll, roll_id, Sense::click_and_drag());
@@ -461,6 +465,15 @@ fn note_pointer(app: &mut SoundApp, ui: &mut Ui, g: &Roll<'_>, cid: ClipId, penc
     // with the pointer off the pane — the way a piano roll is expected to behave.
     if resp.clicked() || resp.drag_started() || resp.gained_focus() {
         resp.request_focus();
+    }
+    // Show what a press would do: stretch on a note edge, move on its body, draw with the Pencil.
+    if let Some(hover) = resp.hover_pos() {
+        match g.hit(hover) {
+            Some((_, true)) => ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal),
+            Some((_, false)) => ui.ctx().set_cursor_icon(egui::CursorIcon::Grab),
+            None if pencil => ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair),
+            None => {}
+        }
     }
     if resp.drag_started()
         && let Some(p) = resp.interact_pointer_pos()
@@ -531,15 +544,23 @@ fn note_pointer(app: &mut SoundApp, ui: &mut Ui, g: &Roll<'_>, cid: ClipId, penc
                 } else {
                     app.midi.selected = vec![i];
                 }
-                // Audition on the instrument would go here (needs a live MIDI input path).
+                // Hear the note through the track's instrument, so notes can be placed by ear.
+                if let Some(n) = sequence.notes.get(i) {
+                    crate::panels::drum_grid::audition(app, track, n.pitch, n.velocity);
+                }
             }
             None if pencil => {
                 let pitch = g.pitch_at(p.y).clamp(0, 127);
-                let start = (((p.x - roll.min.x) / px_per_tick) as i64 / grid_ticks) * grid_ticks;
-                let _ = app.run(
+                // The nearest grid line to the click, as note moves snap; the left edge of the
+                // grid cell would put the note up to half a step away from the cursor.
+                let start = g.snap(p.x - roll.min.x);
+                let added = app.run(
                     "midi.note_add",
                     json!({"clip": cid.0, "pitch": pitch, "start_ticks": start.max(0), "length_ticks": grid_ticks, "velocity": 100}),
                 );
+                if added.is_ok() {
+                    crate::panels::drum_grid::audition(app, track, pitch as u8, 100);
+                }
                 app.midi.selected.clear();
             }
             None => app.midi.selected.clear(),
@@ -558,19 +579,74 @@ fn note_keys(app: &mut SoundApp, ui: &mut Ui, g: &Roll<'_>, cid: ClipId, roll_id
     let focused = ui.memory(|m| m.has_focus(roll_id));
     let active = focused || (!ui.ctx().egui_wants_keyboard_input() && (ui.rect_contains_pointer(roll) || !app.midi.selected.is_empty()));
     if active {
-        let (all, up, down, left, right, shift) = ui.input(|i| {
+        let (all, up, down, left, right, shift, copy, cut, paste) = ui.input(|i| {
             let arrows = !i.modifiers.alt && !i.modifiers.command && !i.modifiers.ctrl;
+            let cmd = i.modifiers.command && !i.modifiers.alt && !i.modifiers.shift;
             (
-                i.modifiers.command && i.key_pressed(egui::Key::A),
+                cmd && i.key_pressed(egui::Key::A),
                 arrows && i.key_pressed(egui::Key::ArrowUp),
                 arrows && i.key_pressed(egui::Key::ArrowDown),
-                arrows && !i.modifiers.shift && i.key_pressed(egui::Key::ArrowLeft),
-                arrows && !i.modifiers.shift && i.key_pressed(egui::Key::ArrowRight),
+                arrows && i.key_pressed(egui::Key::ArrowLeft),
+                arrows && i.key_pressed(egui::Key::ArrowRight),
                 i.modifiers.shift,
+                cmd && i.key_pressed(egui::Key::C),
+                cmd && i.key_pressed(egui::Key::X),
+                cmd && i.key_pressed(egui::Key::V),
             )
         });
         if all {
             app.midi.selected = (0..sequence.notes.len()).collect();
+        }
+        // Note clipboard: the roll takes Copy/Cut/Paste for its notes whenever it owns the keys
+        // (it is hovered or focused, or notes are selected).
+        if (copy || cut) && !app.midi.selected.is_empty() {
+            let mut notes: Vec<soundcraft_midi::Note> =
+                sequence.notes.iter().enumerate().filter(|(i, _)| app.midi.selected.contains(i)).map(|(_, n)| *n).collect();
+            if let Some(first) = notes.iter().map(|n| n.start).min() {
+                for n in &mut notes {
+                    n.start -= first;
+                }
+            }
+            app.midi.note_clipboard = notes;
+            if cut {
+                let _ = app.run("midi.note_delete", json!({"clip": cid.0, "indices": app.midi.selected}));
+                app.midi.selected.clear();
+            }
+        } else if paste && !app.midi.note_clipboard.is_empty() {
+            let (clip_start, at) = {
+                let s = app.engine.session();
+                (s.find_clip(cid).map_or(0, |(_, c)| c.start), s.edit.selection.start)
+            };
+            let s = app.engine.session();
+            let rel = s.tempo.samples_to_ticks(at.max(clip_start), s.sample_rate) - s.tempo.samples_to_ticks(clip_start, s.sample_rate);
+            let paste_at = (rel / grid_ticks).max(0) * grid_ticks;
+            let notes = app.midi.note_clipboard.clone();
+            let mut selected = Vec::new();
+            for n in notes {
+                let added = app.run(
+                    "midi.note_add",
+                    json!({"clip": cid.0, "pitch": n.pitch, "start_ticks": paste_at + n.start, "length_ticks": n.length, "velocity": n.velocity, "channel": n.channel}),
+                );
+                if let Ok(v) = added
+                    && let Some(i) = v["index"].as_u64()
+                {
+                    selected.push(i as usize);
+                }
+            }
+            if !selected.is_empty() {
+                app.midi.selected = selected;
+            }
+        }
+        // Shift+Left/Right stretches the selected notes, so note length needs no mouse at all.
+        let stretch = if shift && right {
+            grid_ticks
+        } else if shift && left {
+            -grid_ticks
+        } else {
+            0
+        };
+        if stretch != 0 && !app.midi.selected.is_empty() {
+            let _ = app.run("midi.notes_stretch", json!({"clip": cid.0, "indices": app.midi.selected, "ticks": stretch}));
         }
         let semi = if up {
             1
@@ -579,9 +655,9 @@ fn note_keys(app: &mut SoundApp, ui: &mut Ui, g: &Roll<'_>, cid: ClipId, roll_id
         } else {
             0
         } * if shift { 12 } else { 1 };
-        let ticks = if right {
+        let ticks = if right && !shift {
             grid_ticks
-        } else if left {
+        } else if left && !shift {
             -grid_ticks
         } else {
             0

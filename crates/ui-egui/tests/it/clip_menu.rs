@@ -56,9 +56,25 @@ fn select_all_of(h: &mut Harness<'_, SoundApp>, tracks: &[&str]) {
     h.state_mut().engine.execute("edit.select", &serde_json::json!({"tracks": tracks, "start": 0, "end": 48_000 * 600})).unwrap();
 }
 
+/// A point on the first Kick clip: the middle of its row and of the clip in time.
+fn kick_clip_point(h: &Harness<'_, SoundApp>) -> (f32, f32) {
+    let s = h.state().engine.session();
+    let row = s
+        .tracks
+        .iter()
+        .position(|t| t.name == "Kick")
+        .and_then(|i| h.state().edit_layout.rows.get(i))
+        .map(|(_, r)| *r)
+        .expect("the demo has a Kick row");
+    let clip = s.tracks.iter().find(|t| t.name == "Kick").and_then(|t| t.clips().first()).expect("the demo has a Kick clip");
+    let tl = soundcraft_ui_egui::edit_window::rect(h.state().edit_layout.timeline);
+    (soundcraft_ui_egui::edit_window::x_of(s, tl, clip.start + clip.length / 2), row[1] + (row[3] - row[1]) / 2.0)
+}
+
 /// Right-clicks the Kick clip and clicks `item` in its menu, moving onto the item first as a real pointer would.
 fn kick_menu(h: &mut Harness<'_, SoundApp>, item: &str) {
-    press(h, 880.0, 240.0, PointerButton::Secondary);
+    let (x, y) = kick_clip_point(h);
+    press(h, x, y, PointerButton::Secondary);
     for _ in 0..10 {
         step(h);
     }

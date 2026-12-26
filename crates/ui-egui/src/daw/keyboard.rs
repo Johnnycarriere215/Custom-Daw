@@ -752,6 +752,54 @@ fn key_port(app: &SoundApp) -> Option<u8> {
     Some(feed.ports().assign(device.unwrap_or(SCREEN_PORT)))
 }
 
+/// Switch input monitoring on for the track the keys play, so a pad or key is heard even when the
+/// track was not chosen through the sound picker.
+fn ensure_monitored(app: &mut SoundApp) {
+    let Some(id) = target(app) else { return };
+    let on = app.engine.session().track(id).is_some_and(|t| t.mixer.input_monitor);
+    if !on {
+        let _ = app.run("mix.input_monitor", json!({"tracks": [id.0], "value": true}));
+    }
+}
+
+/// Write one note at the insertion point and move the insertion on by its length, as step input.
+/// When the target track has no MIDI clip yet, a bar-long clip is made first, so a pad or key
+/// writes straight into the editor on a new track.
+fn step_write(app: &mut SoundApp, pitch: u8, len: i64) {
+    let Some(track) = target(app) else { return };
+    let cid = match crate::midi_editor::target_clip(app) {
+        Some(cid) => cid,
+        None => {
+            if !app.engine.session().track(track).is_some_and(|t| t.kind.is_midi()) {
+                return;
+            }
+            let (at, end) = {
+                let s = app.engine.session();
+                let at = s.edit.playhead.max(0);
+                let tick = s.tempo.samples_to_ticks(at, s.sample_rate);
+                (at, s.tempo.tick_to_samples(tick + soundcraft_time::TICKS_PER_QUARTER * 16, s.sample_rate))
+            };
+            let Ok(v) = app.run("midi.new_clip", json!({"track": track.0, "start": at, "end": end.max(at + 1)})) else { return };
+            let Some(clip) = v["clip"].as_u64() else { return };
+            app.select_clips(vec![clip]);
+            soundcraft_model::ClipId(clip)
+        }
+    };
+    let (clip_start, at, next) = {
+        let s = app.engine.session();
+        let (clip_start, at) = (s.find_clip(cid).map_or(0, |(_, c)| c.start), s.edit.playhead.max(0));
+        let at_tick = s.tempo.samples_to_ticks(at, s.sample_rate);
+        (clip_start, at, s.tempo.tick_to_samples(at_tick + len, s.sample_rate))
+    };
+    let rel = {
+        let s = app.engine.session();
+        s.tempo.samples_to_ticks(at, s.sample_rate) - s.tempo.samples_to_ticks(clip_start, s.sample_rate)
+    };
+    if app.run("midi.note_add", json!({"clip": cid.0, "pitch": pitch, "start_ticks": rel.max(0), "length_ticks": len})).is_ok() {
+        let _ = app.run("transport.locate", json!({"at": next}));
+    }
+}
+
 /// Make `sound` playable now: reuse the target instrument track or add one, set the sound,
 /// input-monitor it and show the keys.
 pub fn start(app: &mut SoundApp, sound: &'static Sound) {
@@ -833,17 +881,17 @@ pub fn strip(app: &mut SoundApp, ui: &mut Ui) {
     }
     let t = Tokens::current();
     egui::Panel::top("daw_keys")
-        .exact_size(40.0)
-        .frame(egui::Frame::NONE.fill(t.toolbar_bg).inner_margin(egui::Margin::symmetric(12, 8)).stroke(Stroke::new(1.0, t.border)))
+        .exact_size(52.0)
+        .frame(egui::Frame::NONE.fill(t.toolbar_bg).inner_margin(egui::Margin::symmetric(16, 10)).stroke(Stroke::new(1.0, t.border)))
         .show(ui, |ui| {
             ui.horizontal_centered(|ui| {
-                let (rect, _) = ui.allocate_exact_size(vec2(22.0, 15.0), Sense::hover());
+                let (rect, _) = ui.allocate_exact_size(vec2(28.0, 20.0), Sense::hover());
                 piano_glyph(ui.painter(), rect, t.accent);
-                ui.add_space(8.0);
-                ui.label(RichText::new(text("MIDI keyboard")).font(bold(12.0)).color(t.text));
-                ui.add_space(6.0);
+                ui.add_space(12.0);
+                ui.label(RichText::new(text("MIDI keyboard")).font(bold(13.5)).color(t.text));
+                ui.add_space(10.0);
                 let names = devices.join(", ");
-                ui.label(RichText::new(names).font(regular(11.0)).color(t.text_dim));
+                ui.label(RichText::new(names).font(regular(12.5)).color(t.text_dim));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if pill(ui, text("Set up…"), false, true).on_hover_text(text("Choose which MIDI inputs are listened to")).clicked() {
                         app.ui.show_playback_engine = true;
@@ -961,8 +1009,8 @@ pub fn keys_panel(app: &mut SoundApp, ui: &mut Ui) {
             }
         }
     });
-    ui.add_space(4.0);
-    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width().max(400.0), 86.0), Sense::click_and_drag());
+    ui.add_space(6.0);
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width().max(400.0), 112.0), Sense::click_and_drag());
     let octave = ui.data(|d| d.get_temp::<i32>(egui::Id::unique("keys-octave"))).unwrap_or(4);
     let base = ((octave.clamp(0, 8) as u8) * 12 + 12).min(108);
     // White keys first, then the black keys over them, each with the note it plays.
@@ -977,7 +1025,7 @@ pub fn keys_panel(app: &mut SoundApp, ui: &mut Ui) {
             pos2(key.center().x, key.max.y - 7.0),
             egui::Align2::CENTER_BOTTOM,
             soundcraft_midi::note_name(*p),
-            regular(8.5),
+            regular(10.0),
             t.text_dim,
         );
         hits.push((key, *p, false));
@@ -1000,6 +1048,9 @@ pub fn keys_panel(app: &mut SoundApp, ui: &mut Ui) {
     let held: Option<u8> = ui.data(|d| d.get_temp(held_id));
     let want = if down { under } else { None };
     if want != held {
+        if want.is_some() {
+            ensure_monitored(app);
+        }
         if let Some(note) = held {
             play(app, note, false);
         }
@@ -1019,16 +1070,8 @@ pub fn keys_panel(app: &mut SoundApp, ui: &mut Ui) {
     // selected MIDI clip at the insertion point and moves the insertion on.
     if resp.clicked()
         && let Some(pitch) = under
-        && let Some(cid) = crate::midi_editor::target_clip(app)
     {
-        let s = app.engine.session();
-        let (clip_start, at) = (s.find_clip(cid).map_or(0, |(_, c)| c.start), s.edit.selection.start);
-        let rel = s.tempo.samples_to_ticks(at, s.sample_rate) - s.tempo.samples_to_ticks(clip_start, s.sample_rate);
-        let len = soundcraft_time::TICKS_PER_QUARTER / 2;
-        let _ = app.run("midi.note_add", json!({"clip": cid.0, "pitch": pitch, "start_ticks": rel.max(0), "length_ticks": len}));
-        let s = app.engine.session();
-        let next = s.tempo.tick_to_samples(s.tempo.samples_to_ticks(at, s.sample_rate) + len, s.sample_rate);
-        let _ = app.run("transport.locate", json!({"at": next}));
+        step_write(app, pitch, soundcraft_time::TICKS_PER_QUARTER / 2);
     }
     if let Some(id) = target.filter(|id| plays_kit(app, *id)) {
         ui.add_space(6.0);
@@ -1062,18 +1105,26 @@ fn pad_grid(app: &mut SoundApp, ui: &mut Ui, pads: &[(u8, &'static str)]) {
             if i > 0 && i % 4 == 0 {
                 ui.end_row();
             }
-            let (rect, resp) = ui.allocate_exact_size(vec2(width, 38.0), Sense::click_and_drag());
+            let (rect, resp) = ui.allocate_exact_size(vec2(width, 50.0), Sense::click_and_drag());
             let lit = resp.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_down());
             if lit {
                 want = Some(*note);
             }
             ui.painter().rect_filled(rect, 6.0, if lit { t.accent } else { t.toolbar_group });
             ui.painter().rect_stroke(rect, 6.0, Stroke::new(1.0, if lit { t.accent } else { t.border }), egui::StrokeKind::Inside);
-            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text(name), regular(10.5), if lit { ink_on(t.accent) } else { t.text });
+            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text(name), regular(12.0), if lit { ink_on(t.accent) } else { t.text });
             let _ = ui.ctx().accesskit_node_builder(resp.id, |node| node.set_label(text(name).to_owned()));
+            // A clicked pad also writes its note at the insertion point, like a key: a beat made
+            // on the pads or with the live sound lands on the track in the editor.
+            if resp.clicked() {
+                step_write(app, *note, soundcraft_time::TICKS_PER_QUARTER / 4);
+            }
         }
     });
     if want != held {
+        if want.is_some() {
+            ensure_monitored(app);
+        }
         if let Some(note) = held {
             play(app, note, false);
         }
@@ -1093,6 +1144,26 @@ fn ink_on(fill: Color32) -> Color32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A pad or key writes its note into the editor: on a fresh track with no clip yet, a clip is
+    /// made first so the note has somewhere to go, and the insertion point moves past it.
+    #[test]
+    fn step_input_writes_a_note_into_a_new_clip_on_a_fresh_track() {
+        use soundcraft_model::ClipContent;
+        let _palette = crate::theme::lock_test_palette();
+        let mut app = SoundApp::new(soundcraft_engine::Engine::default(), None, crate::Services::default());
+        app.run("track.new", json!({"kind": "instrument", "name": "Drums"})).unwrap();
+        let id = app.engine.session().tracks[0].id;
+        app.run("edit.select", json!({"tracks": [id.0]})).unwrap();
+        assert!(app.engine.session().track(id).unwrap().clips().is_empty());
+        step_write(&mut app, 36, soundcraft_time::TICKS_PER_QUARTER / 4);
+        let track = app.engine.session().track(id).unwrap();
+        assert_eq!(track.clips().len(), 1, "a clip is made for the first pad hit");
+        let ClipContent::Midi { sequence } = &track.clips()[0].content else { panic!("a MIDI clip") };
+        assert_eq!(sequence.notes.len(), 1);
+        assert_eq!(sequence.notes[0].pitch, 36);
+        assert!(app.engine.session().edit.playhead > 0, "the insertion point moved past the note");
+    }
 
     /// A preset with a misspelled parameter would load silently as the default, so check every one
     /// against the instrument's own parameter table.

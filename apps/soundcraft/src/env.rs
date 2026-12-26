@@ -23,7 +23,7 @@ pub(crate) const VARS: &[(&str, &str)] = &[
     (CONFIG_DIR, "The settings folder (ui.json, Autosave, Presets, logs); empty: none (unlike the others, where empty counts as unset)"),
     (NO_PREFS, "1 doesn't read or write preferences and logs to stderr only; 0 or unset is off"),
     (NO_SYSTEM_FONTS, "1 uses the built-in fonts only; 0 or unset is off"),
-    (WAYLAND, "Linux: 1 forces native Wayland, 0 forces XWayland; Hyprland uses native Wayland by default"),
+    (WAYLAND, "Linux: 1 forces native Wayland, 0 forces XWayland; Wayland sessions use native Wayland by default"),
     (RUST_LOG, "Log filter, env_logger style: debug, warn,soundcraft_mix=trace"),
 ];
 
@@ -84,18 +84,21 @@ impl Env {
         self.no_system_fonts != Switch::On
     }
 
-    /// Whether to run through XWayland: winit has no file drag-and-drop on Wayland, so dropping
-    /// files from the file manager showed a "no" cursor. Needs a nonempty `DISPLAY`
-    /// (`display`). `SOUNDCRAFT_WAYLAND=1` keeps the native backend. Under Hyprland
-    /// (`HYPRLAND_INSTANCE_SIGNATURE` set and `SOUNDCRAFT_WAYLAND` not `0`) the native Wayland
-    /// backend is used instead, because resizing and tiling work better there.
+    /// Whether to run through XWayland. A Wayland session (`wayland_display` set and not empty)
+    /// runs on native Wayland: XWayland coordinates drift from the pointer under fractional
+    /// display scaling, so clicks miss what is under the cursor. XWayland is used only on a plain
+    /// X11 session (a nonempty `DISPLAY`, no Wayland display) or when `SOUNDCRAFT_WAYLAND=0`
+    /// asks for it. `SOUNDCRAFT_WAYLAND=1` always keeps the native backend.
     #[cfg(any(test, all(unix, not(target_os = "macos"))))]
-    pub(crate) fn use_xwayland(&self, display: Option<&OsString>, hyprland: Option<&OsString>) -> bool {
-        let hyprland = hyprland.is_some_and(|v| !v.is_empty());
-        if self.wayland == Switch::On || (hyprland && self.wayland != Switch::Off) {
+    pub(crate) fn use_xwayland(&self, display: Option<&OsString>, wayland_display: Option<&OsString>) -> bool {
+        if self.wayland == Switch::On {
             return false;
         }
-        display.is_some_and(|d| !d.is_empty())
+        if self.wayland == Switch::Off {
+            return display.is_some_and(|d| !d.is_empty());
+        }
+        let wayland = wayland_display.is_some_and(|d| !d.is_empty());
+        !wayland && display.is_some_and(|d| !d.is_empty())
     }
 }
 
@@ -140,18 +143,21 @@ mod tests {
     }
 
     #[test]
-    fn xwayland_needs_a_display_and_wayland_not_forced() {
+    fn xwayland_is_for_x11_sessions_and_explicit_requests() {
         let display = OsString::from(":0");
         let empty = OsString::new();
-        let hypr = OsString::from("abc123");
+        let wayland = OsString::from("wayland-1");
+        // A plain X11 session: only DISPLAY is set.
         assert!(Env::default().use_xwayland(Some(&display), None));
-        assert!(Env { wayland: Switch::Off, ..Env::default() }.use_xwayland(Some(&display), Some(&hypr)));
+        assert!(Env::default().use_xwayland(Some(&display), Some(&empty)), "an empty WAYLAND_DISPLAY is not Wayland");
+        // A Wayland session uses native Wayland unless SOUNDCRAFT_WAYLAND=0 asks for XWayland.
+        assert!(!Env::default().use_xwayland(Some(&display), Some(&wayland)), "native Wayland avoids XWayland click offsets");
+        assert!(Env { wayland: Switch::Off, ..Env::default() }.use_xwayland(Some(&display), Some(&wayland)));
+        assert!(!Env { wayland: Switch::Off, ..Env::default() }.use_xwayland(None, Some(&wayland)), "XWayland needs a DISPLAY");
+        // SOUNDCRAFT_WAYLAND=1 always keeps native Wayland.
         assert!(!Env { wayland: Switch::On, ..Env::default() }.use_xwayland(Some(&display), None));
         assert!(!Env::default().use_xwayland(None, None));
         assert!(!Env::default().use_xwayland(Some(&empty), None));
-        // Hyprland uses native Wayland by default, and XWayland only when asked for.
-        assert!(!Env::default().use_xwayland(Some(&display), Some(&hypr)));
-        assert!(Env::default().use_xwayland(Some(&display), Some(&empty)), "an empty Hyprland marker is not Hyprland");
     }
 
     #[test]

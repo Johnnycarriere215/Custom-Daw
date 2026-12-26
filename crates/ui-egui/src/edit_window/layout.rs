@@ -1,17 +1,17 @@
 use super::{Rect, Samples, Session, Track, pos2};
 
-pub const HEADER_W: f32 = 136.0;
+pub const HEADER_W: f32 = 164.0;
 
-pub const COLUMN_W: f32 = 112.0;
+pub const COLUMN_W: f32 = 132.0;
 
 /// Insert, send and instrument columns: Pro Tools' narrow stacks of slots.
-const PLUGIN_COLUMN_W: f32 = 75.0;
+const PLUGIN_COLUMN_W: f32 = 88.0;
 
 /// The track colour bar at the left of each track header: Logic's thin identity line.
 pub(super) const STRIP_W: f32 = 8.0;
 
 /// The row under the rulers that holds the column titles, when any column is shown.
-pub(super) const COLUMN_TITLES_H: f32 = 16.0;
+pub(super) const COLUMN_TITLES_H: f32 = 22.0;
 
 /// An optional Edit-window column: view id, menu label, title and width.
 pub(super) type Column = (&'static str, &'static str, &'static str, f32);
@@ -36,7 +36,7 @@ pub fn header_width(cols: &[Column]) -> f32 {
     HEADER_W + cols.iter().map(|c| c.3).sum::<f32>()
 }
 
-pub const RULER_H: f32 = 17.0;
+pub const RULER_H: f32 = 23.0;
 
 /// Geometry of the last frame, for hit testing and agents (`ui.inspect`).
 #[derive(Debug, Clone, Default, serde::Serialize)]
@@ -93,7 +93,7 @@ pub fn sample_at(s: &Session, tl: Rect, x: f32) -> Samples {
     s.edit.zoom.scroll + soundcraft_time::to_samples(f64::from(x - tl.min.x) * s.edit.zoom.samples_per_px)
 }
 
-pub const LANE_H: f32 = 46.0;
+pub const LANE_H: f32 = 58.0;
 
 pub fn track_height(t: &Track) -> f32 {
     let alt = if t.view == "playlists" { t.playlists.len().saturating_sub(1) as f32 * LANE_H } else { 0.0 };

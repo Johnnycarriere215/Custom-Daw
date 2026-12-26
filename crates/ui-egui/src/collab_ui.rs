@@ -37,6 +37,8 @@ pub struct CollabUi {
     pub chat: Vec<(String, String)>,
     pub chat_input: String,
     pub audio_active: bool,
+    /// Guest: mute the host's stream and hear only this machine's own playback.
+    pub remote_muted: bool,
     last_audio_at: f64,
     /// Host: the room identity kept in the saved room, so a resumed session gets the same
     /// endpoint and token.
@@ -75,6 +77,7 @@ impl Default for CollabUi {
             chat: Vec::new(),
             chat_input: String::new(),
             audio_active: false,
+            remote_muted: false,
             last_audio_at: f64::NEG_INFINITY,
             host_identity: None,
             room_checked: false,
@@ -249,6 +252,7 @@ fn cleanup(app: &mut SoundApp) {
     app.collab.host_code.clear();
     app.collab.host_identity = None;
     app.collab.audio_active = false;
+    app.collab.remote_muted = false;
     app.collab.last_audio_at = f64::NEG_INFINITY;
     app.collab.tap = None;
     // Chat is never kept: it is deleted on every way out of a session, saved or not.
@@ -386,6 +390,7 @@ fn join(app: &mut SoundApp, p: &Value) -> Result<Value, String> {
     app.collab.files.clear();
     app.collab.requested.clear();
     app.collab.latest_state = None;
+    app.collab.remote_muted = false;
     app.collab.status = "Joining…".into();
     // The guest hears the host's stream, so silence the local player.
     if let Some(player) = &app.player {
@@ -393,6 +398,24 @@ fn join(app: &mut SoundApp, p: &Value) -> Result<Value, String> {
     }
     app.ui.show_collaboration = true;
     Ok(json!({"joining": true, "name": app.collab.guest_name}))
+}
+
+/// Guest: hear the host's mix, or mute it and work on this machine's own playback instead.
+fn audio_setting(app: &mut SoundApp, p: &Value) -> Result<Value, String> {
+    let muted = p.get("muted").and_then(Value::as_bool).unwrap_or(!app.collab.remote_muted);
+    app.collab.remote_muted = muted;
+    if let Some(audio) = &app.collab.remote_audio {
+        audio.reset();
+    }
+    if let Some(player) = &app.player {
+        player.set_muted(!muted);
+    }
+    app.collab.status = if muted {
+        crate::localization::text("Session audio muted: you hear only your own playback.").into()
+    } else {
+        crate::localization::text("Session audio on: you hear the host's mix.").into()
+    };
+    Ok(json!({"muted": muted}))
 }
 
 fn chat(app: &mut SoundApp, p: &Value) -> Result<Value, String> {
@@ -437,6 +460,7 @@ pub fn command(app: &mut SoundApp, id: &str, p: &Value) -> Option<Result<Value, 
         }
         "collab.status" => Some(Ok(status(app))),
         "collab.chat" => Some(chat(app, p)),
+        "collab.audio" => Some(audio_setting(app, p)),
         _ => None,
     }
 }
@@ -602,8 +626,11 @@ pub fn tick(app: &mut SoundApp, ctx: &egui::Context) {
             }
         }
     }
-    // Guest: incoming host audio chunks.
+    // Guest: incoming host audio chunks. A muted stream is dropped at once, so nothing piles up.
     while let Ok((samples, rate)) = sess.audio.try_recv() {
+        if app.collab.remote_muted {
+            continue;
+        }
         if let Some(audio) = &app.collab.remote_audio {
             audio.push(&samples, rate);
             app.collab.audio_active = true;
@@ -686,6 +713,27 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
                 }
             }
             ui.label(app.collab.status.clone());
+            if app.collab.role == Some(CollabRole::Guest) {
+                let mut muted = app.collab.remote_muted;
+                if crate::widgets::checkbox(ui, &mut muted, crate::localization::text("Mute the session audio (hear only my own playback)")).changed()
+                {
+                    let _ = audio_setting(app, &json!({"muted": muted}));
+                }
+            } else {
+                // The host streams the mix; soloing the selected tracks lets everyone hear just
+                // those tracks, which is how a friend listens to one part of the song.
+                let selected: Vec<u64> = app.engine.session().edit.selected_tracks.iter().map(|t| t.0).collect();
+                let all_solo =
+                    !selected.is_empty() && app.engine.session().tracks.iter().filter(|t| selected.contains(&t.id.0)).all(|t| t.mixer.solo);
+                if !selected.is_empty()
+                    && ui
+                        .button(crate::localization::text(if all_solo { "Stop soloing my tracks" } else { "Solo my selected tracks for everyone" }))
+                        .on_hover_text(crate::localization::text("Everyone hears only these tracks; your other tracks go quiet"))
+                        .clicked()
+                {
+                    let _ = app.run("mix.solo", json!({"tracks": selected, "value": !all_solo}));
+                }
+            }
             if !app.collab.peers.is_empty() {
                 ui.label(crate::localization::text("In this session"));
                 for name in &app.collab.peers {

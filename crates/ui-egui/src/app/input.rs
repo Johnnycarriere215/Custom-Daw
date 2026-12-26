@@ -14,6 +14,11 @@ impl SoundApp {
         // copy appended last time before appending the still-pending batch again: otherwise a
         // single queued key press would arrive once per hidden tick and run N times on restore.
         self.remove_injected(raw);
+        // The interface scale changed on the last frame: egui still holds the pointer in the old
+        // points, so give it the same spot in the new points before anything hit-tests a click.
+        if let Some(pos) = self.extra.pointer_fix.take() {
+            raw.events.push(egui::Event::PointerMoved(pos));
+        }
         self.host_keys_down = None;
         // An expired key/scroll batch was already stripped from the retained input above. A UI
         // pass that received it before the deadline crossed has consumed these flags; a hidden

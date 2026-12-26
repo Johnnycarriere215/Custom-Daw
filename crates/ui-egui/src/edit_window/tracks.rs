@@ -236,6 +236,34 @@ pub(crate) fn track_context_menu(app: &mut SoundApp, ui: &mut Ui, id: TrackId) {
         }
         ui.separator();
     }
+    // Any instrument track can take a sample or a built-in sound in one step from its menu.
+    if app.engine.session().track(id).is_some_and(|t| t.kind == soundcraft_model::TrackKind::Instrument) {
+        let can_pick = app.services.pick_open.is_some();
+        let load = ui
+            .add_enabled(can_pick, egui::Button::new(crate::localization::text("Load Sample…")))
+            .on_hover_text(crate::localization::text("Choose an audio file to play on this track"))
+            .on_disabled_hover_text(crate::localization::text("Drop an audio file on this track"));
+        if load.clicked() {
+            let picked = app.services.pick_open.as_ref().and_then(|pick| pick("mix.sampler_load", craft_audio::DECODE_EXTENSIONS));
+            if let Some(path) = picked {
+                match crate::dialogs::unicode(&path) {
+                    Ok(path) => {
+                        let r = app.run("mix.sampler_load", json!({"track": tid, "path": path}));
+                        app.sample_loaded(id, &path, r);
+                    }
+                    Err(e) => app.ui.status = crate::localization::error_text(&e.to_string()),
+                }
+            }
+        }
+        if ui.button(crate::localization::text("Open Sample Controls…")).clicked() {
+            let slot = soundcraft_mix::INSTRUMENT_SLOT;
+            if !app.ui.plugin_windows.contains(&(id, slot)) {
+                app.ui.plugin_windows.push((id, slot));
+            }
+            ui.close();
+        }
+        ui.separator();
+    }
     ui.menu_button(crate::localization::text("Add an Effect…"), |ui| crate::daw::effects::menu(app, ui, id));
     ui.separator();
     let selection: Vec<u64> = {

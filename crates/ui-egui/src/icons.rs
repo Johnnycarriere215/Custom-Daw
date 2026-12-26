@@ -172,6 +172,12 @@ pub fn draw(painter: &Painter, r: Rect, name: &str, color: Color32) {
             path(&[at(9.2, 9.6), at(10.4, 7.6), at(13.6, 7.6), at(15.0, 9.8), at(12.8, 12.4), at(12.0, 13.6)]);
             painter.circle_filled(at(12.0, 17.0), 1.3 * u, color);
         }
+        // Download: an arrow into a tray, for installing an update.
+        "download" => {
+            line(at(12.0, 3.6), at(12.0, 14.6));
+            path(&[at(7.6, 10.4), at(12.0, 14.8), at(16.4, 10.4)]);
+            path(&[at(4.4, 15.8), at(4.4, 19.4), at(19.6, 19.4), at(19.6, 15.8)]);
+        }
         // Save: a disk with its shutter and its label, the one shape everyone reads as "save".
         "save" => {
             rounded(at(4.2, 4.2), at(19.8, 19.8), 2.4, 1.8);

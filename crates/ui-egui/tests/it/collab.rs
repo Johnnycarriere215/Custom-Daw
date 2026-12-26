@@ -99,6 +99,15 @@ fn guest_joins_edits_and_chats_with_host() {
     let host_shown = host.collab.chat.iter().filter(|(_, text)| text == "hello Alice").count();
     assert_eq!(host_shown, 1, "host chat should show the message once: {:?}", host.collab.chat);
 
+    // A guest can mute the host's stream and keep hearing its own playback instead.
+    let muted = guest.run("collab.audio", serde_json::json!({"muted": true})).unwrap();
+    assert_eq!(muted["muted"], true);
+    assert!(guest.collab.remote_muted, "the guest stream is muted");
+    assert!(guest.collab.status.contains("muted"), "{}", guest.collab.status);
+    let on = guest.run("collab.audio", serde_json::json!({"muted": false})).unwrap();
+    assert_eq!(on["muted"], false);
+    assert!(!guest.collab.remote_muted, "the host stream is back on");
+
     guest.run("collab.leave", serde_json::json!({})).unwrap();
     host.run("collab.leave", serde_json::json!({})).unwrap();
     for app in [&mut host, &mut guest] {

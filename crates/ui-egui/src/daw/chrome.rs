@@ -6,9 +6,9 @@ use crate::localization::text;
 use crate::theme::{Tokens, bold, regular};
 use egui::{Align, Align2, Color32, FontId, Layout, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
-pub const HEIGHT: f32 = 38.0;
+pub const HEIGHT: f32 = 52.0;
 /// Height when the bar wraps onto two rows at narrow window widths.
-pub const STACKED_HEIGHT: f32 = 66.0;
+pub const STACKED_HEIGHT: f32 = 90.0;
 
 /// The logo plate: FL-style amber, with a white sound wave, so the taskbar icon and this bar are
 /// one mark.
@@ -22,6 +22,7 @@ const TINT_MIXER: Color32 = Color32::from_rgb(0xE8, 0xC2, 0x54);
 const TINT_BROWSER: Color32 = Color32::from_rgb(0x52, 0xC7, 0xBE);
 const TINT_COLLAB: Color32 = Color32::from_rgb(0xEE, 0x82, 0xB0);
 const TINT_HELP: Color32 = Color32::from_rgb(0xE3, 0x9B, 0x5A);
+const TINT_UPDATE: Color32 = Color32::from_rgb(0x8B, 0xD4, 0x50);
 
 /// The small line glyphs the shell paints. Drawn, so they need no bitmap and stay crisp.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,12 +38,12 @@ pub enum Glyph {
 
 /// Width of one [`pill`] with `label`.
 fn pill_width(ui: &Ui, label: &str) -> f32 {
-    ui.painter().layout_no_wrap(label.to_owned(), regular(12.0), Color32::WHITE).size().x + 22.0
+    ui.painter().layout_no_wrap(label.to_owned(), regular(13.5), Color32::WHITE).size().x + 30.0
 }
 
 /// Width of one [`tile`] (icon and label) with `label`.
 fn tile_width(ui: &Ui, label: &str) -> f32 {
-    ui.painter().layout_no_wrap(label.to_owned(), regular(12.0), Color32::WHITE).size().x + 16.0 + 15.0 + 5.0 + 14.0
+    ui.painter().layout_no_wrap(label.to_owned(), regular(13.5), Color32::WHITE).size().x + 16.0 + 18.0 + 6.0 + 16.0
 }
 
 /// Paint the bar in one row when the window is wide enough, and on two rows when it is not, so
@@ -50,32 +51,32 @@ fn tile_width(ui: &Ui, label: &str) -> f32 {
 fn stacked(app: &SoundApp, ui: &Ui) -> bool {
     // The window width in points, not this layout's remaining width: the bar sits at the top of
     // the window and must wrap when the window itself is narrower than its two groups together.
-    let inner = ui.ctx().content_rect().width() - 24.0;
-    let mut left = 20.0 + 7.0 + 34.0 + 14.0;
+    let inner = ui.ctx().content_rect().width() - 32.0;
+    let mut left = 28.0 + 10.0 + 44.0 + 18.0;
     for screen in Screen::ALL {
-        left += tile_width(ui, text(screen.label())) + 2.0;
+        left += tile_width(ui, text(screen.label())) + 4.0;
     }
-    left += 8.0 + 28.0 + 28.0 + tile_width(ui, text("Save Session")) + 4.0;
+    left += 12.0 + 36.0 + 36.0 + tile_width(ui, text("Save Session")) + 8.0;
     if app.ui.daw.screen == Screen::Studio {
-        left += pill_width(ui, text("Add effect")) + 2.0;
+        left += pill_width(ui, text("Add effect")) + 4.0;
     }
     let mut right = tile_width(ui, text("Tutorial"))
+        + 12.0
         + 10.0
-        + 10.0
-        + ui.painter().layout_no_wrap(app.engine.session().name.clone(), regular(11.5), Color32::WHITE).size().x;
-    for label in ["Collaborate", "Browser", "Mixer", "Channel Rack", "Piano Roll", "Playlist"] {
-        right += tile_width(ui, text(label)) + 6.0;
+        + ui.painter().layout_no_wrap(app.engine.session().name.clone(), regular(13.0), Color32::WHITE).size().x;
+    for label in ["Update", "Collaborate", "Browser", "Mixer", "Channel Rack", "Piano Roll", "Playlist"] {
+        right += tile_width(ui, text(label)) + 8.0;
     }
-    left + right + 16.0 > inner
+    left + right + 24.0 > inner
 }
 
 /// One session/panel button: a coloured icon and its label, in the FL Studio toolbar style.
 fn tile(ui: &mut Ui, icon: &str, label: &str, active: bool, enabled: bool, tint: Color32) -> egui::Response {
     let t = Tokens::current();
-    let font = regular(12.0);
+    let font = regular(13.5);
     let measured = ui.painter().layout_no_wrap(label.to_owned(), font.clone(), Color32::WHITE).size();
     let sense = if enabled { Sense::click() } else { Sense::hover() };
-    let (rect, response) = ui.allocate_exact_size(vec2(16.0 + 15.0 + 5.0 + measured.x + 14.0, 24.0), sense);
+    let (rect, response) = ui.allocate_exact_size(vec2(16.0 + 18.0 + 6.0 + measured.x + 16.0, 34.0), sense);
     let hovered = enabled && response.hovered();
     let fill = if active {
         t.row_selected
@@ -84,9 +85,9 @@ fn tile(ui: &mut Ui, icon: &str, label: &str, active: bool, enabled: bool, tint:
     } else {
         Color32::TRANSPARENT
     };
-    ui.painter().rect_filled(rect, 6.0, fill);
+    ui.painter().rect_filled(rect, 8.0, fill);
     if active {
-        ui.painter().rect_stroke(rect, 6.0, Stroke::new(1.0, t.border_light), StrokeKind::Inside);
+        ui.painter().rect_stroke(rect, 8.0, Stroke::new(1.0, t.border_light), StrokeKind::Inside);
     }
     let icon_color = if !enabled {
         t.text_dim.gamma_multiply(0.55)
@@ -95,7 +96,7 @@ fn tile(ui: &mut Ui, icon: &str, label: &str, active: bool, enabled: bool, tint:
     } else {
         tint.gamma_multiply(0.82)
     };
-    let icon_rect = Rect::from_center_size(pos2(rect.min.x + 16.0 + 7.5, rect.center().y), vec2(14.5, 14.5));
+    let icon_rect = Rect::from_center_size(pos2(rect.min.x + 16.0 + 9.0, rect.center().y), vec2(18.0, 18.0));
     crate::icons::draw(ui.painter(), icon_rect, icon, icon_color);
     let shown = if !enabled {
         t.text_dim.gamma_multiply(0.55)
@@ -104,7 +105,7 @@ fn tile(ui: &mut Ui, icon: &str, label: &str, active: bool, enabled: bool, tint:
     } else {
         t.text_dim
     };
-    let text_pos = pos2(rect.min.x + 16.0 + 15.0 + 5.0, rect.center().y);
+    let text_pos = pos2(rect.min.x + 16.0 + 18.0 + 6.0, rect.center().y);
     ui.painter().text(text_pos, Align2::LEFT_CENTER, label, font, shown);
     let _ = ui.ctx().accesskit_node_builder(response.id, |node| node.set_label(label.to_owned()));
     response
@@ -113,14 +114,14 @@ fn tile(ui: &mut Ui, icon: &str, label: &str, active: bool, enabled: bool, tint:
 /// The left side of the bar: mark, screen tabs, undo/redo, Save and (in the studio) Add effect.
 fn left_items(app: &mut SoundApp, ui: &mut Ui, with_effect: bool) {
     let t = Tokens::current();
-    let (mark_rect, _) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
+    let (mark_rect, _) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::hover());
     mark(ui.painter(), mark_rect);
-    ui.add_space(7.0);
+    ui.add_space(10.0);
     // Painted, not a label: the window's menu carries the accessible name, and two
     // controls called DAW would make both ambiguous to a screen reader and to tests.
-    let (word, _) = ui.allocate_exact_size(vec2(34.0, 18.0), Sense::hover());
-    ui.painter().text(pos2(word.min.x, word.center().y), Align2::LEFT_CENTER, PRODUCT, bold(13.5), t.text);
-    ui.add_space(14.0);
+    let (word, _) = ui.allocate_exact_size(vec2(44.0, 24.0), Sense::hover());
+    ui.painter().text(pos2(word.min.x, word.center().y), Align2::LEFT_CENTER, PRODUCT, bold(16.0), t.text);
+    ui.add_space(18.0);
     for (screen, icon, tint) in
         [(Screen::Home, "screen_home", TINT_PLAYLIST), (Screen::Studio, "screen_studio", TINT_PIANO), (Screen::Live, "screen_live", TINT_CHANNELS)]
     {
@@ -129,16 +130,16 @@ fn left_items(app: &mut SoundApp, ui: &mut Ui, with_effect: bool) {
         if resp.clicked() {
             app.ui.daw.screen = screen;
         }
-        ui.add_space(2.0);
+        ui.add_space(4.0);
     }
-    ui.add_space(8.0);
+    ui.add_space(12.0);
     // Save, undo and redo sit next to the screen tabs, where the hand starts.
-    let undo = crate::widgets::icon_button(ui, vec2(26.0, 20.0), "undo", false, text("Undo (Cmd+Z)"));
+    let undo = crate::widgets::icon_button(ui, vec2(36.0, 28.0), "undo", false, text("Undo (Cmd+Z)"));
     crate::tutorial::mark(ui.ctx(), "btn_undo", undo.rect);
     if undo.clicked() {
         let _ = app.run("edit.undo", serde_json::json!({}));
     }
-    let redo = crate::widgets::icon_button(ui, vec2(26.0, 20.0), "redo", false, text("Redo (Cmd+Shift+Z)"));
+    let redo = crate::widgets::icon_button(ui, vec2(36.0, 28.0), "redo", false, text("Redo (Cmd+Shift+Z)"));
     crate::tutorial::mark(ui.ctx(), "btn_redo", redo.rect);
     if redo.clicked() {
         let _ = app.run("edit.redo", serde_json::json!({}));
@@ -148,7 +149,7 @@ fn left_items(app: &mut SoundApp, ui: &mut Ui, with_effect: bool) {
     if save.clicked() && !crate::menus::invoke_shortcut_dialog(app, "session.save") {
         let _ = app.run("session.save", serde_json::json!({}));
     }
-    ui.add_space(4.0);
+    ui.add_space(8.0);
     // Tracks only exist in the studio, so the button belongs there.
     if with_effect {
         super::effects::bar_button(app, ui);
@@ -161,8 +162,8 @@ fn right_items(app: &mut SoundApp, ui: &mut Ui) {
     let t = Tokens::current();
     let dirty = if app.engine.is_dirty() { " *" } else { "" };
     let name = format!("{}{dirty}", app.engine.session().name);
-    ui.label(RichText::new(name).font(regular(11.5)).color(t.text_dim));
-    ui.add_space(8.0);
+    ui.label(RichText::new(name).font(regular(13.0)).color(t.text_dim));
+    ui.add_space(10.0);
     let tutorial =
         tile(ui, "help", text("Tutorial"), app.tutorial.open, true, TINT_HELP).on_hover_text(text("Open the guided tutorial (replay any time)"));
     crate::tutorial::mark(ui.ctx(), "btn_tutorial", tutorial.rect);
@@ -173,7 +174,7 @@ fn right_items(app: &mut SoundApp, ui: &mut Ui) {
             crate::tutorial::start(app);
         }
     }
-    ui.add_space(4.0);
+    ui.add_space(8.0);
     let collab = tile(ui, "panel_collab", text("Collaborate"), app.collab.role.is_some() || app.ui.show_collaboration, true, TINT_COLLAB)
         .on_hover_text(text("Host or join a shared session"));
     crate::tutorial::mark(ui.ctx(), "btn_collaborate", collab.rect);
@@ -220,6 +221,11 @@ fn right_items(app: &mut SoundApp, ui: &mut Ui) {
         let _ = app.run("window.edit", serde_json::json!({}));
         app.ui.daw.screen = Screen::Studio;
     }
+    let update =
+        tile(ui, "download", text("Update"), app.updates_rt.open, true, TINT_UPDATE).on_hover_text(text("Check for a newer version and install it"));
+    if update.clicked() {
+        crate::updates_ui::open(app);
+    }
 }
 
 /// Draw the bar above the studio window, in the FL Studio tool-bar arrangement: the app mark and
@@ -231,13 +237,13 @@ pub fn bar(app: &mut SoundApp, ui: &mut Ui) {
     let two_rows = stacked(app, ui);
     let panel = egui::Panel::top("daw_chrome")
         .exact_size(if two_rows { STACKED_HEIGHT } else { HEIGHT })
-        .frame(egui::Frame::NONE.fill(t.toolbar_bg).inner_margin(egui::Margin::symmetric(12, 7)).stroke(Stroke::new(1.0, t.border)))
+        .frame(egui::Frame::NONE.fill(t.toolbar_bg).inner_margin(egui::Margin::symmetric(16, 9)).stroke(Stroke::new(1.0, t.border)))
         .show(ui, |ui| {
             if two_rows {
                 // Two compact rows: the left tools first, then the panel buttons aligned right.
                 // Plain `horizontal` takes one row's height, so the second row has room to draw.
                 ui.horizontal(|ui| left_items(app, ui, with_effect));
-                ui.add_space(3.0);
+                ui.add_space(6.0);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| right_items(app, ui));
             } else {
                 ui.horizontal_centered(|ui| {
@@ -283,10 +289,10 @@ pub fn draw_glyph(painter: &egui::Painter, rect: Rect, glyph: Glyph, color: Colo
 /// looks live while doing nothing.
 pub fn pill(ui: &mut Ui, label: &str, active: bool, enabled: bool) -> egui::Response {
     let t = Tokens::current();
-    let font = regular(12.0);
+    let font = regular(13.5);
     let measured = ui.painter().layout_no_wrap(label.to_owned(), font.clone(), Color32::WHITE).size();
     let sense = if enabled { Sense::click() } else { Sense::hover() };
-    let (rect, response) = ui.allocate_exact_size(vec2(measured.x + 22.0, 24.0), sense);
+    let (rect, response) = ui.allocate_exact_size(vec2(measured.x + 30.0, 34.0), sense);
     let hovered = enabled && response.hovered();
     // The selected pill carries a tint of the accent, so the active screen reads on a white bar.
     let fill = if active {
@@ -296,9 +302,9 @@ pub fn pill(ui: &mut Ui, label: &str, active: bool, enabled: bool) -> egui::Resp
     } else {
         Color32::TRANSPARENT
     };
-    ui.painter().rect_filled(rect, 8.0, fill);
+    ui.painter().rect_filled(rect, 10.0, fill);
     if active {
-        ui.painter().rect_stroke(rect, 8.0, Stroke::new(1.0, t.border_light), StrokeKind::Inside);
+        ui.painter().rect_stroke(rect, 10.0, Stroke::new(1.0, t.border_light), StrokeKind::Inside);
     }
     let shown = if !enabled {
         t.text_dim.gamma_multiply(0.55)
@@ -318,10 +324,10 @@ pub fn wide_button(ui: &mut Ui, width: f32, height: f32, label: &str) -> egui::R
     let t = Tokens::current();
     let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
     let fill = if response.hovered() { t.button_hi } else { t.button };
-    ui.painter().rect_filled(rect, 8.0, fill);
-    ui.painter().rect_stroke(rect, 8.0, Stroke::new(1.0, t.border), StrokeKind::Inside);
+    ui.painter().rect_filled(rect, 10.0, fill);
+    ui.painter().rect_stroke(rect, 10.0, Stroke::new(1.0, t.border), StrokeKind::Inside);
     let color = if response.hovered() { t.text } else { t.text.lerp_to_gamma(t.text_dim, 0.35) };
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, label, regular(12.0), color);
+    ui.painter().text(rect.center(), Align2::CENTER_CENTER, label, regular(13.5), color);
     let _ = ui.ctx().accesskit_node_builder(response.id, |node| node.set_label(label.to_owned()));
     response
 }

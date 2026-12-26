@@ -14,8 +14,18 @@ Install from the releases page (Windows `.msi` or portable `.zip`, macOS `.dmg`,
 you to confirm the first launch.
 
 On Linux the main window is resizable and reflows when it is narrower: the top bar wraps onto two
-rows, so every button stays reachable. On Hyprland the app starts on native Wayland, where resizing
-and tiling work best; set `SOUNDCRAFT_WAYLAND=0` to force XWayland instead.
+rows, so every button stays reachable. A Wayland session starts on native Wayland, where resizing
+and tiling work best and clicks stay under the pointer when the display uses fractional scaling;
+set `SOUNDCRAFT_WAYLAND=0` to force XWayland instead.
+
+**Updates.** The **Update** button in the top bar (or **DAW › Check for Updates…**) looks for a
+newer release on this project's GitHub releases page. When there is one, the window shows its
+version; press **Update and Restart** and the app downloads it, checks its checksum, installs it in
+place and starts again as the new version. Save or close your work first: the update restarts the
+app. On Windows it updates a portable `.zip` copy and an MSI install; on Linux it updates an
+AppImage and a standalone copy such as `~/.local/bin/soundcraft`. If the app cannot write to its
+folder, the window still shows the error or that a new version exists; install that one from the
+release page. The same action is the `app.checkForUpdates` command.
 
 The app reopens the screen you left it on; **Home** is one pill away in the top bar. Three screens sit behind those pills:
 
@@ -279,14 +289,28 @@ Input monitoring runs through the full channel strip, so you hear the inserts wh
 ## 7. Edit MIDI
 
 Select a MIDI or instrument track and open the **MIDI editor** tab (or **Window › MIDI Editor**).
-Draw notes with the pencil, drag them, change velocity in the lane below. **Step input** writes
-notes from the on-screen keyboard at the insertion point as you click.
+Draw notes with the pencil, drag them, change velocity in the lane below. A note you click or draw
+is heard at once through the track's instrument, so notes can be placed by ear without a MIDI
+keyboard. **Step input** writes notes from the on-screen keyboard or drum pads at the insertion
+point as you click; if the track has no MIDI clip yet, a bar-long clip is made there first.
+
+**Stretch, move and copy notes.** Drag the right edge of a note to make it longer or shorter; the
+pointer shows a resize arrow over the edge, and the edge is wide enough to grab with a trackpad.
+**Shift+← / Shift+→** shortens or stretches every selected note by one grid step. Arrows move the
+selected notes (Shift = octave), and **Cmd/Ctrl+C**, **X** and **V** copy, cut and paste the selected
+notes with the piano roll in use, pasting at the insertion point. Delete removes the selected
+notes.
 
 **Opening the editor from a track.** Right-click a track's header (or its row in the **Tracks**
 panel) and choose **Open MIDI Editor**; on a track that plays a kit the same item reads **Open Drum
 Editor**, and the pane is titled **Drum Editor** while that track's clip is open. The track and
 the clip under the insertion point (else its first clip) are selected first, so the editor opens on
 that track rather than on whatever was selected before.
+
+**Samples on a track.** Right-click an instrument track's header and choose **Load Sample…** to put
+an audio file on that track (its Sampler is loaded for you), or **Open Sample Controls…** to change
+its start, loop and tuning. You can also drop an audio file straight onto an instrument track or
+its Sampler window.
 
 **Scale highlighting, ramps and controller lanes.** The rows of the session's key are shaded in
 the roll, and the **Key** menu in the tools row above it picks the root and **Major** or **Minor**
@@ -538,6 +562,14 @@ allows it, and fall back to a public relay when it does not.
 - **Hear the song**: while the host plays the transport (anyone in the session can start or stop
   it), the host's live mix is sent to every guest and played on their speakers. The guest's local
   player is silenced during the session so the same audio is not heard twice.
+- **Hear one track**: the host selects the tracks to stream and presses **Solo my selected tracks
+  for everyone** in the Collaboration window. Everyone then hears only those tracks; press **Stop
+  soloing my tracks** to bring the rest back. A guest can select any track to edit or play it
+  locally while listening to the stream.
+- **Mute the session audio**: a guest can tick **Mute the session audio (hear only my own
+  playback)** in the Collaboration window to stop hearing the host's stream and work on their own
+  playback instead. Untick it to hear the host's mix again. The other person's edits still arrive
+  while it is muted.
 - **Chat**: the **Chat** box in the same window sends short messages to everyone. The join code
   is also shown in the window while you host.
 - **Saving and ending the session**: closing a session opens a pop-up. Click **Save this session**
@@ -559,7 +591,8 @@ allows it, and fall back to a public relay when it does not.
 - **Scripting**: the same actions are commands: `collab.host`, `collab.join` (`{"code": "SC1:…"}`),
   `collab.leave` (on the host `{"save": true}` saves the room before ending; the default or
   `{"save": false}` deletes the saved room and revokes the code), `collab.status` (`{"role", "code",
-  "host", "peers", "status", "audio", "chat"}`) and `collab.chat` (`{"text": "…"}`). The
+  "host", "peers", "status", "audio", "chat"}`), `collab.chat` (`{"text": "…"}`) and
+  `collab.audio` (`{"muted": true}` mutes the host stream on a guest; `false` turns it back on). The
   collaboration window is `window.collaboration`. Programmatic `collab.leave` and `app.quit` do not
   open dialogs.
 

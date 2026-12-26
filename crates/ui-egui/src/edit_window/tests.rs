@@ -1419,6 +1419,9 @@ fn dragging_past_the_bottom_scrolls_and_keeps_selecting() {
     h.step();
     h.run_steps(60);
     assert!(h.state().edit_layout.scroll_y > 300.0, "scrolled {} px", h.state().edit_layout.scroll_y);
+    // One more held frame, so the selection follows the view the scrolling left behind.
+    h.hover_at(below);
+    h.step();
     h.drop_at(below);
     h.step();
     let tl = timeline(&h);
@@ -2132,17 +2135,17 @@ fn rulers_mark_a_range_and_a_point_in_the_main_ruler_and_red_when_armed() {
         let (range, dark) = ruler_markers(Range::new(30_000, 60_000), armed, TimeFormat::MinSecs);
         assert_eq!(range.len(), 4, "a bar and a wing for each end");
         assert!(range.iter().all(|(c, _)| *c == colour), "{range:?}");
-        assert_eq!(extent(&range[..2]), (120.0, 130.0, 20.5, 36.5), "the start, cut edge on 130");
-        assert_eq!(extent(&range[2..]), (160.0, 170.0, 20.5, 36.5), "the end, cut edge on 160");
+        assert_eq!(extent(&range[..2]), (120.0, 130.0, 26.5, 48.5), "the start, cut edge on 130");
+        assert_eq!(extent(&range[2..]), (160.0, 170.0, 26.5, 48.5), "the end, cut edge on 160");
         assert_eq!(dark, 2);
         // A point: the whole arrow centred on the insertion point, one outline.
         let (point, dark) = ruler_markers(Range::point(30_000), armed, TimeFormat::MinSecs);
-        assert_eq!(extent(&point), (120.0, 140.0, 20.5, 36.5));
+        assert_eq!(extent(&point), (120.0, 140.0, 26.5, 48.5));
         assert!(point.iter().all(|(c, _)| *c == colour) && dark == 1);
     }
-    // The markers follow the main counter: with Bars|Beats main they move to the first row (y 3..20).
+    // The markers follow the main counter: with Bars|Beats main they move to the first row (y 3..26).
     let (bars, _) = ruler_markers(Range::point(30_000), false, TimeFormat::BarsBeats);
-    assert_eq!(extent(&bars), (120.0, 140.0, 3.5, 19.5));
+    assert_eq!(extent(&bars), (120.0, 140.0, 3.5, 25.5));
 }
 
 /// Clip rectangles of the marker pieces (accent fill) `draw_rulers` paints, with their extent.
@@ -2161,7 +2164,7 @@ fn marker_clips(selection: Range, scroll: Samples) -> Vec<(Rect, Rect)> {
 fn the_arrow_at_position_zero_is_not_cut_at_the_edge_of_the_timeline() {
     let _palette = crate::theme::lock_test_palette();
     // Insertion at 0 with scroll 0, as in a new session: x 100, the timeline's left edge, so the
-    // left wing sits in the 10 px next to it (x 90..100). The Min:Secs row is y 20..37.
+    // left wing sits in the 10 px next to it (x 90..100). The Min:Secs row is y 26..49.
     for selection in [Range::point(0), Range::new(0, 30_000)] {
         let clips = marker_clips(selection, 0);
         assert!(clips.len() >= 2, "{clips:?}");
@@ -2169,7 +2172,7 @@ fn the_arrow_at_position_zero_is_not_cut_at_the_edge_of_the_timeline() {
         assert_eq!(drawn.min.x, 90.0, "the left wing starts 10 px before the edge");
         assert!(clip.contains_rect(drawn), "the clip {clip:?} cuts the arrow {drawn:?}");
         // ...and only the ruler row's strip is opened: the same band of rows, nothing wider.
-        assert_eq!((clip.min.x, clip.min.y, clip.max.y), (90.0, 20.0, 37.0), "{clip:?}");
+        assert_eq!((clip.min.x, clip.min.y, clip.max.y), (90.0, 26.0, 49.0), "{clip:?}");
     }
 }
 

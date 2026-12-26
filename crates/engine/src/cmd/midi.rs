@@ -23,6 +23,15 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!("midi.note_edit", "Edit Note", [], None, "{clip, index, pitch?, start_ticks?, length_ticks?, velocity?}", always, note_edit),
         cmd!("midi.note_delete", "Delete Notes", [], None, "{clip, indices: [n]}", always, note_delete),
         cmd!("midi.notes_move", "Move Notes", [], None, "{clip, indices: [n], ticks?: 0, semitones?: 0}", always, notes_move),
+        cmd!(
+            "midi.notes_stretch",
+            "Stretch Notes",
+            [],
+            None,
+            "{clip, indices: [n], ticks} — change the length of each note by `ticks` (shortest 1)",
+            always,
+            notes_stretch
+        ),
         cmd!(query "midi.ctrls", "List MIDI Controllers", [], None, "{clip, cc?}", always, ctrls),
         cmd!("midi.cc_set", "Set Controller", [], None, "{clip, cc, tick, value, channel?: 0}", always, cc_set),
         cmd!("midi.cc_delete", "Delete Controller", [], None, "{clip, cc, tick, channel?: 0}", always, cc_delete),
@@ -103,6 +112,24 @@ fn note_edit(e: &mut Engine, p: &Value) -> Result<Value> {
     let edited = *n;
     seq.sort();
     Ok(json!({"note": edited, "index": seq.notes.iter().position(|x| *x == edited)}))
+}
+
+fn notes_stretch(e: &mut Engine, p: &Value) -> Result<Value> {
+    let id = clip_id(p, "midi.notes_stretch")?;
+    let idx = indices(p);
+    let dt = i64_or(p, "ticks", 0);
+    let seq = seq_mut(e, id, "midi.notes_stretch")?;
+    let mut changed = 0usize;
+    for (i, n) in seq.notes.iter_mut().enumerate() {
+        if idx.contains(&i) {
+            let len = n.length.saturating_add(dt).max(1);
+            if len != n.length {
+                n.length = len;
+                changed += 1;
+            }
+        }
+    }
+    Ok(json!({"changed": changed, "notes": seq.notes.len()}))
 }
 
 fn indices(p: &Value) -> Vec<usize> {
@@ -327,6 +354,26 @@ mod tests {
         assert_eq!(r["indices"], json!([1]));
         let notes = e.execute("midi.notes", &json!({"clip": clip})).unwrap();
         assert_eq!(notes["notes"][1]["start"], 720);
+    }
+
+    #[test]
+    fn stretching_notes_changes_only_the_selection_and_never_goes_below_one_tick() {
+        let (mut e, clip) = clip_with_notes(&[0, 480], &[100, 100]);
+        let lengths = |e: &mut Engine| -> Vec<i64> {
+            e.execute("midi.notes", &json!({"clip": clip})).unwrap()["notes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|n| n["length"].as_i64().unwrap())
+                .collect()
+        };
+        let before = lengths(&mut e);
+        e.execute("midi.notes_stretch", &json!({"clip": clip, "indices": [0], "ticks": 120})).unwrap();
+        let after = lengths(&mut e);
+        assert_eq!(after[0], before[0] + 120, "the selected note grew by the delta");
+        assert_eq!(after[1], before[1], "the other note is untouched");
+        e.execute("midi.notes_stretch", &json!({"clip": clip, "indices": [0], "ticks": -10_000})).unwrap();
+        assert_eq!(lengths(&mut e)[0], 1, "a note never gets shorter than one tick");
     }
 
     #[test]

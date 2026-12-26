@@ -139,7 +139,12 @@ fn alt_click_returns_a_plugin_window_choice_to_its_default_without_opening_the_l
     let slope = param("eq_7band", "hpf_slope");
     assert_ne!(slope.default, slope.max);
     let row = h.get_by_label("HPF Slope").rect();
-    let combo = h.query_all_by_role(Role::ComboBox).map(|n| n.rect()).find(|r| (r.center().y - row.center().y).abs() < 4.0).unwrap();
+    let area = h.ctx.memory(|m| m.area_rect(Id::unique(("plugin", kick.0, 0usize)))).unwrap();
+    let combo = h
+        .query_all_by_role(Role::ComboBox)
+        .map(|n| n.rect())
+        .find(|r| area.contains_rect(*r) && (r.center().y - row.center().y).abs() < 4.0)
+        .unwrap();
     let steps = undo_steps(&h);
     alt_press(&mut h, combo.center(), 0.0);
     assert_eq!(insert_param(&h, kick, 0, slope), slope.default, "Alt-click did not return HPF Slope to its default");

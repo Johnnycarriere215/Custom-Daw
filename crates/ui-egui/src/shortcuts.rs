@@ -101,6 +101,11 @@ pub fn handle(app: &mut SoundApp, ctx: &egui::Context) {
             continue;
         }
         if let Some(id) = command_for(key, mods, mac) {
+            // The piano roll owns Copy/Cut/Paste for its notes while the pointer is on it and it
+            // has notes (or copied notes) to act on; the Edit window keeps them otherwise.
+            if midi_takes_clipboard(app, id) {
+                continue;
+            }
             if crate::menus::invoke_shortcut_dialog(app, id) {
                 continue;
             }
@@ -493,6 +498,19 @@ fn piano_roll_has_pointer(app: &SoundApp) -> bool {
             let body = c.data(|d| d.get_temp::<egui::Rect>(egui::Id::unique("soundcraft-midi-body")));
             c.pointer_hover_pos().zip(body).is_some_and(|(p, r)| r.contains(p))
         })
+}
+
+/// Whether a clipboard command belongs to the piano roll's notes on this press.
+fn midi_takes_clipboard(app: &SoundApp, id: &str) -> bool {
+    if !app.ui.show_midi_editor || crate::panels::midi_editor::target_clip(app).is_none() {
+        return false;
+    }
+    let hover = piano_roll_has_pointer(app);
+    match id {
+        "edit.copy" | "edit.cut" => !app.midi.selected.is_empty(),
+        "edit.paste" => hover && !app.midi.note_clipboard.is_empty(),
+        _ => false,
+    }
 }
 
 fn digit(key: Key) -> u8 {

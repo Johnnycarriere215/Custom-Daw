@@ -21,6 +21,8 @@ pub struct ExtraState {
     pub shortcut_search: String,
     /// Whether the Appearance window should focus the current theme card when it next draws.
     pub theme_focus: bool,
+    /// The pointer position in the new points, to report on the frame after a scale change.
+    pub pointer_fix: Option<egui::Pos2>,
     last_auto_update: f64,
     applied: Option<(f32, bool)>,
 }
@@ -35,6 +37,7 @@ impl Default for ExtraState {
             tooltips: true,
             shortcut_search: String::new(),
             theme_focus: false,
+            pointer_fix: None,
             last_auto_update: 0.0,
             applied: None,
         }
@@ -81,7 +84,14 @@ fn apply_customization(app: &mut SoundApp, ctx: &egui::Context) {
     }
     // Only touch the zoom once the user has changed it, so platform scaling stays untouched.
     if app.extra.applied.is_some() || (want.0 - 1.0).abs() > f32::EPSILON {
+        let old = ctx.zoom_factor();
         ctx.set_zoom_factor(want.0);
+        // egui keeps the pointer in the old points after a zoom change, so the next click would
+        // land by the ratio of the scales until the mouse moved. Re-send the pointer in the new
+        // points on the next frame (see `SoundApp::raw_input_hook`).
+        if let Some(pos) = ctx.input(|i| i.pointer.latest_pos()) {
+            app.extra.pointer_fix = Some(pos * (old / want.0));
+        }
     }
     ctx.global_style_mut(|s| s.animation_time = if want.1 { 0.0 } else { 1.0 / 12.0 });
     app.extra.applied = Some(want);

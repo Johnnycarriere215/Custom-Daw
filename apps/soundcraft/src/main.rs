@@ -135,11 +135,9 @@ impl eframe::App for App {
             logger.report_audio_thread();
         }
         // The system Quit (⌘Q) ends the process from inside the event loop, so `run_native` never
-        // returns: release the player's plugin instances and shut plugin hosting down here, and
-        // start the helper of an update that waits for the app to close.
+        // returns: release the player's plugin instances and shut plugin hosting down here.
         self.0.player = None;
         soundcraft_engine::shutdown_plugin_hosts();
-        self.0.start_pending_update();
     }
 }
 
@@ -216,11 +214,6 @@ fn app_icon() -> Option<egui::IconData> {
 }
 
 fn main() -> eframe::Result {
-    // Windows: the update helper is a copy of this program started with `--finish-update`.
-    #[cfg(windows)]
-    if let Some(result) = craft_update::self_update::finish(&soundcraft_ui_egui::UPDATE_APP, &std::env::args_os().skip(1).collect::<Vec<_>>()) {
-        std::process::exit(i32::from(result.is_err()));
-    }
     // First, so every start-up record (and the engine's panic hook, installed with the first
     // Engine) is captured; see `logging`.
     let logger = logging::install(env::rust_log().as_deref());
@@ -278,10 +271,10 @@ fn main() -> eframe::Result {
     #[cfg(target_os = "windows")]
     graphics::configure(&mut options, eframe::wgpu::Backends::from_env(), eframe::wgpu::Dx12Compiler::from_env());
     #[cfg(all(unix, not(target_os = "macos")))]
-    // winit has no file drag-and-drop on Wayland (only on X11), so dropping files from the file
-    // manager showed a "no" cursor. Run through XWayland when it's there; SOUNDCRAFT_WAYLAND=1
-    // keeps the native Wayland backend.
-    if env.use_xwayland(std::env::var_os("DISPLAY").as_ref(), std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").as_ref()) {
+    // Wayland sessions run natively: XWayland coordinates drift from the pointer under fractional
+    // scaling, which makes clicks miss the control under the cursor. XWayland is only for X11
+    // sessions (or SOUNDCRAFT_WAYLAND=0).
+    if env.use_xwayland(std::env::var_os("DISPLAY").as_ref(), std::env::var_os("WAYLAND_DISPLAY").as_ref()) {
         options.event_loop_builder = Some(Box::new(|b| {
             use winit::platform::x11::EventLoopBuilderExtX11;
             b.with_x11();
