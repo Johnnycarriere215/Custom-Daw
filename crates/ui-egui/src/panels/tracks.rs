@@ -34,6 +34,8 @@ pub fn tracks_and_groups(app: &mut SoundApp, ui: &mut Ui) {
     crate::tutorial::mark(ui.ctx(), "channel_rack", ui.max_rect());
     let t = Tokens::current();
     let full = ui.max_rect();
+    // Remembered so Cmd+C/V know the pointer is over the track list.
+    ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("soundcraft-tracks-panel"), full));
     let gutter = full.with_min_x(full.max.x - GUTTER_W);
     ui.painter().rect_filled(gutter, 0.0, t.panel_bg.lerp_to_gamma(t.text_dim, 0.15));
     ui.painter().vline(gutter.min.x + 0.5, full.y_range(), Stroke::new(1.0, t.border));
@@ -77,7 +79,7 @@ pub fn tracks_and_groups(app: &mut SoundApp, ui: &mut Ui) {
         .scroll_bar_visibility(hidden);
     let out = lists.show(ui, |ui| {
         for (id, name, shown, color, sel, depth) in tracks {
-            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 17.0), Sense::click_and_drag());
+            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::click_and_drag());
             resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, sel, &name));
             if sel {
                 ui.painter().rect_filled(r, 0.0, t.row_selected);
@@ -88,13 +90,13 @@ pub fn tracks_and_groups(app: &mut SoundApp, ui: &mut Ui) {
             if dresp.clicked() {
                 let _ = app.run("track.hide", json!({"tracks": [id], "hidden": shown}));
             }
-            ui.painter().rect_filled(Rect::from_min_size(pos2(r.min.x + 20.0, r.min.y + 3.0), vec2(4.0, 11.0)), 0.0, rgb(color));
+            ui.painter().rect_filled(Rect::from_min_size(pos2(r.min.x + 20.0, r.min.y + 5.0), vec2(4.0, 12.0)), 0.0, rgb(color));
             ui.painter().with_clip_rect(r).text(
                 // Indent stops growing at eight levels so a deep name keeps room in the column.
                 pos2(r.min.x + 30.0 + depth.min(8) as f32 * 10.0, r.center().y),
                 Align2::LEFT_CENTER,
                 &name,
-                regular(11.5),
+                regular(12.0),
                 if shown { t.text } else { t.text_dim },
             );
             if resp.clicked() {
@@ -103,25 +105,12 @@ pub fn tracks_and_groups(app: &mut SoundApp, ui: &mut Ui) {
             if resp.dragged() || resp.drag_stopped() {
                 drag_track(app, ui, r, id, resp.drag_stopped());
             }
-            // Right-click on a track with notes picks it, then offers its editor. A track without
-            // notes gets no menu rather than an empty one.
-            if app.engine.session().track(soundcraft_model::TrackId(id)).is_some_and(|t| t.kind.is_midi()) {
-                if resp.secondary_clicked() && !sel {
-                    crate::edit_window::click_track(app, soundcraft_model::TrackId(id), ui.input(|i| i.modifiers), |_, _| true);
-                }
-                resp.context_menu(|ui| {
-                    let track = soundcraft_model::TrackId(id);
-                    let (label, tip) = if crate::daw::plays_kit(app, track) {
-                        ("Open Drum Editor", "Program this track's hits on its drum grid")
-                    } else {
-                        ("Open MIDI Editor", "Edit this track's notes in the MIDI Editor")
-                    };
-                    if ui.button(crate::localization::text(label)).on_hover_text(crate::localization::text(tip)).clicked() {
-                        app.open_note_editor(track);
-                        ui.close();
-                    }
-                });
+            // Right-click picks the track when it is not selected yet, then opens the full track
+            // menu: copy and paste, rename, duplicate, delete, height, colour and the rest.
+            if resp.secondary_clicked() && !sel {
+                crate::edit_window::click_track(app, soundcraft_model::TrackId(id), ui.input(|i| i.modifiers), |_, _| true);
             }
+            resp.context_menu(|ui| crate::edit_window::track_context_menu(app, ui, soundcraft_model::TrackId(id)));
         }
     });
     gutter_scroll(ui, gutter, &out);
@@ -131,8 +120,8 @@ pub fn tracks_and_groups(app: &mut SoundApp, ui: &mut Ui) {
         app.engine.session().groups.iter().map(|g| (g.id.0, g.letter, g.name.clone(), g.active, g.color)).collect();
     let groups_area = with_pending_offset(egui::ScrollArea::vertical().id_salt("groups_scroll"), ui, "groups_scroll");
     let out = groups_area.auto_shrink([false, false]).scroll_bar_visibility(hidden).show(ui, |ui| {
-        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 17.0), Sense::hover());
-        ui.painter().text(pos2(r.min.x + 30.0, r.center().y), Align2::LEFT_CENTER, crate::localization::text("<ALL>"), regular(11.5).clone(), t.text);
+        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::hover());
+        ui.painter().text(pos2(r.min.x + 30.0, r.center().y), Align2::LEFT_CENTER, crate::localization::text("<ALL>"), regular(12.0).clone(), t.text);
         let all = ui.interact(r, ui.scope_id().with("group_all"), Sense::click());
         all.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, crate::localization::text("<ALL>")));
         if all.double_clicked() {
@@ -145,7 +134,7 @@ pub fn tracks_and_groups(app: &mut SoundApp, ui: &mut Ui) {
             }
         });
         for (id, letter, name, active, color) in groups {
-            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 17.0), Sense::click());
+            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::click());
             resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, active, &name));
             if active {
                 ui.painter().rect_filled(Rect::from_min_size(pos2(r.min.x + 4.0, r.min.y + 2.0), vec2(14.0, 13.0)), 1.0, rgb(color));
@@ -157,7 +146,7 @@ pub fn tracks_and_groups(app: &mut SoundApp, ui: &mut Ui) {
                 bold(10.0),
                 if active { t.text_dark } else { t.text_dim },
             );
-            ui.painter().with_clip_rect(r).text(pos2(r.min.x + 30.0, r.center().y), Align2::LEFT_CENTER, &name, regular(11.5), t.text);
+            ui.painter().with_clip_rect(r).text(pos2(r.min.x + 30.0, r.center().y), Align2::LEFT_CENTER, &name, regular(12.0), t.text);
             if resp.clicked() {
                 let _ = app.run("track.group_toggle", json!({"group": id}));
             }

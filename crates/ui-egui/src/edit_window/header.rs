@@ -5,6 +5,27 @@ use super::{
     bold, groove, json, level_pos, meter_pos, pos2, raised_key, regular, rgb, shade, vec2,
 };
 
+/// Name plate and playlist menu geometry, shared with tests so they do not hard-code pixels.
+pub(super) const NAME_X: f32 = 20.0;
+pub(super) const NAME_W: f32 = 124.0;
+pub(super) const NAME_TEXT_INSET: f32 = 3.0;
+pub(super) const PLAYLIST_X: f32 = 147.0;
+
+/// Freeze key in a track header (the detail row under R, I, S, M).
+pub fn freeze_rect(head: Rect) -> Rect {
+    Rect::from_min_size(pos2(head.min.x + 29.0, head.min.y + 39.0), vec2(13.0, 17.0))
+}
+
+/// Voice selector beside the freeze key.
+pub fn voice_rect(head: Rect) -> Rect {
+    Rect::from_min_size(pos2(head.min.x + 44.0, head.min.y + 39.0), vec2(26.0, 17.0))
+}
+
+/// Automation-lane toggle at the bottom-left of a track header.
+pub fn auto_lane_rect(head: Rect) -> Rect {
+    Rect::from_min_size(pos2(head.min.x + 3.0, head.min.y + head.height() - 12.0), vec2(9.0, 9.0))
+}
+
 /// Draw one track header: resize edge, selection and context menu, folder/options control, automation-lane toggle,
 /// name and the remaining track controls.
 pub(super) fn track_header(app: &mut SoundApp, ui: &mut Ui, track: &Track, head: Rect, selected: bool, head_bg: Color32) {
@@ -111,7 +132,7 @@ fn strip_buttons(app: &mut SoundApp, ui: &mut Ui, track: &Track, head: Rect) {
         egui::Popup::menu(&rresp.on_hover_text(crate::localization::text("Track options"))).show(|ui| track_context_menu(app, ui, id));
     }
     if h >= 40.0 && track.kind.has_playlist() {
-        let ar = at(3.0, h - 12.0, 9.0, 9.0);
+        let ar = auto_lane_rect(head);
         let aresp = ui.interact(ar, ui.scope_id().with(("auto_lane", id.0)), Sense::click());
         let showing = AutoParam::parse(&track.view).is_some();
         let fill = if aresp.hovered() || showing { strip.lerp_to_gamma(t.text, 0.2) } else { strip };
@@ -139,7 +160,7 @@ fn name_plate(app: &mut SoundApp, ui: &mut Ui, track: &Track, head: Rect, select
     let id = track.id;
     let at = |x: f32, y: f32, w: f32, h: f32| Rect::from_min_size(pos2(head.min.x + x, head.min.y + y), vec2(w, h));
     let indent = folder_depth(app.engine.session(), track) as f32 * 8.0;
-    let name_r = at(20.0 + indent, 1.0, 93.0 - indent, 16.0);
+    let name_r = at(NAME_X + indent, 1.0, NAME_W - indent, 16.0);
     // Dark: the selected header is already tinted, so the name needs no plate; light keeps one.
     if selected && crate::theme::is_light() {
         ui.painter().rect_filled(name_r, 3.0, t.name_field_sel);
@@ -151,11 +172,11 @@ fn name_plate(app: &mut SoundApp, ui: &mut Ui, track: &Track, head: Rect, select
         track.name.clone()
     };
     let name_color = if selected && crate::theme::is_light() { t.text_dark } else { t.text };
-    let font = bold(11.5);
+    let font = bold(12.0);
     let galley = ui.painter().layout_no_wrap(shown_name.clone(), font.clone(), name_color);
     let overflows = galley.size().x > name_r.width() - 4.0;
     // Logic sets the track name at the left of its header, right after the type icon.
-    let (text_pos, align) = (pos2(name_r.min.x + 3.0, name_r.center().y), Align2::LEFT_CENTER);
+    let (text_pos, align) = (pos2(name_r.min.x + NAME_TEXT_INSET, name_r.center().y), Align2::LEFT_CENTER);
     ui.painter().with_clip_rect(name_r).text(text_pos, align, &shown_name, font, name_color);
     let mut nresp = ui.interact(name_r, ui.scope_id().with(("name", id.0)), Sense::click_and_drag());
     if overflows {
@@ -207,7 +228,7 @@ fn playlist_menu(app: &mut SoundApp, ui: &mut Ui, track: &Track, head: Rect, hea
     let t = Tokens::current();
     let id = track.id;
     let at = |x: f32, y: f32, w: f32, h: f32| Rect::from_min_size(pos2(head.min.x + x, head.min.y + y), vec2(w, h));
-    let pl_r = at(113.0, 1.0, 12.0, 16.0);
+    let pl_r = at(PLAYLIST_X, 1.0, 12.0, 16.0);
     let presp = ui.interact(pl_r, ui.scope_id().with(("pl", id.0)), Sense::click());
     // Flat until the pointer arrives: Logic's playlist disclosure is a bare triangle.
     if presp.hovered() {
@@ -267,7 +288,7 @@ fn fx_key(app: &mut SoundApp, ui: &mut Ui, track: &Track, head: Rect) {
     let t = Tokens::current();
     let id = track.id;
     let count = track.mixer.inserts.iter().flatten().count();
-    let r = Rect::from_min_size(pos2(head.min.x + 78.0, head.min.y + 21.0), vec2(48.0, 13.0));
+    let r = Rect::from_min_size(pos2(head.min.x + 84.0, head.min.y + 21.0), vec2(66.0, 13.0));
     let name = crate::localized_format!("Effects for {} ({} added)", track.name, count);
     let resp = ui.interact(r, ui.scope_id().with(("fx", id.0)), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), &name));
@@ -276,7 +297,7 @@ fn fx_key(app: &mut SoundApp, ui: &mut Ui, track: &Track, head: Rect) {
     crate::widgets::key(ui.painter(), r, &resp, face);
     let label: String = if count == 0 { crate::localization::text("Add FX").to_owned() } else { format!("FX {count}") };
     let ink = if count > 0 { t.text } else { t.text_dim };
-    ui.painter().text(r.center(), Align2::CENTER_CENTER, label, bold(9.0), ink);
+    ui.painter().text(r.center(), Align2::CENTER_CENTER, label, bold(9.5), ink);
     egui::Popup::menu(&resp.on_hover_text(crate::localization::text("Add or change this track's effects")))
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show(|ui| crate::daw::effects::panel(app, ui, id));
@@ -295,8 +316,8 @@ fn channel_row(app: &mut SoundApp, ui: &mut Ui, track: &Track, head: Rect) {
         return;
     }
     let y = head.min.y + head.height() - 40.0;
-    inline_volume(app, ui, track, Rect::from_min_size(pos2(head.min.x + 14.0, y + 1.0), vec2(82.0, 14.0)));
-    inline_pan(app, ui, track, Rect::from_center_size(pos2(head.min.x + 112.0, y + 8.0), vec2(16.0, 16.0)));
+    inline_volume(app, ui, track, Rect::from_min_size(pos2(head.min.x + 14.0, y + 1.0), vec2(112.0, 14.0)));
+    inline_pan(app, ui, track, Rect::from_center_size(pos2(head.min.x + 156.0, y + 8.0), vec2(16.0, 16.0)));
 }
 
 /// A horizontal volume slider in the header: drag to set, double-click for 0 dB. One undo step per
@@ -388,7 +409,7 @@ fn view_selector(app: &mut SoundApp, ui: &mut Ui, track: &Track, head: Rect) {
     let is_master = track.kind == TrackKind::Master;
     // Master has no keys, so its selectors keep the free rows; every other track pins them to the
     // bottom of the header, as Logic does in its compact layout.
-    let (view_x, view_y, view_w, view_min_h) = if is_master { (17.0, 20.0, 105.0, 37.0) } else { (68.0, h - 19.0, 56.0, 58.0) };
+    let (view_x, view_y, view_w, view_min_h) = if is_master { (17.0, 20.0, 150.0, 37.0) } else { (68.0, h - 19.0, 112.0, 58.0) };
     if h >= view_min_h {
         let vresp = header_selector(
             ui,
@@ -402,7 +423,7 @@ fn view_selector(app: &mut SoundApp, ui: &mut Ui, track: &Track, head: Rect) {
         egui::Popup::menu(&vresp).show(|ui| view_menu(app, ui, track));
     }
     if is_master && h >= 58.0 {
-        automation_selector(app, ui, track, at(17.0, 39.0, 105.0, 16.0));
+        automation_selector(app, ui, track, at(17.0, 39.0, 150.0, 16.0));
     } else if !is_master && h >= 58.0 {
         automation_selector(app, ui, track, at(15.0, h - 19.0, 50.0, 16.0));
     }
@@ -439,10 +460,9 @@ fn voice_row(app: &mut SoundApp, ui: &mut Ui, track: &Track, head: Rect) {
     let t = Tokens::current();
     let id = track.id;
     let h = head.height();
-    let at = |x: f32, y: f32, w: f32, h: f32| Rect::from_min_size(pos2(head.min.x + x, head.min.y + y), vec2(w, h));
     if h >= 76.0 {
         if matches!(track.kind, TrackKind::Audio | TrackKind::Instrument | TrackKind::Aux) {
-            let r = at(29.0, 39.0, 13.0, 17.0);
+            let r = freeze_rect(head);
             let resp = ui.interact(r, ui.scope_id().with(("freeze", id.0)), Sense::click());
             crate::widgets::key(ui.painter(), r, &resp, if track.frozen { t.accent } else { t.button });
             let ink = if track.frozen { t.text_dark } else { t.text_dim };
@@ -459,7 +479,7 @@ fn voice_row(app: &mut SoundApp, ui: &mut Ui, track: &Track, head: Rect) {
             let voice_name = crate::localized_format!("Voice for {}", track.name);
             let resp = header_selector(
                 ui,
-                at(44.0, 39.0, 26.0, 17.0),
+                voice_rect(head),
                 ui.scope_id().with(("voice", id.0)),
                 crate::localization::text(voice),
                 color,
@@ -501,16 +521,17 @@ fn field_row(app: &mut SoundApp, ui: &mut Ui, track: &Track, head: Rect, head_bg
                 }
             });
         }
-        let field = at(72.0, 39.0, 52.0, 17.0);
-        if matches!(track.kind, TrackKind::Audio | TrackKind::Instrument) {
+        let field = at(72.0, 39.0, 110.0, 17.0);
+        if matches!(track.kind, TrackKind::Audio | TrackKind::Instrument | TrackKind::Midi) {
             let resp = ui.interact(field, ui.scope_id().with(("field", id.0)), Sense::click());
             ui.painter().rect_filled(field, 2.0, shade(head_bg, if resp.hovered() { -0.02 } else { -0.1 }));
-            if track.kind == TrackKind::Instrument {
-                let name = track
-                    .instrument
-                    .as_ref()
-                    .and_then(|i| crate::mix_window::plugin_info(&i.plugin))
-                    .map_or_else(|| crate::localization::text("no instrument"), |p| p.short_name);
+            if matches!(track.kind, TrackKind::Instrument | TrackKind::Midi) {
+                let empty = if track.kind == TrackKind::Midi {
+                    crate::localization::text("Choose sound")
+                } else {
+                    crate::localization::text("no instrument")
+                };
+                let name = track.instrument.as_ref().and_then(|i| crate::mix_window::plugin_info(&i.plugin)).map_or(empty, |p| p.short_name);
                 ui.painter().with_clip_rect(field).text(pos2(field.min.x + 5.0, field.center().y), Align2::LEFT_CENTER, name, bold(10.0), t.text);
                 egui::Popup::menu(&resp.on_hover_text(crate::localization::text("Instrument")))
                     .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)

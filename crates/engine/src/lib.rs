@@ -186,6 +186,8 @@ pub struct Engine {
     redo: Vec<HistoryEntry>,
     pub history_limit: usize,
     pub clipboard: Clipboard,
+    /// Whole tracks copied with `track.copy`, ready for `track.paste`.
+    pub track_clipboard: Vec<soundcraft_model::Track>,
     pub transport_requests: Vec<TransportRequest>,
     pub transport: TransportStatus,
     /// Command journal (id, params) for macro recording / agents. Ring buffer: capped at
@@ -230,6 +232,7 @@ impl Engine {
             redo: Vec::new(),
             history_limit: 200,
             clipboard: Clipboard::default(),
+            track_clipboard: Vec::new(),
             transport_requests: Vec::new(),
             transport: TransportStatus::default(),
             journal: std::collections::VecDeque::new(),
@@ -488,7 +491,13 @@ impl Engine {
         let before = Arc::clone(&self.doc);
         let rev = self.revision;
         let dirty = self.dirty;
-        let side_effects = (self.clipboard.clone(), self.messages.clone(), self.transport_requests.clone(), self.last_selection.clone());
+        let side_effects = (
+            self.clipboard.clone(),
+            self.track_clipboard.clone(),
+            self.messages.clone(),
+            self.transport_requests.clone(),
+            self.last_selection.clone(),
+        );
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (spec.run)(self, params)));
         let result = match result {
             Ok(r) => r,
@@ -496,7 +505,7 @@ impl Engine {
                 self.doc = before;
                 self.revision = rev.wrapping_add(1);
                 self.dirty = dirty;
-                (self.clipboard, self.messages, self.transport_requests, self.last_selection) = side_effects;
+                (self.clipboard, self.track_clipboard, self.messages, self.transport_requests, self.last_selection) = side_effects;
                 return Err(EngineError::Internal(id.to_string(), panic_message(&*p)));
             }
         };
@@ -884,14 +893,22 @@ mod panic_tests {
         let mut e = Engine::default();
         // Non-default values, so clearing them instead of restoring them would fail.
         e.clipboard.length = 42;
+        e.track_clipboard.push(soundcraft_model::Track::new(
+            soundcraft_model::TrackId(9999),
+            "prior",
+            soundcraft_model::TrackKind::Audio,
+            soundcraft_model::ChannelFormat::Stereo,
+            [255, 0, 0],
+        ));
         e.messages.push("prior".into());
         e.transport_requests.push(TransportRequest::Stop);
         e.last_selection = Some((soundcraft_time::Range::new(20, 30), Vec::new()));
-        let (clipboard, messages, requests, selection) =
-            (e.clipboard.clone(), e.messages.clone(), e.transport_requests.clone(), e.last_selection.clone());
+        let (clipboard, tracks, messages, requests, selection) =
+            (e.clipboard.clone(), e.track_clipboard.len(), e.messages.clone(), e.transport_requests.clone(), e.last_selection.clone());
         let r = e.execute("test.panic_probe", &json!({"panic": true}));
         assert!(matches!(r, Err(EngineError::Internal(..))));
         assert_eq!(e.clipboard, clipboard);
+        assert_eq!(e.track_clipboard.len(), tracks);
         assert_eq!(e.messages, messages);
         assert_eq!(e.transport_requests, requests);
         assert_eq!(e.last_selection, selection);

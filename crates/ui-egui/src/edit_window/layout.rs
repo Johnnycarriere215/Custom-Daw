@@ -1,6 +1,13 @@
 use super::{Rect, Samples, Session, Track, pos2};
 
-pub const HEADER_W: f32 = 164.0;
+pub const HEADER_W: f32 = 196.0;
+
+/// Range the user can drag or slide the track header column to.
+pub const HEADER_W_MIN: f32 = 160.0;
+pub const HEADER_W_MAX: f32 = 360.0;
+
+/// Space between two track rows, so tall rows read as separate lanes.
+pub const ROW_GAP: f32 = 3.0;
 
 pub const COLUMN_W: f32 = 132.0;
 
@@ -33,7 +40,12 @@ pub fn edit_columns(s: &Session) -> Vec<Column> {
 }
 
 pub fn header_width(cols: &[Column]) -> f32 {
-    HEADER_W + cols.iter().map(|c| c.3).sum::<f32>()
+    header_width_from(HEADER_W, cols)
+}
+
+/// Width of the header column and its extra columns, with a resized header base.
+pub fn header_width_from(base: f32, cols: &[Column]) -> f32 {
+    base + cols.iter().map(|c| c.3).sum::<f32>()
 }
 
 pub const RULER_H: f32 = 23.0;
@@ -42,6 +54,8 @@ pub const RULER_H: f32 = 23.0;
 #[derive(Debug, Clone, Default, serde::Serialize)]
 pub struct EditLayout {
     pub timeline: [f32; 4],
+    /// Width of the track header column alone (without the extra columns), as resized by the user.
+    pub header_w: f32,
     pub rows: Vec<(u64, [f32; 4])>,
     pub scroll_y: f32,
     pub content_h: f32,

@@ -78,7 +78,7 @@ From the top down:
 
 1. **DAW bar** — Home / Studio / Live, undo/redo, **Save Session**, **Add effect** for the
    selected track, and on the right the FL Studio-style panel buttons: **Playlist**, **Piano
-   Roll**, **Channel Rack**, **Mixer**, **Browser**, **Collaborate** and **Tutorial** (the `?`
+   Roll**, **Keyboard**, **Channel Rack**, **Mixer**, **Browser**, **Collaborate** and **Tutorial** (the `?`
    icon), then the session name with `*` when there are unsaved changes. Each button has its own
    coloured icon, and the bar wraps onto two rows when the window is too narrow.
 2. **Keys strip** — appears only while a MIDI keyboard is connected (section 4).
@@ -264,6 +264,22 @@ pad **Cowbell** (note 56).
 - **Edit modes** (Shuffle, Spot, Slip, Grid) decide how a moved clip snaps. Grid is the friendly
   default for most work.
 
+**Copy and paste tracks.** Click a track header or a row in the **Tracks** panel
+to select tracks, then press **⌘C** / **Ctrl+C** to copy them and **⌘V** / **Ctrl+V** to
+paste. The pointer must stay over the track list or the track headers (or only tracks are
+selected), so Copy and Paste keep acting on clips elsewhere in the Edit window. Pasted tracks
+land below the selected track, with new names (“Kick copy”), their own ids and clips, and stay
+selected; Undo removes them. Right-click any track header or row in the Tracks panel for the full
+track menu — **Copy Tracks**, **Paste Tracks**, Rename, Duplicate, Delete, Track Height, Track
+Color and more.
+
+**Resize the workspace.** Drag the divider at the right edge of the track header block
+(before the timeline) to make the header column wider or narrower, drag the bottom edge of a track header to
+change its height, and drag the right edge of a mixer strip to resize every strip in wide mode.
+The **Layout** menu in the Edit window also has sliders for **Interface scale** (75–200 %),
+**Track header width** and **Mixer strip width**, plus track-height presets and **Fit all
+tracks**.
+
 ## 6. Record
 
 1. Choose the input in the track's I/O column (or **Setup › Playback Engine…** for the device).
@@ -297,6 +313,14 @@ Input monitoring runs through the full channel strip, so you hear the inserts wh
 ## 7. Edit MIDI
 
 Select a MIDI or instrument track and open the **MIDI editor** tab (or **Window › MIDI Editor**).
+The **Pencil** button at the left of the MIDI Editor tools row turns note drawing on and off: click
+the piano roll to add a note, drag to move it. An empty MIDI Editor shows a clear **Add MIDI Clip**
+button; clicking anywhere in the empty pane does the same.
+
+**Change the sound of any MIDI track.** Click the sound field in a MIDI track's header (it reads
+**Choose sound** until one is set), the **INSTRUMENT** slot on its Mixer strip, or the sound
+picker in the **MIDI Keyboard**; pick a keyboard sound, a drum kit or an instrument. Every MIDI
+track can take its own sound, not only tracks made as instrument tracks.
 Draw notes with the pencil, drag them, change velocity in the lane below. A note you click or draw
 is heard at once through the track's instrument, so notes can be placed by ear without a MIDI
 keyboard. **Step input** writes notes from the on-screen keyboard or drum pads at the insertion
@@ -353,13 +377,20 @@ and export from **File**.
 
 The **Mixer** button in the DAW bar floats the mixer over Studio; **Window › Mix** switches the
 main window to it, and **⌘=** / `Ctrl+=` toggles Edit/Mix. Each strip has inserts, sends, I/O,
-pan, fader, meter, mute, solo, record and automation mode.
+pan, fader, meter, mute, solo, record and automation mode. Drag the right edge of any strip to
+make the strips wider or narrower, or set **Mixer strip width** in the **Layout** menu of the
+Edit window.
 
 **Add an effect.** Every track header has an **FX** key beside its **R I S M** keys: it reads
 **Add FX** while the track is dry and **FX 2** once it carries two effects. Click it and the panel
 shows what is on the track — click an effect's name to open its window, its **×** to remove it —
 and the effects to add below, right there beside the header. Adding leaves the panel open so you
 see it appear.
+
+Every strip in the Mixer — Master, aux, audio, MIDI and instrument tracks — has inserts (click an
+empty slot to add an effect), an **INSTRUMENT** picker on MIDI and instrument strips, and an
+**EQ** section. When the strip has no EQ, click **Add EQ** to put a 7-band EQ on it; once it has
+one, the curve shows and a click opens its window. Right-click the EQ to change or remove it.
 
 You can also select a track and click **Add effect** in the DAW bar, or right-click any track
 header and choose **Add an Effect…**. The list says what each effect does rather than what

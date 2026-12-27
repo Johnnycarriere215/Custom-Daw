@@ -71,17 +71,18 @@ fn harness(track: &str, height: &str, view: &str) -> (Harness<'static, SoundApp>
 fn header_keys_freeze_silence_and_show_automation() {
     let (mut h, kick_id, row) = harness("Kick", "medium", "view.edit_io");
     let at = |x: f32, y: f32| pos2(row[0] + x, row[1] + y);
+    let head = egui::Rect::from_min_max(pos2(row[0], row[1]), pos2(row[0] + HEADER_W, row[3]));
 
-    // Freeze and voice share the detail row under the keys: freeze at 29..42, voice at 44..70.
-    click(&mut h, at(35.5, 47.5));
+    // Freeze and voice share the detail row under the keys.
+    click(&mut h, soundcraft_ui_egui::edit_window::freeze_rect(head).center());
     assert!(kick(&h).frozen);
 
-    click(&mut h, at(52.5, 47.5));
+    click(&mut h, soundcraft_ui_egui::edit_window::voice_rect(head).center());
     let off = h.get_by_label("off").rect().center();
     click(&mut h, off);
     assert!(kick(&h).inactive);
 
-    click(&mut h, at(7.5, row[3] - row[1] - 7.5));
+    click(&mut h, soundcraft_ui_egui::edit_window::auto_lane_rect(head).center());
     assert_eq!(kick(&h).view, "volume");
 
     // The fader button beside the Output selector opens Kick's Output window (#1392).

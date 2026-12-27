@@ -46,8 +46,8 @@ pub fn specs() -> Vec<CommandSpec> {
 /// The instrument track a sampler command acts on.
 fn instrument_track(e: &Engine, id: &str, p: &Value) -> Result<TrackId> {
     let t = tracks_required(e, id, p)?.first().copied().ok_or_else(|| bad(id, "no track"))?;
-    if e.session().track(t).map(|tr| tr.kind) != Some(TrackKind::Instrument) {
-        return Err(bad(id, "only instrument tracks have a sampler"));
+    if !e.session().track(t).is_some_and(|tr| matches!(tr.kind, TrackKind::Instrument | TrackKind::Midi)) {
+        return Err(bad(id, "only instrument and MIDI tracks have a sampler"));
     }
     Ok(t)
 }
@@ -98,8 +98,8 @@ fn ensure_midi_clip(e: &mut Engine, t: TrackId, name: &str) -> Option<ClipId> {
 /// already; `values` are sampler parameters to set. Fails before touching the session.
 pub(crate) fn attach(e: &mut Engine, t: TrackId, name: &str, bytes: &[u8], path: Option<&str>, values: Vec<(String, f32)>) -> Result<Value> {
     let id = "mix.sampler_load";
-    if e.session().track(t).map(|tr| tr.kind) != Some(TrackKind::Instrument) {
-        return Err(bad(id, "only instrument tracks have a sampler"));
+    if !e.session().track(t).is_some_and(|tr| matches!(tr.kind, TrackKind::Instrument | TrackKind::Midi)) {
+        return Err(bad(id, "only instrument and MIDI tracks have a sampler"));
     }
     let info = soundcraft_dsp::plugin_info(SAMPLER).ok_or_else(|| bad(id, "the sampler is not available"))?;
     let ext = Path::new(name).extension().and_then(std::ffi::OsStr::to_str).map(str::to_ascii_lowercase);

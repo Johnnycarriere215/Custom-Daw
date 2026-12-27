@@ -78,7 +78,8 @@ fn the_track_goes_to_the_top_of_the_edit_window() {
     right_click(&mut h, pos2(row[0] + 60.0, row[1] + 10.0));
     scroll_into_view(&mut h);
 
-    let above: f32 = ["T01", "T02", "T03", "T04", "T05"].iter().map(|n| edit_row(&h, n)).map(|r| r[3] - r[1] + 1.0).sum();
+    let gap = soundcraft_ui_egui::edit_window::ROW_GAP;
+    let above: f32 = ["T01", "T02", "T03", "T04", "T05"].iter().map(|n| edit_row(&h, n)).map(|r| r[3] - r[1] + gap).sum();
     assert_eq!(h.state().edit_layout.scroll_y, above);
     assert_eq!(edit_row(&h, "T06")[1], h.state().edit_layout.timeline[1], "T06 is the first row in view");
 }

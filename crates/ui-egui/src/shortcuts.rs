@@ -109,6 +109,7 @@ pub fn handle(app: &mut SoundApp, ctx: &egui::Context) {
             if crate::menus::invoke_shortcut_dialog(app, id) {
                 continue;
             }
+            let id = clipboard_command(app, ctx, id);
             let _ = app.run(id, json!({}));
         } else if let Some(c) =
             crate::menus::UI_COMMANDS.iter().find(|c| c.3.and_then(parse).is_some_and(|(m, k)| k == key && mods_match(m, mods, mac)))
@@ -126,6 +127,29 @@ pub fn handle(app: &mut SoundApp, ctx: &egui::Context) {
 /// these chords must keep the two paths in agreement.
 fn repeating_command(key: Key, mods: Modifiers, mac: bool) -> Option<(&'static str, serde_json::Value)> {
     zoom_key(key, mods, mac).or_else(|| command_for(key, mods, mac).map(|id| (id, json!({})))).filter(|(id, _)| REPEATING.contains(id))
+}
+
+/// Copy and Paste act on whole tracks when the pointer is over the Tracks list or the Edit window's
+/// track headers, or when only tracks are selected; everywhere else they keep acting on clips.
+fn clipboard_command(app: &SoundApp, ctx: &egui::Context, id: &'static str) -> &'static str {
+    let s = app.engine.session();
+    let ed = &s.edit;
+    let clip_context = !ed.selected_clips.is_empty() || !ed.selection.is_empty();
+    let over_tracks = ctx.pointer_latest_pos().is_some_and(|p| {
+        let panel = ctx.data(|d| d.get_temp::<egui::Rect>(egui::Id::unique("soundcraft-tracks-panel")));
+        let on_panel = app.ui.show_tracks_list && panel.is_some_and(|r| r.contains(p));
+        let header_w = app.edit_layout.header_w;
+        let on_header = app.ui.window == MainWindow::Edit
+            && app.edit_layout.rows.iter().any(|(_, r)| p.y >= r[1] && p.y <= r[3] && p.x >= r[0] && p.x < r[0] + header_w);
+        on_panel || on_header
+    });
+    let tracks_waiting = !ed.selected_tracks.is_empty() && !clip_context;
+    match id {
+        // Copy needs tracks and no selected clips: with clips selected over the track list, clips are copied.
+        "edit.copy" if !ed.selected_tracks.is_empty() && ed.selected_clips.is_empty() && (over_tracks || tracks_waiting) => "track.copy",
+        "edit.paste" if !app.engine.track_clipboard.is_empty() && (over_tracks || tracks_waiting) => "track.paste",
+        _ => id,
+    }
 }
 
 fn command_for(key: Key, mods: Modifiers, mac: bool) -> Option<&'static str> {

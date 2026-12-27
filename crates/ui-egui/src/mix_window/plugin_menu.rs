@@ -1,4 +1,5 @@
 use super::{Color32, Rect, SoundApp, TrackId, Ui, json, pos2, vec2};
+use serde_json::{Map, Value};
 
 /// An insert's menu: a search field that takes typing at once, then (until something is typed)
 /// Bypass and removal and the plugins by category and format.
@@ -51,6 +52,36 @@ pub fn instrument_menu(app: &mut SoundApp, ui: &mut Ui, id: TrackId) {
         }
         return;
     }
+    // Quick pickers first: the keyboard sounds and drum kits of the MIDI Keyboard, so every MIDI
+    // track can change its sound in one click without opening a plugin search.
+    let sounds: Vec<(&'static str, &'static str, Map<String, Value>)> = crate::daw::SOUNDS
+        .iter()
+        .map(|sound| ("subtractive_synth", sound.name, sound.params.iter().map(|(k, v)| ((*k).to_string(), json!(*v))).collect()))
+        .collect();
+    let kits: Vec<(&'static str, &'static str, Map<String, Value>)> = crate::daw::KITS
+        .iter()
+        .map(|kit| ("drum_synth", kit.name, kit.params.iter().map(|(k, v)| ((*k).to_string(), json!(*v))).collect()))
+        .collect();
+    let mut quick: Option<(&'static str, Map<String, Value>)> = None;
+    ui.menu_button(crate::localization::text("Keyboard sounds"), |ui| {
+        for (plugin, name, params) in &sounds {
+            if ui.button(*name).clicked() {
+                quick = Some((plugin, params.clone()));
+            }
+        }
+    });
+    ui.menu_button(crate::localization::text("Drum kits"), |ui| {
+        for (plugin, name, params) in &kits {
+            if ui.button(*name).clicked() {
+                quick = Some((plugin, params.clone()));
+            }
+        }
+    });
+    if let Some((plugin, params)) = quick {
+        run_pick(app, ui, "mix.instrument", json!({"track": id.0, "plugin": plugin, "params": params}));
+        return;
+    }
+    ui.separator();
     let current = app.engine.session().track(id).and_then(|t| t.instrument.clone());
     if let Some(info) = current.as_ref().and_then(|i| plugin_info(&i.plugin)) {
         ui.label(egui::RichText::new(info.name).strong());

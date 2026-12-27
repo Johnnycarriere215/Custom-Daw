@@ -6,9 +6,9 @@ use crate::localization::text;
 use crate::theme::{Tokens, bold, regular};
 use egui::{Align, Align2, Color32, FontId, Layout, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
-pub const HEIGHT: f32 = 52.0;
+pub const HEIGHT: f32 = 46.0;
 /// Height when the bar wraps onto two rows at narrow window widths.
-pub const STACKED_HEIGHT: f32 = 90.0;
+pub const STACKED_HEIGHT: f32 = 82.0;
 
 /// The logo plate: FL-style amber, with a white sound wave, so the taskbar icon and this bar are
 /// one mark.
@@ -38,12 +38,12 @@ pub enum Glyph {
 
 /// Width of one [`pill`] with `label`.
 fn pill_width(ui: &Ui, label: &str) -> f32 {
-    ui.painter().layout_no_wrap(label.to_owned(), regular(13.5), Color32::WHITE).size().x + 30.0
+    ui.painter().layout_no_wrap(label.to_owned(), regular(12.5), Color32::WHITE).size().x + 26.0
 }
 
 /// Width of one [`tile`] (icon and label) with `label`.
 fn tile_width(ui: &Ui, label: &str) -> f32 {
-    ui.painter().layout_no_wrap(label.to_owned(), regular(13.5), Color32::WHITE).size().x + 16.0 + 18.0 + 6.0 + 16.0
+    ui.painter().layout_no_wrap(label.to_owned(), regular(12.5), Color32::WHITE).size().x + 8.0 + 16.0 + 4.0 + 8.0
 }
 
 /// Paint the bar in one row when the window is wide enough, and on two rows when it is not, so
@@ -63,8 +63,8 @@ fn stacked(app: &SoundApp, ui: &Ui) -> bool {
     let mut right = tile_width(ui, text("Tutorial"))
         + 12.0
         + 10.0
-        + ui.painter().layout_no_wrap(app.engine.session().name.clone(), regular(13.0), Color32::WHITE).size().x;
-    for label in ["Update", "Collaborate", "Browser", "Mixer", "Channel Rack", "Piano Roll", "Playlist"] {
+        + ui.painter().layout_no_wrap(app.engine.session().name.clone(), regular(12.5), Color32::WHITE).size().x;
+    for label in ["Update", "Collaborate", "Browser", "Mixer", "Channel Rack", "Piano Roll", "Keyboard", "Playlist"] {
         right += tile_width(ui, text(label)) + 8.0;
     }
     left + right + 24.0 > inner
@@ -73,10 +73,10 @@ fn stacked(app: &SoundApp, ui: &Ui) -> bool {
 /// One session/panel button: a coloured icon and its label, in the FL Studio toolbar style.
 fn tile(ui: &mut Ui, icon: &str, label: &str, active: bool, enabled: bool, tint: Color32) -> egui::Response {
     let t = Tokens::current();
-    let font = regular(13.5);
+    let font = regular(12.5);
     let measured = ui.painter().layout_no_wrap(label.to_owned(), font.clone(), Color32::WHITE).size();
     let sense = if enabled { Sense::click() } else { Sense::hover() };
-    let (rect, response) = ui.allocate_exact_size(vec2(16.0 + 18.0 + 6.0 + measured.x + 16.0, 34.0), sense);
+    let (rect, response) = ui.allocate_exact_size(vec2(8.0 + 16.0 + 4.0 + measured.x + 8.0, 30.0), sense);
     let hovered = enabled && response.hovered();
     let fill = if active {
         t.row_selected
@@ -96,7 +96,7 @@ fn tile(ui: &mut Ui, icon: &str, label: &str, active: bool, enabled: bool, tint:
     } else {
         tint.gamma_multiply(0.82)
     };
-    let icon_rect = Rect::from_center_size(pos2(rect.min.x + 16.0 + 9.0, rect.center().y), vec2(18.0, 18.0));
+    let icon_rect = Rect::from_center_size(pos2(rect.min.x + 8.0 + 8.0, rect.center().y), vec2(16.0, 16.0));
     crate::icons::draw(ui.painter(), icon_rect, icon, icon_color);
     let shown = if !enabled {
         t.text_dim.gamma_multiply(0.55)
@@ -105,7 +105,7 @@ fn tile(ui: &mut Ui, icon: &str, label: &str, active: bool, enabled: bool, tint:
     } else {
         t.text_dim
     };
-    let text_pos = pos2(rect.min.x + 16.0 + 18.0 + 6.0, rect.center().y);
+    let text_pos = pos2(rect.min.x + 8.0 + 16.0 + 4.0, rect.center().y);
     ui.painter().text(text_pos, Align2::LEFT_CENTER, label, font, shown);
     let _ = ui.ctx().accesskit_node_builder(response.id, |node| node.set_label(label.to_owned()));
     response
@@ -162,7 +162,7 @@ fn right_items(app: &mut SoundApp, ui: &mut Ui) {
     let t = Tokens::current();
     let dirty = if app.engine.is_dirty() { " *" } else { "" };
     let name = format!("{}{dirty}", app.engine.session().name);
-    ui.label(RichText::new(name).font(regular(13.0)).color(t.text_dim));
+    ui.label(RichText::new(name).font(regular(12.5)).color(t.text_dim));
     ui.add_space(10.0);
     let tutorial =
         tile(ui, "help", text("Tutorial"), app.tutorial.open, true, TINT_HELP).on_hover_text(text("Open the guided tutorial (replay any time)"));
@@ -207,6 +207,11 @@ fn right_items(app: &mut SoundApp, ui: &mut Ui) {
     if piano.clicked() {
         let _ = app.run("window.midi_editor", serde_json::json!({}));
     }
+    let keyboard = tile(ui, "note", text("Keyboard"), app.ui.show_midi_keyboard, true, TINT_PLAYLIST)
+        .on_hover_text(text("Open the MIDI Keyboard: play keys or click them to add notes"));
+    if keyboard.clicked() {
+        let _ = app.run("window.midi_keyboard", serde_json::json!({}));
+    }
     let playlist = tile(
         ui,
         "panel_playlist",
@@ -237,13 +242,13 @@ pub fn bar(app: &mut SoundApp, ui: &mut Ui) {
     let two_rows = stacked(app, ui);
     let panel = egui::Panel::top("daw_chrome")
         .exact_size(if two_rows { STACKED_HEIGHT } else { HEIGHT })
-        .frame(egui::Frame::NONE.fill(t.toolbar_bg).inner_margin(egui::Margin::symmetric(16, 9)).stroke(Stroke::new(1.0, t.border)))
+        .frame(egui::Frame::NONE.fill(t.toolbar_bg).inner_margin(egui::Margin::symmetric(16, 8)).stroke(Stroke::new(1.0, t.border)))
         .show(ui, |ui| {
             if two_rows {
                 // Two compact rows: the left tools first, then the panel buttons aligned right.
                 // Plain `horizontal` takes one row's height, so the second row has room to draw.
                 ui.horizontal(|ui| left_items(app, ui, with_effect));
-                ui.add_space(6.0);
+                ui.add_space(4.0);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| right_items(app, ui));
             } else {
                 ui.horizontal_centered(|ui| {
@@ -289,10 +294,10 @@ pub fn draw_glyph(painter: &egui::Painter, rect: Rect, glyph: Glyph, color: Colo
 /// looks live while doing nothing.
 pub fn pill(ui: &mut Ui, label: &str, active: bool, enabled: bool) -> egui::Response {
     let t = Tokens::current();
-    let font = regular(13.5);
+    let font = regular(12.5);
     let measured = ui.painter().layout_no_wrap(label.to_owned(), font.clone(), Color32::WHITE).size();
     let sense = if enabled { Sense::click() } else { Sense::hover() };
-    let (rect, response) = ui.allocate_exact_size(vec2(measured.x + 30.0, 34.0), sense);
+    let (rect, response) = ui.allocate_exact_size(vec2(measured.x + 26.0, 30.0), sense);
     let hovered = enabled && response.hovered();
     // The selected pill carries a tint of the accent, so the active screen reads on a white bar.
     let fill = if active {

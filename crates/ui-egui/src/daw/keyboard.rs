@@ -608,8 +608,8 @@ pub fn target(app: &SoundApp) -> Option<TrackId> {
         .selected_tracks
         .iter()
         .copied()
-        .find(|id| s.track(*id).is_some_and(|t| t.kind == TrackKind::Instrument && !t.inactive))
-        .or_else(|| s.tracks.iter().find(|t| t.kind == TrackKind::Instrument && !t.inactive).map(|t| t.id))
+        .find(|id| s.track(*id).is_some_and(|t| matches!(t.kind, TrackKind::Instrument | TrackKind::Midi) && !t.inactive))
+        .or_else(|| s.tracks.iter().find(|t| matches!(t.kind, TrackKind::Instrument | TrackKind::Midi) && !t.inactive).map(|t| t.id))
 }
 
 /// The sound the target track plays, if it is one of ours, read back from its settings so the
@@ -817,7 +817,9 @@ pub fn start_kit(app: &mut SoundApp, kit: &'static Kit) {
     let drums = {
         let s = app.engine.session();
         let selected = s.edit.selected_tracks.iter().copied().find(|id| plays_kit(app, *id));
-        selected.or_else(|| s.tracks.iter().find(|t| t.kind == TrackKind::Instrument && !t.inactive && plays_kit(app, t.id)).map(|t| t.id))
+        selected.or_else(|| {
+            s.tracks.iter().find(|t| matches!(t.kind, TrackKind::Instrument | TrackKind::Midi) && !t.inactive && plays_kit(app, t.id)).map(|t| t.id)
+        })
     };
     let Some(id) = drums.or_else(|| new_instrument_track(app, kit.name)) else { return };
     if let Err(e) = apply_preset(app, id, KIT, kit.params) {
@@ -1010,7 +1012,7 @@ pub fn keys_panel(app: &mut SoundApp, ui: &mut Ui) {
         }
     });
     ui.add_space(6.0);
-    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width().max(400.0), 112.0), Sense::click_and_drag());
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width().max(520.0), 140.0), Sense::click_and_drag());
     let octave = ui.data(|d| d.get_temp::<i32>(egui::Id::unique("keys-octave"))).unwrap_or(4);
     let base = ((octave.clamp(0, 8) as u8) * 12 + 12).min(108);
     // White keys first, then the black keys over them, each with the note it plays.
@@ -1085,11 +1087,7 @@ pub fn keys_panel(app: &mut SoundApp, ui: &mut Ui) {
         let pads = kit_pads(app, id);
         pad_grid(app, ui, pads);
     }
-    ui.label(
-        RichText::new(text("Click and hold keys to play. With a MIDI clip selected, a click also writes the note at the insertion point."))
-            .small()
-            .color(t.text_dim),
-    );
+    ui.label(RichText::new(text("Click keys to play. With a MIDI clip open, a click adds that note at the playhead.")).small().color(t.text_dim));
 }
 
 /// The kit's pads, laid out like a controller's. Tapping one plays the note that controller pad

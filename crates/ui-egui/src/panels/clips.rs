@@ -48,7 +48,7 @@ pub fn clip_list(app: &mut SoundApp, ui: &mut Ui) {
             rows
         }
     };
-    let row_h = 17.0;
+    let row_h = 22.0;
     let clips_area = with_pending_offset(egui::ScrollArea::vertical().id_salt("clips_scroll"), ui, "clips_scroll");
     clips_area.auto_shrink([false, false]).show_rows(ui, row_h, rows.len(), |ui, shown| {
         // Only the rows in view: what they show is read now, before any of them acts on the session.
@@ -115,12 +115,12 @@ pub fn clip_list(app: &mut SoundApp, ui: &mut Ui) {
             if selected {
                 ui.painter().rect_filled(r, 0.0, t.row_selected);
             }
-            ui.painter().rect_filled(Rect::from_min_size(pos2(r.min.x + 6.0, r.min.y + 4.0), vec2(9.0, 9.0)), 1.0, rgb(color));
+            ui.painter().rect_filled(Rect::from_min_size(pos2(r.min.x + 6.0, r.min.y + 6.5), vec2(9.0, 9.0)), 1.0, rgb(color));
             ui.painter().with_clip_rect(r).text(
                 pos2(r.min.x + 22.0, r.center().y),
                 Align2::LEFT_CENTER,
                 &name,
-                if whole { bold(11.0) } else { regular(11.0) },
+                if whole { bold(12.0) } else { regular(12.0) },
                 t.text,
             );
             if resp.clicked() {

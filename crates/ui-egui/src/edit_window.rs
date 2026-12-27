@@ -39,6 +39,7 @@ use drag::drive_drag;
 use drag::fade_drag_range;
 #[cfg(test)]
 pub(crate) use header::header_key_at;
+pub use header::{auto_lane_rect, freeze_rect, voice_rect};
 #[cfg(test)]
 use header::{header_column, header_selector};
 pub use input::{CLIP_FADER_TRAVEL, clip_gain_icon};
@@ -47,7 +48,10 @@ use input::{clip_at, fade_midpoint};
 use layout::COLUMN_TITLES_H;
 #[cfg(test)]
 use layout::lane_rect;
-pub use layout::{COLUMN_W, EditLayout, HEADER_W, LANE_H, RULER_H, edit_columns, header_width, rect, sample_at, track_height, x_of};
+pub use layout::{
+    COLUMN_W, EditLayout, HEADER_W, HEADER_W_MAX, HEADER_W_MIN, LANE_H, ROW_GAP, RULER_H, edit_columns, header_width, header_width_from, rect,
+    sample_at, track_height, x_of,
+};
 use overlay::overlay;
 #[cfg(test)]
 use overlay::playhead_colour;
@@ -100,8 +104,8 @@ fn dock_tabs(app: &mut SoundApp, ui: &mut Ui) {
 }
 
 /// The Layout menu at the end of the dock tab bar: panel toggles, track heights, the interface
-/// scale and the default layout in one place, so a workspace can be made to fit the screen without
-/// hunting through Window and View.
+/// scale, header and mixer strip widths and the default layout in one place, so a workspace can be
+/// made to fit the screen without hunting through Window and View.
 fn layout_button(app: &mut SoundApp, ui: &mut Ui, bar: Rect, after: f32) {
     let t = Tokens::current();
     let r = Rect::from_min_size(pos2((bar.max.x - 72.0).max(after + 8.0), bar.min.y + 2.0), vec2(64.0, bar.height() - 4.0));
@@ -151,6 +155,14 @@ fn layout_menu(app: &mut SoundApp, ui: &mut Ui) {
             .custom_formatter(|v, _| format!("{:.0} %", v * 100.0))
             .text(crate::localization::text("Interface scale")),
     );
+    ui.add(
+        egui::Slider::new(&mut app.ui.edit_header_w, HEADER_W_MIN..=HEADER_W_MAX).step_by(1.0).text(crate::localization::text("Track header width")),
+    );
+    ui.add(
+        egui::Slider::new(&mut app.ui.mix_strip_w, crate::mix_window::STRIP_W_MIN..=crate::mix_window::STRIP_W_MAX)
+            .step_by(1.0)
+            .text(crate::localization::text("Mixer strip width")),
+    );
     ui.separator();
     if ui.button(crate::localization::text("Reset Panel Layout")).clicked() {
         let _ = app.run("ui.dock.reset", json!({}));
@@ -177,10 +189,10 @@ fn set_track_heights(app: &mut SoundApp, height: Option<&str>) {
     let _ = app.run("track.height", json!({"tracks": ids, "height": value}));
 }
 
-/// The height each of `rows` tracks takes when they share `area` points, with a point between rows.
+/// The height each of `rows` tracks takes when they share `area` points, with a gap between rows.
 fn fit_height(area: f32, rows: usize) -> f32 {
     let rows = rows.max(1) as f32;
-    ((area - (rows - 1.0)) / rows).clamp(16.0, 440.0)
+    ((area - (rows - 1.0) * ROW_GAP) / rows).clamp(16.0, 440.0)
 }
 
 fn status_bar(app: &mut SoundApp, ui: &mut Ui) {
@@ -231,7 +243,9 @@ fn main_area_content(app: &mut SoundApp, ui: &mut Ui) {
     let titles_h = if cols.is_empty() { 0.0 } else { COLUMN_TITLES_H };
     let rulers_h = rulers.iter().map(|r| ruler_height(r)).sum::<f32>() + 6.0 + titles_h;
     let hscroll_h = 14.0;
-    let hw = header_width(&cols);
+    let base = app.ui.edit_header_w.clamp(HEADER_W_MIN, HEADER_W_MAX);
+    app.edit_layout.header_w = base;
+    let hw = header_width_from(base, &cols);
     let header = Rect::from_min_max(full.min, pos2(full.min.x + hw, full.max.y - hscroll_h));
     let tl = Rect::from_min_max(pos2(full.min.x + hw, full.min.y + rulers_h), pos2(full.max.x - 12.0, full.max.y - hscroll_h));
     let rulers_rect = Rect::from_min_max(pos2(full.min.x, full.min.y), pos2(full.max.x, full.min.y + rulers_h));
@@ -241,7 +255,7 @@ fn main_area_content(app: &mut SoundApp, ui: &mut Ui) {
     scroll_and_zoom(app, ui, full, tl);
     draw_rulers(app, ui, rulers_rect, tl, &rulers);
     views_button(app, ui, rulers_rect);
-    column_titles(ui, rulers_rect, &cols);
+    column_titles(ui, rulers_rect, &cols, base);
     if let Some(id) = app.edit_scroll_into_view.take() {
         scroll_into_view(app, id, tl.height());
     }
@@ -252,8 +266,8 @@ fn main_area_content(app: &mut SoundApp, ui: &mut Ui) {
     for t in app.engine.session().tracks.iter().filter(|x| in_edit_window(app.engine.session(), x)) {
         let h = track_height(t);
         app.edit_layout.rows.push((t.id.0, [full.min.x, y, tl.max.x, y + h]));
-        y += h + 1.0;
-        content_h += h + 1.0;
+        y += h + ROW_GAP;
+        content_h += h + ROW_GAP;
     }
     app.edit_layout.content_h = content_h;
     let clip_rect = Rect::from_min_max(pos2(full.min.x, tl.min.y), pos2(full.max.x, tl.max.y));
@@ -283,6 +297,24 @@ fn main_area_content(app: &mut SoundApp, ui: &mut Ui) {
     }
     overlay(app, ui, tl, Rect::from_min_max(pos2(tl.min.x, rulers_rect.min.y), tl.max));
     let _ = header;
+    // Drag the divider between the track headers and the timeline to resize the header column.
+    let divider = Rect::from_min_max(pos2(full.min.x + hw - 3.0, tl.min.y), pos2(full.min.x + hw + 3.0, tl.max.y));
+    let dresp = ui.interact(divider, ui.scope_id().with("header_resize"), Sense::drag());
+    if dresp.hovered() || dresp.dragged() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+    }
+    if dresp.drag_started()
+        && let Some(p) = ui.ctx().pointer_latest_pos()
+    {
+        ui.data_mut(|d| d.insert_temp(dresp.id, (app.ui.edit_header_w, p.x)));
+    }
+    if dresp.dragged()
+        && let Some(p) = ui.ctx().pointer_latest_pos()
+        && let Some((start, origin_x)) = ui.data(|d| d.get_temp::<(f32, f32)>(dresp.id))
+    {
+        app.ui.edit_header_w = (start + p.x - origin_x).clamp(HEADER_W_MIN, HEADER_W_MAX);
+        ui.ctx().request_repaint();
+    }
     // Horizontal scrollbar.
     let sb = Rect::from_min_max(pos2(tl.min.x, full.max.y - hscroll_h), pos2(tl.max.x, full.max.y));
     hscrollbar(app, ui, sb, tl);

@@ -26,8 +26,14 @@ pub(crate) use sends::{Readout, editable_readout, parse_db, parse_pan};
 pub(crate) use sends::{send_slot, send_window};
 pub(crate) use slots::{insert_slot, instrument_slot};
 
+/// Default strip widths and the range the user can drag or slide a wide strip to.
+pub const STRIP_NARROW_W: f32 = 78.0;
+pub const STRIP_W_DEFAULT: f32 = 116.0;
+pub const STRIP_W_MIN: f32 = 84.0;
+pub const STRIP_W_MAX: f32 = 220.0;
+
 pub fn strip_width(narrow: bool) -> f32 {
-    if narrow { 78.0 } else { 116.0 }
+    if narrow { STRIP_NARROW_W } else { STRIP_W_DEFAULT }
 }
 
 pub fn show(app: &mut SoundApp, ui: &mut Ui) {
@@ -185,7 +191,7 @@ fn strip(app: &mut SoundApp, ui: &mut Ui, id: TrackId, snap: Option<&MeterSnapsh
     let session = app.engine.session_arc();
     let Some(track) = session.track(id) else { return };
     let narrow = app.ui.narrow_mix;
-    let w = strip_width(narrow);
+    let w = if narrow { STRIP_NARROW_W } else { app.ui.mix_strip_w.clamp(STRIP_W_MIN, STRIP_W_MAX) };
     let h = ui.available_height().max(560.0);
     let (r, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
     if scroll_here {
@@ -211,7 +217,7 @@ fn strip(app: &mut SoundApp, ui: &mut Ui, id: TrackId, snap: Option<&MeterSnapsh
     y = instrument_section(app, ui, &cx, y);
     y = object_section(app, ui, &cx, y);
     y = slot_sections(app, ui, &cx, y);
-    y = eq_section(ui, &cx, y);
+    y = eq_section(app, ui, &cx, y);
     y = comments_section(app, ui, &cx, y);
     y = io_section(app, ui, &cx, y);
     y = group_selector(app, ui, &cx, y);
@@ -219,6 +225,26 @@ fn strip(app: &mut SoundApp, ui: &mut Ui, id: TrackId, snap: Option<&MeterSnapsh
     y = toggle_rows(app, ui, &cx, y);
     fader_and_meter(app, ui, &cx, y, snap);
     volume_readout(app, ui, &cx);
+    // Drag the right edge of the strip to make every strip wider or narrower (wide mode only).
+    if !narrow {
+        let grip = Rect::from_min_max(pos2(r.max.x - 3.0, r.min.y), pos2(r.max.x + 1.0, r.max.y));
+        let gresp = ui.interact(grip, ui.scope_id().with(("strip_resize", id.0)), Sense::drag());
+        if gresp.hovered() || gresp.dragged() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+        }
+        if gresp.drag_started()
+            && let Some(p) = ui.ctx().pointer_latest_pos()
+        {
+            ui.data_mut(|d| d.insert_temp(gresp.id, (app.ui.mix_strip_w, p.x)));
+        }
+        if gresp.dragged()
+            && let Some(p) = ui.ctx().pointer_latest_pos()
+            && let Some((start, origin_x)) = ui.data(|d| d.get_temp::<(f32, f32)>(gresp.id))
+        {
+            app.ui.mix_strip_w = (start + p.x - origin_x).clamp(STRIP_W_MIN, STRIP_W_MAX);
+            ui.ctx().request_repaint();
+        }
+    }
 }
 
 /// The track's name plate at the top of the strip, over the colour bar, with its patch (or its
@@ -304,11 +330,8 @@ fn instrument_section(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>, mut y:
         let sr = Rect::from_min_size(pos2(x0 + 2.0, sec.min.y + 16.0), vec2(inner_w - 4.0, 15.0));
         let slot = track.mixer.inserts.iter().position(|i| i.as_ref().is_some_and(|i| plugin_info(&i.plugin).is_some_and(|p| p.is_instrument)));
         match slot {
-            _ if track.kind == TrackKind::Instrument => instrument_slot(app, ui, track, sr),
+            _ if matches!(track.kind, TrackKind::Instrument | TrackKind::Midi) => instrument_slot(app, ui, track, sr),
             Some(k) => insert_slot(app, ui, track, k, sr),
-            None if track.kind == TrackKind::Midi => {
-                ui.painter().text(sr.center(), Align2::CENTER_CENTER, crate::localization::text("MIDI in: all"), regular(9.0), t.text_dim);
-            }
             None => {}
         }
         y = sec.max.y + 4.0;
@@ -370,33 +393,65 @@ fn slot_sections(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>, mut y: f32)
     y
 }
 
-/// The EQ curve.
-fn eq_section(ui: &mut Ui, cx: &StripCtx<'_>, mut y: f32) -> f32 {
-    let StripCtx { track, x0, inner_w, .. } = *cx;
+/// The EQ section: shows the track's EQ curve when it has one, and adds an EQ or opens the one
+/// already there when clicked, so every strip can reach an EQ without hunting through inserts.
+fn eq_section(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>, mut y: f32) -> f32 {
+    let StripCtx { track, id, x0, inner_w, narrow, .. } = *cx;
     let t = Tokens::current();
     if cx.shows("eq_curve") {
-        let sec = Rect::from_min_size(pos2(x0, y), vec2(inner_w, 40.0));
-        ui.painter().rect_filled(sec, 2.0, t.counter_bg);
-        let eq = track.mixer.inserts.iter().flatten().find(|i| i.plugin == "eq_7band" || i.plugin == "eq_1band");
-        if let Some(ins) = eq {
-            let n = 40;
-            let freqs: Vec<f32> = (0..n).map(|i| 20.0 * 1000f32.powf(i as f32 / (n - 1) as f32)).collect();
-            let params: Vec<(&str, f32)> = ins.params.iter().map(|(k, v)| (k.as_str(), *v)).collect();
-            let resp = if ins.plugin == "eq_7band" {
-                soundcraft_dsp::eq7_response(&params, &freqs, 48_000.0)
-            } else {
-                soundcraft_dsp::eq1_response(&params, &freqs, 48_000.0)
-            };
-            let pts: Vec<egui::Pos2> = resp
-                .iter()
-                .enumerate()
-                .map(|(i, db)| {
-                    pos2(sec.min.x + sec.width() * i as f32 / (n - 1) as f32, sec.center().y - db.clamp(-18.0, 18.0) / 18.0 * sec.height() * 0.45)
-                })
-                .collect();
-            ui.painter().add(egui::Shape::line(pts, Stroke::new(1.5, t.counter_text)));
+        let sec = Rect::from_min_size(pos2(x0, y), vec2(inner_w, 52.0));
+        inset(ui.painter(), sec, t.strip_section);
+        section_label(ui, sec, "EQ", narrow);
+        let body = Rect::from_min_size(pos2(x0 + 2.0, sec.min.y + 15.0), vec2(inner_w - 4.0, 34.0));
+        let slot = track.mixer.inserts.iter().position(|i| i.as_ref().is_some_and(|i| i.plugin == "eq_7band" || i.plugin == "eq_1band"));
+        let resp = ui.interact(body, ui.scope_id().with(("eq_section", id.0)), Sense::click());
+        let name =
+            if slot.is_some() { crate::localized_format!("EQ for {}", track.name) } else { crate::localized_format!("Add EQ for {}", track.name) };
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
+        if let Some(slot) = slot {
+            ui.painter().rect_filled(body, 2.0, t.counter_bg);
+            if let Some(ins) = track.mixer.inserts.get(slot).and_then(|i| i.as_ref()) {
+                let n = 40;
+                let freqs: Vec<f32> = (0..n).map(|i| 20.0 * 1000f32.powf(i as f32 / (n - 1) as f32)).collect();
+                let params: Vec<(&str, f32)> = ins.params.iter().map(|(k, v)| (k.as_str(), *v)).collect();
+                let curve = if ins.plugin == "eq_7band" {
+                    soundcraft_dsp::eq7_response(&params, &freqs, 48_000.0)
+                } else {
+                    soundcraft_dsp::eq1_response(&params, &freqs, 48_000.0)
+                };
+                let pts: Vec<egui::Pos2> = curve
+                    .iter()
+                    .enumerate()
+                    .map(|(i, db)| {
+                        pos2(
+                            body.min.x + body.width() * i as f32 / (n - 1) as f32,
+                            body.center().y - db.clamp(-18.0, 18.0) / 18.0 * body.height() * 0.45,
+                        )
+                    })
+                    .collect();
+                ui.painter().add(egui::Shape::line(pts, Stroke::new(1.5, t.counter_text)));
+            }
+            if resp.clicked() && !app.ui.plugin_windows.contains(&(id, slot)) {
+                app.ui.plugin_windows.push((id, slot));
+            }
+            resp.clone().context_menu(|ui| plugin_menu(app, ui, id, slot, true));
+            resp.on_hover_text(crate::localization::text("EQ: click to open · right-click to change"));
         } else {
-            ui.painter().line_segment([pos2(sec.min.x + 2.0, sec.center().y), pos2(sec.max.x - 2.0, sec.center().y)], Stroke::new(1.0, t.border));
+            let free = track.mixer.inserts.iter().take(10).position(Option::is_none);
+            let hovered = resp.hovered() && free.is_some();
+            ui.painter().rect_filled(body, 2.0, if hovered { t.button_hi } else { t.button });
+            ui.painter().rect_stroke(body, 2.0, Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
+            let label = if free.is_some() { crate::localization::text("Add EQ") } else { crate::localization::text("No free insert") };
+            ui.painter().text(body.center(), Align2::CENTER_CENTER, label, bold(10.0), if free.is_some() { t.text } else { t.text_dim });
+            if resp.clicked()
+                && let Some(slot) = free
+            {
+                match app.run("mix.insert", json!({"track": id.0, "slot": slot, "plugin": "eq_7band"})) {
+                    Ok(_) => app.pending_open = Some((id, slot)),
+                    Err(e) => app.ui.status = e,
+                }
+            }
+            resp.on_hover_text(crate::localization::text("Click to add an EQ to this track"));
         }
         y = sec.max.y + 4.0;
     }

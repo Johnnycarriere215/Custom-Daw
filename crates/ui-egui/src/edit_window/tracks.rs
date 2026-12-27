@@ -2,7 +2,7 @@ use super::automation::draw_automation;
 use super::clips::{ClipLane, GridLines, clip_cuts, draw_clip, draw_live_take, draw_strip_silence};
 use super::header::{header_column, track_header};
 use super::input::lane_interaction;
-use super::layout::{Column, HEADER_W, LANE_H, STRIP_W, lane_rect, sample_at, x_of};
+use super::layout::{Column, LANE_H, STRIP_W, lane_rect, sample_at, x_of};
 use super::{
     Align2, AutoParam, Range, Rect, Sense, Session, SoundApp, Stroke, Tokens, Track, TrackHeight, TrackId, TrackKind, Ui, json, ops, pos2, regular,
     rgb, vec2,
@@ -67,7 +67,8 @@ pub(super) fn track_row(app: &mut SoundApp, ui: &mut Ui, id: TrackId, row: Rect,
     let s = app.engine.session_arc();
     let Some(track) = s.track(id) else { return };
     let selected = s.edit.selected_tracks.contains(&id);
-    let head = Rect::from_min_max(row.min, pos2(row.min.x + HEADER_W, row.max.y));
+    let cols_w: f32 = cols.iter().map(|c| c.3).sum();
+    let head = Rect::from_min_max(row.min, pos2(tl.min.x - cols_w, row.max.y));
     let (head_bg, lane_bg) = crate::theme::track_backgrounds(track.color, selected, app.ui.track_tint);
     let mut x = head.max.x;
     for &(col, _, _, w) in cols {
@@ -210,6 +211,31 @@ pub(super) fn view_menu(app: &mut SoundApp, ui: &mut Ui, track: &Track) {
 
 pub(crate) fn track_context_menu(app: &mut SoundApp, ui: &mut Ui, id: TrackId) {
     let tid = id.0;
+    let selection: Vec<u64> = {
+        let selected = &app.engine.session().edit.selected_tracks;
+        if selected.contains(&id) { selected.iter().map(|track| track.0).collect() } else { vec![tid] }
+    };
+    // Whole-track copy and paste: pasting lands after the clicked track, or after the last
+    // selected one when the clicked track is part of that selection.
+    let paste_after = {
+        let s = app.engine.session();
+        let order: Vec<u64> = s.tracks.iter().map(|t| t.id.0).filter(|t| selection.contains(t)).collect();
+        if s.edit.selected_tracks.contains(&id) { order.last().copied().unwrap_or(tid) } else { tid }
+    };
+    if ui.button(crate::localization::text("Copy Tracks")).on_hover_text(crate::localization::text("Copy the selected tracks (Cmd+C)")).clicked() {
+        let _ = app.run("track.copy", json!({"tracks": selection}));
+        ui.close();
+    }
+    let can_paste = !app.engine.track_clipboard.is_empty();
+    let paste = ui
+        .add_enabled(can_paste, egui::Button::new(crate::localization::text("Paste Tracks")))
+        .on_hover_text(crate::localization::text("Paste the copied tracks below this one (Cmd+V)"))
+        .on_disabled_hover_text(crate::localization::text("Copy a track first"));
+    if paste.clicked() {
+        let _ = app.run("track.paste", json!({"after": paste_after}));
+        ui.close();
+    }
+    ui.separator();
     let items: [(&str, &str); 10] = [
         ("Rename...", "ui.rename_track"),
         ("Duplicate...", "track.duplicate"),
@@ -266,10 +292,6 @@ pub(crate) fn track_context_menu(app: &mut SoundApp, ui: &mut Ui, id: TrackId) {
     }
     ui.menu_button(crate::localization::text("Add an Effect…"), |ui| crate::daw::effects::menu(app, ui, id));
     ui.separator();
-    let selection: Vec<u64> = {
-        let selected = &app.engine.session().edit.selected_tracks;
-        if selected.contains(&id) { selected.iter().map(|track| track.0).collect() } else { vec![tid] }
-    };
     for (label, cmd) in items {
         if ui.button(label).clicked() {
             if cmd == "ui.rename_track" {

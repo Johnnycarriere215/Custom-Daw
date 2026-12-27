@@ -2379,15 +2379,16 @@ fn track_names_sit_at_the_left_of_their_plate_and_long_ones_are_cut_to_it() {
     let (long_pos, long_clip) = long_text.expect("long track name should be rendered in edit header");
 
     // Logic sets every track name at the left of its plate: a short one does not jump to the middle.
-    assert_eq!(long_pos.x, r1.min.x + 23.0);
-    assert_eq!(first_pos.x, r0.min.x + 23.0);
+    let (name_x, name_w, inset) = (super::header::NAME_X, super::header::NAME_W, super::header::NAME_TEXT_INSET);
+    assert_eq!(long_pos.x, r1.min.x + name_x + inset);
+    assert_eq!(first_pos.x, r0.min.x + name_x + inset);
     // A name too long for the header is cut at the plate, never over the playlist button or the lane.
-    assert!(long_clip.max.x <= r1.min.x + 113.0, "the long name runs past its plate to {}", long_clip.max.x);
+    assert!(long_clip.max.x <= r1.min.x + name_x + name_w, "the long name runs past its plate to {}", long_clip.max.x);
 }
 
 #[test]
 fn fitting_tracks_shares_the_track_area_between_them() {
-    assert_eq!(super::fit_height(600.0, 5), (600.0 - 4.0) / 5.0);
+    assert_eq!(super::fit_height(600.0, 5), (600.0 - 4.0 * super::ROW_GAP) / 5.0);
     assert_eq!(super::fit_height(600.0, 0), 440.0, "no rows: the tallest preset, never an inverted rect");
     assert_eq!(super::fit_height(20.0, 4), 16.0, "never smaller than Micro");
 }
@@ -2407,7 +2408,7 @@ fn the_layout_menu_sets_every_shown_track_height_and_fits_them_all() {
 
     super::set_track_heights(&mut app, None);
     let fitted = heights(&app);
-    let total = fitted.iter().sum::<f32>() + fitted.len() as f32 - 1.0;
+    let total = fitted.iter().sum::<f32>() + (fitted.len() as f32 - 1.0) * super::ROW_GAP;
     // Each row is stored in whole points, so the fit can miss the area by a point per row.
     assert!((total - 400.0).abs() <= fitted.len() as f32, "the rows and their gaps fill the track area: {fitted:?}");
     assert!(fitted.iter().all(|h| (16.0..=440.0).contains(h)), "{fitted:?}");

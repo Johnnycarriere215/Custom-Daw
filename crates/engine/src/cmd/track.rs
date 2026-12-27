@@ -32,6 +32,16 @@ pub fn specs() -> Vec<CommandSpec> {
             has_selection,
             duplicate
         ),
+        cmd!(
+            noundo "track.copy",
+            "Copy Tracks",
+            [],
+            None,
+            "{tracks?}",
+            has_selection,
+            copy_tracks
+        ),
+        cmd!("track.paste", "Paste Tracks", [], None, "{after?: track id|name}", has_track_clipboard, paste_tracks),
         cmd!("track.split_into_mono", "Split into Mono", ["Track"], None, "{tracks?}", has_selection, split_mono),
         cmd!("track.make_inactive", "Make Inactive", ["Track"], None, "{tracks?, inactive?: bool}", has_selection, |e, p| flag(
             e,
@@ -445,6 +455,64 @@ fn modify_group(e: &mut Engine, p: &Value) -> Result<Value> {
     gr.edit = bool_or(p, "edit", gr.edit);
     gr.mix = bool_or(p, "mix", gr.mix);
     Ok(json!({"group": g, "name": gr.name, "tracks": gr.members, "edit": gr.edit, "mix": gr.mix}))
+}
+
+/// Ready to paste once a track has been copied to the track clipboard.
+fn has_track_clipboard(e: &Engine) -> std::result::Result<(), String> {
+    if e.track_clipboard.is_empty() { Err("copy a track first".into()) } else { Ok(()) }
+}
+
+/// Remember copies of the tracks in session order, for `track.paste`.
+fn copy_tracks(e: &mut Engine, p: &Value) -> Result<Value> {
+    let ids = tracks_required(e, "track.copy", p)?;
+    let s = e.session();
+    let copied: Vec<Track> = s.tracks.iter().filter(|t| ids.contains(&t.id)).cloned().collect();
+    let n = copied.len();
+    e.track_clipboard = copied;
+    Ok(json!({"tracks": n}))
+}
+
+/// Paste the copied tracks after `after` (or after the last selected track, else at the end) with
+/// fresh track and clip ids, unique names and the pasted tracks selected.
+fn paste_tracks(e: &mut Engine, p: &Value) -> Result<Value> {
+    if e.track_clipboard.is_empty() {
+        return Err(bad("track.paste", "copy a track first"));
+    }
+    let after = track_param(e, "track.paste", p, "after")?;
+    let clipboard = e.track_clipboard.clone();
+    let s = e.session_mut();
+    let last_selected = s.tracks.iter().enumerate().filter(|(_, t)| s.edit.selected_tracks.contains(&t.id)).map(|(i, _)| i).max();
+    let mut at = match after.and_then(|a| s.track_index(a)) {
+        Some(i) => i + 1,
+        None => last_selected.map_or(s.tracks.len(), |i| i + 1),
+    };
+    let mut map = std::collections::HashMap::new();
+    for t in &clipboard {
+        map.insert(t.id, TrackId(s.alloc()));
+    }
+    let mut out = Vec::new();
+    for mut nt in clipboard {
+        let Some(&new_id) = map.get(&nt.id) else { continue };
+        nt.id = new_id;
+        nt.name = s.unique_track_name(&format!("{} copy", nt.name));
+        // A copied folder group follows its tracks; any other folder stays as it was, like Duplicate.
+        if let Some(folder) = nt.folder
+            && let Some(&mapped) = map.get(&folder)
+        {
+            nt.folder = Some(mapped);
+        }
+        for pl in &mut nt.playlists {
+            for c in &mut pl.clips {
+                c.id = s.new_clip_id();
+            }
+        }
+        out.push(new_id.0);
+        let idx = at.min(s.tracks.len());
+        s.tracks.insert(idx, nt);
+        at = idx + 1;
+    }
+    s.edit.selected_tracks = out.iter().map(|&n| TrackId(n)).collect();
+    Ok(json!({"tracks": out}))
 }
 
 fn duplicate(e: &mut Engine, p: &Value) -> Result<Value> {
@@ -1114,6 +1182,26 @@ fn a_new_track_can_be_bound_to_its_midi_device() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn copied_tracks_paste_after_the_selection_and_undo() {
+        let mut e = Engine::default();
+        let a = e.execute("track.new", &json!({"name": "Kick"})).unwrap()["tracks"][0].as_u64().unwrap();
+        e.execute("track.new", &json!({"name": "Snare"})).unwrap();
+        e.execute("edit.select", &json!({"tracks": [a]})).unwrap();
+        assert_eq!(e.execute("track.copy", &json!({})).unwrap()["tracks"], 1);
+        assert_eq!(e.track_clipboard.len(), 1);
+        let pasted = e.execute("track.paste", &json!({})).unwrap()["tracks"][0].as_u64().unwrap();
+        assert_ne!(pasted, a);
+        let names = |e: &Engine| e.session().tracks.iter().map(|t| t.name.clone()).collect::<Vec<_>>();
+        assert_eq!(names(&e), ["Kick", "Kick copy", "Snare"]);
+        assert_eq!(e.session().edit.selected_tracks, vec![TrackId(pasted)]);
+        // Pasting again lands after the first copy and gives it a fresh name.
+        e.execute("track.paste", &json!({})).unwrap();
+        assert_eq!(names(&e), ["Kick", "Kick copy", "Kick copy 1", "Snare"]);
+        assert!(e.undo());
+        assert_eq!(e.session().tracks.len(), 3);
+    }
 
     /// More than one device can be named for a new track, so two keyboards play it.
     #[test]

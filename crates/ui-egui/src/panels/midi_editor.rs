@@ -155,15 +155,15 @@ pub fn show(app: &mut SoundApp, ui: &mut Ui) {
         crate::panels::drum_grid::show(app, ui, full, header, cid, track, len_ticks);
         return;
     }
-    // A second header row holds the note tools, so they stay clear of the clip description.
-    let tools = Rect::from_min_size(pos2(full.min.x, header.max.y), vec2(full.width(), 22.0));
+    // A second, taller row holds the note tools, so the Pencil that adds notes stands out.
+    let tools = Rect::from_min_size(pos2(full.min.x, header.max.y), vec2(full.width(), 32.0));
     ui.painter().rect_filled(tools, 0.0, t.panel_bg2);
     let track_color = app.engine.session().track(track).map_or([120, 120, 200], |t| t.color);
     ui.painter().text(
         pos2(header.min.x + 110.0, header.center().y),
         Align2::LEFT_CENTER,
         format!(
-            "{} · {} notes · {} selected · Pencil: add · drag: move · drag note edge or Shift+←/→: stretch · Cmd+C/V: copy/paste · Delete: remove",
+            "{} · {} notes · {} selected · Pencil: click the grid to add notes · drag: move · Delete: remove",
             clip.name,
             sequence.notes.len(),
             app.midi.selected.len()
@@ -209,22 +209,52 @@ pub fn show(app: &mut SoundApp, ui: &mut Ui) {
     velocity_lane(app, ui, &g, cid, base, full.min.x + 6.0);
 }
 
-/// The empty state: a prompt that adds a clip on the selected MIDI track when clicked.
+/// The empty state: a clear button that adds a clip on the selected MIDI track, or a hint to pick one.
 fn empty_state(app: &mut SoundApp, ui: &mut Ui, full: Rect, header: Rect) {
     let t = Tokens::current();
     let track = {
         let s = app.engine.session();
         s.tracks.iter().find(|t| t.kind.is_midi() && s.edit.selected_tracks.contains(&t.id)).map(|t| (t.id, t.name.clone()))
     };
-    let msg = match &track {
-        Some((_, name)) => crate::localized_format!("Click to add a MIDI clip to {name} at the insertion point.", name = name),
-        None => crate::localization::text("Select a MIDI clip (or a MIDI track) to edit its notes.").into(),
-    };
-    ui.painter().text(full.center(), Align2::CENTER_CENTER, msg, regular(13.0), t.text_dim);
     let body = Rect::from_min_max(pos2(full.min.x, header.max.y), full.max);
-    if let Some((id, _)) = track
-        && ui.interact(body, ui.scope_id().with("new_clip"), Sense::click()).clicked()
+    let mut make = false;
+    if let Some((id, name)) = &track {
+        let title = crate::localized_format!("Add notes to {} in the MIDI Editor", name = name);
+        ui.painter().text(pos2(full.center().x, full.center().y - 34.0), Align2::CENTER_CENTER, title, regular(13.5), t.text_dim);
+        let button = Rect::from_center_size(full.center(), vec2(190.0, 38.0));
+        let resp = ui.interact(button, ui.scope_id().with("new_clip"), Sense::click());
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, crate::localization::text("Add MIDI Clip")));
+        let fill = if resp.hovered() { t.button_hi } else { t.button };
+        ui.painter().rect_filled(button, 10.0, fill);
+        ui.painter().rect_stroke(button, 10.0, Stroke::new(1.0, t.accent), StrokeKind::Inside);
+        ui.painter().text(button.center(), Align2::CENTER_CENTER, crate::localization::text("Add MIDI Clip"), bold(13.5), t.text);
+        if resp.clicked() {
+            make = true;
+        }
+        let _ = id;
+    } else {
+        ui.painter().text(
+            full.center(),
+            Align2::CENTER_CENTER,
+            crate::localization::text("Select a MIDI clip (or a MIDI track) to edit its notes."),
+            regular(13.0),
+            t.text_dim,
+        );
+    }
+    // Clicking anywhere else in the empty editor adds a clip too, so the whole pane says yes.
+    if !make
+        && let Some((id, _)) = track
+        && ui.interact(body, ui.scope_id().with("new_clip_body"), Sense::click()).clicked()
     {
+        let sel = app.engine.session().edit.selection;
+        if let Ok(v) = app.run("midi.new_clip", json!({"track": id.0, "start": sel.start, "end": sel.end}))
+            && let Some(clip) = v["clip"].as_u64()
+        {
+            app.select_clips(vec![clip]);
+        }
+        return;
+    }
+    if make && let Some((id, _)) = track {
         let sel = app.engine.session().edit.selection;
         if let Ok(v) = app.run("midi.new_clip", json!({"track": id.0, "start": sel.start, "end": sel.end}))
             && let Some(clip) = v["clip"].as_u64()
@@ -260,6 +290,19 @@ fn midi_toolbar(app: &mut SoundApp, ui: &mut Ui, tools: Rect, cid: ClipId, grid_
     // `clips` applies to the whole clip through the Event operations; the note commands name it directly.
     let mut op: Option<(&str, serde_json::Value, bool)> = None;
     let selected = app.midi.selected.clone();
+    // The Pencil is the button that adds notes: one click toggles between drawing and selecting.
+    let pencil = app.engine.session().edit.tool == Tool::Pencil;
+    let pencil_btn = egui::Button::new(egui::RichText::new(crate::localization::text("Pencil")).font(bold(11.5)).color(if pencil {
+        egui::Color32::WHITE
+    } else {
+        tb.visuals().text_color()
+    }))
+    .selected(pencil)
+    .min_size(vec2(0.0, 24.0));
+    if tb.add(pencil_btn).on_hover_text(crate::localization::text("Draw notes: click the piano roll to add a note, drag to move it")).clicked() {
+        let _ = app.run("edit.tool", json!({"tool": if pencil { "smart" } else { "pencil" }}));
+    }
+    tb.separator();
     if tb.small_button(crate::localization::text("Quantize")).on_hover_text(crate::localization::text("Quantize to the grid")).clicked() {
         op = Some(("event.quantize", json!({"grid": grid_ticks, "strength": 100}), true));
     }

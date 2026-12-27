@@ -173,6 +173,10 @@ pub struct UiState {
     pub window_size: [f32; 2],
     pub window_maximized: bool,
     pub ui_scale: f32,
+    /// Width of the track header column in the Edit window (points).
+    pub edit_header_w: f32,
+    /// Width of one mixer strip when the mixer is not narrow (points).
+    pub mix_strip_w: f32,
     /// MIDI input ports switched off in Setup, by name (all others are used).
     pub midi_inputs_off: Vec<String>,
 }
@@ -198,7 +202,7 @@ impl Default for UiState {
             show_midi_editor: false,
             show_universe: false,
             narrow_mix: false,
-            mix_views: vec!["inserts_ae".into(), "sends_ae".into(), "io".into(), "color".into()],
+            mix_views: vec!["inserts_ae".into(), "sends_ae".into(), "instruments".into(), "eq_curve".into(), "io".into(), "color".into()],
             edit_views: vec!["color".into()],
             track_tint: 0.5,
             plugin_windows: Vec::new(),
@@ -246,6 +250,8 @@ impl Default for UiState {
             window_size: [1600.0, 1000.0],
             window_maximized: false,
             ui_scale: 1.0,
+            edit_header_w: edit_window::HEADER_W,
+            mix_strip_w: mix_window::STRIP_W_DEFAULT,
             midi_inputs_off: Vec::new(),
         }
     }
