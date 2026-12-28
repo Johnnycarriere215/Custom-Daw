@@ -9,7 +9,7 @@ mix. It is meant to be read in order the first time and dipped into afterwards.
 
 ## 1. First start
 
-Install from the releases page (Windows setup `.exe`, `.msi` or portable `.zip`, macOS `.dmg`, Linux
+Install from the releases page (Windows setup `.exe` or portable `.zip`, macOS `.dmg`, Linux
 AppImage, `.deb`, `.rpm` or Flatpak). Builds are unsigned: Windows SmartScreen and macOS Gatekeeper
 will ask you to confirm the first launch.
 
@@ -30,7 +30,7 @@ set `SOUNDCRAFT_WAYLAND=0` to force XWayland instead.
 **DAW › Check for Updates…** looks for a newer release on this project's GitHub releases page. When there is one, the window shows its
 version; press **Update and Restart** and the app downloads it, checks its checksum, installs it in
 place and starts again as the new version. Save or close your work first: the update restarts the
-app. On Windows it updates the setup `.exe` install, a portable `.zip` copy and an MSI install; on Linux it updates an
+app. On Windows it updates the setup `.exe` install and a portable `.zip` copy; on Linux it updates an
 AppImage and a standalone copy such as `~/.local/bin/soundcraft`. If the app cannot write to its
 folder, the window still shows the error or that a new version exists; install that one from the
 release page. The same action is the `app.checkForUpdates` command.

@@ -2,8 +2,8 @@
 //! and restart the app.
 //!
 //! On Linux the running copy is replaced in place (an AppImage file, or the program from the
-//! release tarball for a standalone install). On Windows a downloaded portable zip is unpacked
-//! after the app exits, or the new MSI is installed for a copy in a folder the app can't write
+//! release tarball for a standalone install). On Windows the portable zip is unpacked after the
+//! app exits, or a new MSI is installed for a copy in a folder the app can't write
 //! to. A small helper waits for this process to exit and then starts the new version.
 
 use crate::SoundApp;
@@ -550,6 +550,7 @@ fn install_download(download: &Path, exe: &Path, kind: PackageKind) -> Result<()
             unpack_zip(download, &stage)?;
             let packed_exe = find_bin(&stage, &format!("{}.exe", crate::UPDATE_APP.id)).ok_or("The update archive does not contain the program.")?;
             let source = packed_exe.parent().ok_or("The update archive is empty.")?.to_path_buf();
+            keep_install_mode(&source, dir);
             format!(
                 "@echo off\r\n:wait\r\ntasklist /FI \"PID eq {pid}\" /NH 2>nul | find \"{pid}\" >nul\r\nif not errorlevel 1 (\r\n  ping -n 1 -w 200 127.0.0.1 >nul\r\n  goto wait\r\n)\r\nxcopy /Y /E /I /Q \"{}\" \"{}\" >nul\r\nif errorlevel 1 exit /b 1\r\nrmdir /S /Q \"{}\" >nul 2>&1\r\nstart \"\" \"{exe_text}\" {args}\r\n",
                 source.display(),
@@ -562,6 +563,15 @@ fn install_download(download: &Path, exe: &Path, kind: PackageKind) -> Result<()
     std::fs::write(&helper, script).map_err(|e| format!("Couldn't write the update helper ({e})."))?;
     spawn_hidden("cmd.exe", &["/D", "/C"], &[helper.as_os_str()])?;
     Ok(())
+}
+
+/// The portable zip carries `portable.txt`; a copy installed by the setup `.exe` must keep its
+/// `%APPDATA%` settings location, so never copy the marker into a non-portable install folder.
+#[cfg(any(windows, test))]
+fn keep_install_mode(source: &Path, target_dir: &Path) {
+    if !target_dir.join("portable.txt").is_file() {
+        let _ = std::fs::remove_file(source.join("portable.txt"));
+    }
 }
 
 /// Runs a program with no console window, as the update helper must not flash a terminal.
@@ -703,6 +713,25 @@ mod tests {
         assert_eq!(appimage_for(&inside, Some(appdir.as_os_str()), Some(own.as_os_str())), Some(own.clone()));
         assert_eq!(appimage_for(&outside, Some(appdir.as_os_str()), Some(own.as_os_str())), None, "our program is not inside that mount");
         assert_eq!(appimage_for(&outside, Some(appdir.as_os_str()), Some(other.as_os_str())), None, "a parent AppImage is not ours");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_setup_install_does_not_become_portable() {
+        let dir = std::env::temp_dir().join(format!("soundcraft-install-mode-test-{}", std::process::id()));
+        let source = dir.join("unpacked");
+        let setup = dir.join("setup");
+        let portable = dir.join("portable");
+        for path in [&source, &setup, &portable] {
+            std::fs::create_dir_all(path).unwrap();
+        }
+        std::fs::write(source.join("portable.txt"), b"x").unwrap();
+        std::fs::write(portable.join("portable.txt"), b"x").unwrap();
+        keep_install_mode(&source, &setup);
+        assert!(!source.join("portable.txt").exists(), "a setup install stays non-portable");
+        std::fs::write(source.join("portable.txt"), b"x").unwrap();
+        keep_install_mode(&source, &portable);
+        assert!(source.join("portable.txt").exists(), "a portable install keeps its marker");
         let _ = std::fs::remove_dir_all(dir);
     }
 
