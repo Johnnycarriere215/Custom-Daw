@@ -40,8 +40,9 @@ fn run_info(path: str) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails { std.sys
 }
 
 fn run_bounce(s: Session, out: str, bit_depth: str) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
-    if has_unsupported(s) {
-        say("error: this session uses insert effects or instruments, which the Blood renderer does not support yet\n")
+    let why = unsupported_reason(s)
+    if !why.is_empty() {
+        say("error: this session uses ${why}, which the Blood renderer does not support yet\n")
         return 1
     }
     let end = session_length(s)

@@ -63,6 +63,8 @@ pub struct Clip {
     pub start: i64
     pub length: i64
     pub is_audio: bool
+    pub is_midi: bool
+    pub notes: Vec<MidiNote>
     pub source: u64
     pub offset: i64
     pub gain_db: f32
@@ -77,6 +79,21 @@ pub struct Insert {
     pub plugin: str
     pub bypass: bool
     pub active: bool
+    pub params: Vec<f32>
+}
+
+pub struct MidiNote {
+    pub pitch: u64
+    pub velocity: u64
+    pub channel: u64
+    pub start: i64
+    pub length: i64
+}
+
+pub struct TempoMap {
+    pub ticks: Vec<i64>
+    pub bpms: Vec<f64>
+    pub elapsed: Vec<f64>
 }
 
 pub struct Send {
@@ -124,6 +141,8 @@ pub struct Track {
     pub mixer: Mixer
     pub clips: Vec<Clip>
     pub automation: Vec<AutoLane>
+    pub instrument_plugin: str
+    pub instrument_params: Vec<f32>
 }
 
 pub struct Source {
@@ -158,6 +177,8 @@ pub struct Session {
     pub sources: Vec<Source>
     pub busses: Vec<Bus>
     pub markers: Vec<Marker>
+    pub tempo: TempoMap
+    pub delay_compensation: bool
 }
 
 fn default_fade() -> Fade {
@@ -213,6 +234,8 @@ fn parse_clip(c: std.json.Cursor) -> Clip fails { std.json.Bad } {
     let length = c.i64_or("length", 0)?
     let content = c.opt_field("content")?
     let is_audio = false
+    let is_midi = false
+    let notes: Vec<MidiNote> = Vec.new()
     let source: u64 = 0
     let offset: i64 = 0
     match content {
@@ -222,6 +245,29 @@ fn parse_clip(c: std.json.Cursor) -> Clip fails { std.json.Bad } {
                 is_audio = true
                 source = ac.u64_or("source", 0)?
                 offset = ac.i64_or("offset", 0)?
+            }
+            let m = cc.opt_field("Midi")?
+            if m is .Some(mc) {
+                is_midi = true
+                let sq = mc.opt_field("sequence")?
+                if sq is .Some(sc) {
+                    let narr = sc.opt_field("notes")?
+                    if narr is .Some(na) {
+                        let nit = na
+                        while true {
+                            match nit.next_elem()? {
+                                .Some(nt) => notes.push(MidiNote {
+                                    pitch: nt.u64_or("pitch", 60)?,
+                                    velocity: nt.u64_or("velocity", 100)?,
+                                    channel: nt.u64_or("channel", 0)?,
+                                    start: nt.i64_or("start", 0)?,
+                                    length: nt.i64_or("length", 1)?,
+                                }),
+                                .None => break
+                            }
+                        }
+                    }
+                }
             }
         }
         .None => ()
@@ -255,7 +301,7 @@ fn parse_clip(c: std.json.Cursor) -> Clip fails { std.json.Bad } {
     }
     let muted = c.bool_or("muted", false)?
     let stretch = c.f64_or("stretch", 1.0)?
-    Clip { id, name, start, length, is_audio, source, offset, gain_db, gain_env, fade_in, fade_out, muted, stretch }
+    Clip { id, name, start, length, is_audio, is_midi, notes, source, offset, gain_db, gain_env, fade_in, fade_out, muted, stretch }
 }
 
 fn parse_playlist_clips(c: std.json.Cursor, active: u64) -> Vec<Clip> fails { std.json.Bad } {
@@ -291,8 +337,149 @@ fn parse_playlist_clips(c: std.json.Cursor, active: u64) -> Vec<Clip> fails { st
     clips
 }
 
+fn pf(c: std.json.Cursor, key: str, def: f32, lo: f32, hi: f32, rounded: bool) -> f32 fails { std.json.Bad } {
+    let v = c.f64_or(key, def.to_f64())?.to_f32()
+    if std.f32.is_nan(v) {
+        v = def
+    }
+    v = std.f32.clamp(v, lo, hi)
+    if rounded {
+        v = std.f32.round(v)
+    }
+    v
+}
+
+// Parameter order matches the Rust plugin parameter tables.
+pub fn default_params(plugin: str) -> Vec<f32> {
+    let v: Vec<f32> = Vec.new()
+    if plugin == "eq_7band" {
+        v.push(0.0); v.push(0.0); v.push(80.0); v.push(1.0)
+        v.push(100.0); v.push(0.0); v.push(0.707)
+        v.push(250.0); v.push(0.0); v.push(1.0)
+        v.push(1000.0); v.push(0.0); v.push(1.0)
+        v.push(4000.0); v.push(0.0); v.push(1.0)
+        v.push(8000.0); v.push(0.0); v.push(0.707)
+        v.push(0.0); v.push(18000.0); v.push(1.0)
+        v.push(0.0)
+    } else if plugin == "compressor" {
+        v.push(-20.0); v.push(4.0); v.push(10.0); v.push(100.0); v.push(6.0); v.push(0.0)
+        v.push(0.0); v.push(100.0); v.push(0.0); v.push(0.0); v.push(100.0)
+    } else if plugin == "saturator" {
+        v.push(6.0); v.push(0.0); v.push(20000.0); v.push(100.0); v.push(0.0)
+    } else if plugin == "chorus" {
+        v.push(0.8); v.push(50.0); v.push(12.0); v.push(0.0); v.push(50.0); v.push(100.0)
+    } else if plugin == "plate_reverb" {
+        v.push(30.0); v.push(20.0); v.push(2.5); v.push(50.0); v.push(10000.0); v.push(85.0); v.push(100.0); v.push(20.0)
+    } else if plugin == "maximizer" {
+        v.push(0.0); v.push(-0.3); v.push(50.0)
+    } else if plugin == "subtractive_synth" {
+        v.push(0.0); v.push(0.0); v.push(0.0); v.push(7.0); v.push(50.0)
+        v.push(2000.0); v.push(20.0); v.push(30.0)
+        v.push(5.0); v.push(200.0); v.push(70.0); v.push(300.0)
+        v.push(5.0); v.push(300.0); v.push(30.0); v.push(300.0)
+        v.push(0.0); v.push(70.0); v.push(-6.0)
+    }
+    v
+}
+
+fn parse_params(plugin: str, pc: Option<std.json.Cursor>) -> Vec<f32> fails { std.json.Bad } {
+    let v = default_params(plugin)
+    let c = match pc {
+        .Some(x) => x
+        .None => return v
+    }
+    if plugin == "eq_7band" {
+        v[0] = pf(c, "input_gain", 0.0, -24.0, 24.0, false)?
+        v[1] = pf(c, "hpf_on", 0.0, 0.0, 1.0, true)?
+        v[2] = pf(c, "hpf_freq", 80.0, 10.0, 2000.0, false)?
+        v[3] = pf(c, "hpf_slope", 1.0, 0.0, 3.0, true)?
+        v[4] = pf(c, "low_shelf_freq", 100.0, 20.0, 1000.0, false)?
+        v[5] = pf(c, "low_shelf_gain", 0.0, -24.0, 24.0, false)?
+        v[6] = pf(c, "low_shelf_q", 0.707, 0.3, 2.0, false)?
+        v[7] = pf(c, "low_mid_freq", 250.0, 20.0, 2000.0, false)?
+        v[8] = pf(c, "low_mid_gain", 0.0, -24.0, 24.0, false)?
+        v[9] = pf(c, "low_mid_q", 1.0, 0.1, 10.0, false)?
+        v[10] = pf(c, "mid_freq", 1000.0, 100.0, 8000.0, false)?
+        v[11] = pf(c, "mid_gain", 0.0, -24.0, 24.0, false)?
+        v[12] = pf(c, "mid_q", 1.0, 0.1, 10.0, false)?
+        v[13] = pf(c, "high_mid_freq", 4000.0, 500.0, 20000.0, false)?
+        v[14] = pf(c, "high_mid_gain", 0.0, -24.0, 24.0, false)?
+        v[15] = pf(c, "high_mid_q", 1.0, 0.1, 10.0, false)?
+        v[16] = pf(c, "high_shelf_freq", 8000.0, 1000.0, 20000.0, false)?
+        v[17] = pf(c, "high_shelf_gain", 0.0, -24.0, 24.0, false)?
+        v[18] = pf(c, "high_shelf_q", 0.707, 0.3, 2.0, false)?
+        v[19] = pf(c, "lpf_on", 0.0, 0.0, 1.0, true)?
+        v[20] = pf(c, "lpf_freq", 18000.0, 1000.0, 20000.0, false)?
+        v[21] = pf(c, "lpf_slope", 1.0, 0.0, 3.0, true)?
+        v[22] = pf(c, "output_gain", 0.0, -24.0, 24.0, false)?
+    } else if plugin == "compressor" {
+        v[0] = pf(c, "threshold", -20.0, -60.0, 0.0, false)?
+        v[1] = pf(c, "ratio", 4.0, 1.0, 100.0, false)?
+        v[2] = pf(c, "attack", 10.0, 0.01, 300.0, false)?
+        v[3] = pf(c, "release", 100.0, 5.0, 3000.0, false)?
+        v[4] = pf(c, "knee", 6.0, 0.0, 24.0, false)?
+        v[5] = pf(c, "makeup", 0.0, 0.0, 40.0, false)?
+        v[6] = pf(c, "sc_hpf_on", 0.0, 0.0, 1.0, true)?
+        v[7] = pf(c, "sc_hpf_freq", 100.0, 20.0, 500.0, false)?
+        v[8] = pf(c, "limiter", 0.0, 0.0, 1.0, true)?
+        v[9] = pf(c, "lookahead", 0.0, 0.0, 10.0, false)?
+        v[10] = pf(c, "mix", 100.0, 0.0, 100.0, false)?
+    } else if plugin == "saturator" {
+        v[0] = pf(c, "drive", 6.0, 0.0, 36.0, false)?
+        v[1] = pf(c, "bias", 0.0, 0.0, 100.0, false)?
+        v[2] = pf(c, "tone", 20000.0, 1000.0, 20000.0, false)?
+        v[3] = pf(c, "mix", 100.0, 0.0, 100.0, false)?
+        v[4] = pf(c, "output", 0.0, -24.0, 12.0, false)?
+    } else if plugin == "chorus" {
+        v[0] = pf(c, "rate", 0.8, 0.05, 5.0, false)?
+        v[1] = pf(c, "depth", 50.0, 0.0, 100.0, false)?
+        v[2] = pf(c, "delay", 12.0, 5.0, 30.0, false)?
+        v[3] = pf(c, "feedback", 0.0, 0.0, 90.0, false)?
+        v[4] = pf(c, "mix", 50.0, 0.0, 100.0, false)?
+        v[5] = pf(c, "spread", 100.0, 0.0, 100.0, false)?
+    } else if plugin == "plate_reverb" {
+        v[0] = pf(c, "mix", 30.0, 0.0, 100.0, false)?
+        v[1] = pf(c, "pre_delay", 20.0, 0.0, 250.0, false)?
+        v[2] = pf(c, "decay", 2.5, 0.1, 20.0, false)?
+        v[3] = pf(c, "size", 50.0, 0.0, 100.0, false)?
+        v[4] = pf(c, "damping", 10000.0, 1000.0, 20000.0, false)?
+        v[5] = pf(c, "diffusion", 85.0, 0.0, 100.0, false)?
+        v[6] = pf(c, "width", 100.0, 0.0, 100.0, false)?
+        v[7] = pf(c, "low_cut", 20.0, 20.0, 1000.0, false)?
+    } else if plugin == "maximizer" {
+        v[0] = pf(c, "threshold", 0.0, -30.0, 0.0, false)?
+        v[1] = pf(c, "ceiling", -0.3, -30.0, 0.0, false)?
+        v[2] = pf(c, "release", 50.0, 1.0, 1000.0, false)?
+    } else if plugin == "subtractive_synth" {
+        v[0] = pf(c, "osc1_wave", 0.0, 0.0, 3.0, true)?
+        v[1] = pf(c, "osc2_wave", 0.0, 0.0, 3.0, true)?
+        v[2] = pf(c, "osc2_semitones", 0.0, -24.0, 24.0, false)?
+        v[3] = pf(c, "osc2_detune", 7.0, -100.0, 100.0, false)?
+        v[4] = pf(c, "osc_mix", 50.0, 0.0, 100.0, false)?
+        v[5] = pf(c, "cutoff", 2000.0, 20.0, 20000.0, false)?
+        v[6] = pf(c, "resonance", 20.0, 0.0, 100.0, false)?
+        v[7] = pf(c, "filter_env_amount", 30.0, -100.0, 100.0, false)?
+        v[8] = pf(c, "amp_attack", 5.0, 0.5, 5000.0, false)?
+        v[9] = pf(c, "amp_decay", 200.0, 1.0, 5000.0, false)?
+        v[10] = pf(c, "amp_sustain", 70.0, 0.0, 100.0, false)?
+        v[11] = pf(c, "amp_release", 300.0, 1.0, 10000.0, false)?
+        v[12] = pf(c, "filter_attack", 5.0, 0.5, 5000.0, false)?
+        v[13] = pf(c, "filter_decay", 300.0, 1.0, 5000.0, false)?
+        v[14] = pf(c, "filter_sustain", 30.0, 0.0, 100.0, false)?
+        v[15] = pf(c, "filter_release", 300.0, 1.0, 10000.0, false)?
+        v[16] = pf(c, "glide", 0.0, 0.0, 1000.0, false)?
+        v[17] = pf(c, "velocity", 70.0, 0.0, 100.0, false)?
+        v[18] = pf(c, "level", -6.0, -48.0, 6.0, false)?
+    }
+    v
+}
+
+
+
 fn parse_insert(c: std.json.Cursor) -> Insert fails { std.json.Bad } {
-    Insert { plugin: c.str_or("plugin", "")?, bypass: c.bool_or("bypass", false)?, active: c.bool_or("active", true)? }
+    let plugin = c.str_or("plugin", "")?
+    let params = parse_params(plugin, c.opt_field("params")?)?
+    Insert { plugin, bypass: c.bool_or("bypass", false)?, active: c.bool_or("active", true)?, params }
 }
 
 fn parse_send(c: std.json.Cursor) -> Send fails { std.json.Bad } {
@@ -421,7 +608,17 @@ fn parse_track(c: std.json.Cursor) -> Track fails { std.json.Bad } {
             }
         }
     }
-    Track { id, name, kind, format, inactive, hidden, mixer, clips, automation }
+    let mut_instrument_plugin = ""
+    let mut_instrument_params: Vec<f32> = Vec.new()
+    let ic_opt = c.opt_field("instrument")?
+    if ic_opt is .Some(ic) {
+        if ic.kind()? != std.json.Kind.Null {
+            let ip = ic.str_or("plugin", "")?
+            mut_instrument_plugin = ip.clone()
+            mut_instrument_params = parse_params(ip, ic.opt_field("params")?)?
+        }
+    }
+    Track { id, name, kind, format, inactive, hidden, mixer, clips, automation, instrument_plugin: mut_instrument_plugin, instrument_params: mut_instrument_params }
 }
 
 fn parse_source(c: std.json.Cursor) -> Source fails { std.json.Bad } {
@@ -441,6 +638,143 @@ fn parse_bus(c: std.json.Cursor) -> Bus fails { std.json.Bad } {
 
 fn parse_marker(c: std.json.Cursor) -> Marker fails { std.json.Bad } {
     Marker { name: c.str_or("name", "")?, start: c.i64_or("start", 0)?, end: c.i64_or("end", 0)? }
+}
+
+fn parse_tempo(c: Option<std.json.Cursor>) -> TempoMap fails { std.json.Bad } {
+    let ticks: Vec<i64> = Vec.new()
+    let bpms: Vec<f64> = Vec.new()
+    if c is .Some(tc) {
+        let arr = tc.opt_field("tempos")?
+        if arr is .Some(ta) {
+            let tit = ta
+            while true {
+                let nx = tit.next_elem()?
+                if nx is .Some(te) {
+                    let tk = te.i64_or("tick", 0)?
+                    let bpm = te.f64_or("bpm", 120.0)?
+                    if tk >= 0 && std.f64.is_finite(bpm) && bpm >= 5.0 && bpm <= 1000.0 {
+                        ticks.push(tk)
+                        bpms.push(bpm)
+                    }
+                } else {
+                    break
+                }
+            }
+        }
+    }
+    // Insertion-sort by tick, keeping the first tempo at each tick.
+    let st: Vec<i64> = Vec.new()
+    let sb: Vec<f64> = Vec.new()
+    let i: u64 = 0
+    while i < ticks.len() {
+        let j: u64 = 0
+        let dupe = false
+        while j < st.len() {
+            if st[j] == ticks[i] {
+                dupe = true
+            }
+            j += 1
+        }
+        if !dupe {
+            let k: u64 = st.len()
+            st.push(ticks[i])
+            sb.push(bpms[i])
+            while k > 0 && st[k - 1] > st[k] {
+                let t0 = st[k - 1]
+                let b0 = sb[k - 1]
+                st[k - 1] = st[k]
+                sb[k - 1] = sb[k]
+                st[k] = t0
+                sb[k] = b0
+                k -= 1
+            }
+        }
+        i += 1
+    }
+    let st2: Vec<i64> = Vec.new()
+    let sb2: Vec<f64> = Vec.new()
+    if st.len() == 0 {
+        st2.push(0)
+        sb2.push(120.0)
+    } else {
+        if st[0] > 0 {
+            st2.push(0)
+            sb2.push(sb[0])
+        }
+        let q: u64 = 0
+        while q < st.len() {
+            st2.push(st[q])
+            sb2.push(sb[q])
+            q += 1
+        }
+    }
+    let elapsed: Vec<f64> = Vec.new()
+    let acc: f64 = 0.0
+    let seg_tick: i64 = 0
+    let bpm_prev: f64 = sb2[0]
+    let e: u64 = 0
+    while e < st2.len() {
+        if e > 0 {
+            acc += (st2[e] - seg_tick).to_f64() / bpm_prev
+            seg_tick = st2[e]
+            bpm_prev = sb2[e]
+        }
+        elapsed.push(acc)
+        e += 1
+    }
+    TempoMap { ticks: st2, bpms: sb2, elapsed }
+}
+
+fn tempo_to_samples_round(v: f64) -> i64 {
+    if std.f64.is_nan(v) {
+        0
+    } else {
+        std.f64.round(v).to_i64()
+    }
+}
+
+pub fn samples_per_tick(bpm: f64, sr: u64) -> f64 {
+    sr.to_f64() * 60.0 / (bpm * 960.0)
+}
+
+fn samples_per_elapsed(sr: u64) -> f64 {
+    sr.to_f64() * 60.0 / 960.0
+}
+
+pub fn tick_to_samples(tm: TempoMap, tick: i64, sr: u64) -> i64 {
+    let passed: u64 = 0
+    let i: u64 = 1
+    while i < tm.ticks.len() {
+        if tm.ticks[i] < tick {
+            passed += 1
+        }
+        i += 1
+    }
+    let seg_tick: i64 = if passed == 0 { 0 } else { tm.ticks[passed] }
+    let bpm: f64 = if passed < tm.bpms.len() { tm.bpms[passed] } else if tm.bpms.len() > 0 { tm.bpms[0] } else { 120.0 }
+    let elapsed: f64 = if passed < tm.elapsed.len() { tm.elapsed[passed] } else { 0.0 }
+    tempo_to_samples_round(elapsed * samples_per_elapsed(sr) + (tick - seg_tick).to_f64() * samples_per_tick(bpm, sr))
+}
+
+pub fn samples_to_ticks_f(tm: TempoMap, s: i64, sr: u64) -> f64 {
+    let sf = s.to_f64()
+    let scale = samples_per_elapsed(sr)
+    let passed: u64 = 0
+    let i: u64 = 1
+    while i < tm.elapsed.len() {
+        if tm.elapsed[i] * scale <= sf {
+            passed += 1
+        }
+        i += 1
+    }
+    let seg_tick: i64 = if passed == 0 { 0 } else { tm.ticks[passed] }
+    let bpm: f64 = if passed < tm.bpms.len() { tm.bpms[passed] } else if tm.bpms.len() > 0 { tm.bpms[0] } else { 120.0 }
+    let elapsed: f64 = if passed < tm.elapsed.len() { tm.elapsed[passed] } else { 0.0 }
+    seg_tick.to_f64() + (sf - elapsed * scale) / samples_per_tick(bpm, sr)
+}
+
+pub fn samples_to_ticks(tm: TempoMap, s: i64, sr: u64) -> i64 {
+    tempo_to_samples_round(samples_to_ticks_f(tm, s, sr))
 }
 
 pub fn parse_session(text: str, folder: str) -> Session fails { std.json.Bad } {
@@ -493,7 +827,13 @@ pub fn parse_session(text: str, folder: str) -> Session fails { std.json.Bad } {
             }
         }
     }
-    Session { name, sample_rate, bit_depth, frame_rate, folder: folder.clone(), raw: text.clone(), tracks, sources, busses, markers }
+    let tempo = parse_tempo(c.opt_field("tempo")?)?
+    let delay_compensation = true
+    let ed = c.opt_field("edit")?
+    if ed is .Some(ec) {
+        delay_compensation = ec.bool_or("delay_compensation", true)?
+    }
+    Session { name, sample_rate, bit_depth, frame_rate, folder: folder.clone(), raw: text.clone(), tracks, sources, busses, markers, tempo, delay_compensation }
 }
 
 pub fn lane_value(lane: AutoLane, at: i64, default: f32) -> f32 {

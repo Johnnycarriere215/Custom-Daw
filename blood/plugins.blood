@@ -1,0 +1,1898 @@
+namespace soundcraft_blood
+
+// Port of the SoundCraft built-in DSP plugins used by the demo session:
+// eq_7band, compressor, saturator, chorus, plate_reverb, maximizer and subtractive_synth.
+// The formulas and state updates follow the Rust crates/dsp sources so a bounce matches.
+
+pub const TICKS_PER_QUARTER: i64 = 960
+
+// ---- shared helpers -------------------------------------------------------------------------
+
+pub fn pl_flush(x: f32) -> f32 {
+    if std.f32.is_finite(x) && std.f32.abs(x) > 1.0e-25 { x } else { 0.0 }
+}
+
+pub fn pl_sane_sr(sr: f32) -> f32 {
+    if std.f32.is_finite(sr) && sr >= 1000.0 { std.f32.min(sr, 1536000.0) } else { 48000.0 }
+}
+
+pub fn pl_ms_to_samples(ms: f32, sr: f32) -> f32 {
+    let s = ms * 0.001 * sr
+    if std.f32.is_finite(s) { std.f32.max(s, 0.0) } else { 0.0 }
+}
+
+pub fn pl_expf(x: f32) -> f32 {
+    std.f64.exp(x.to_f64()).to_f32()
+}
+
+pub fn pl_time_coef(ms: f32, sr: f32) -> f32 {
+    let n = pl_ms_to_samples(ms, sr)
+    if n < 1.0e-3 { 0.0 } else { pl_expf(-1.0 / n) }
+}
+
+pub fn pl_gain_to_db(g: f32) -> f32 {
+    let a = std.f32.abs(g)
+    if std.f32.is_nan(a) {
+        MIN_DB
+    } else if !std.f32.is_finite(a) {
+        3.4028235e38
+    } else if a <= 0.0 {
+        MIN_DB
+    } else {
+        std.f32.max(20.0 * std.f32.log10(a), MIN_DB)
+    }
+}
+
+@derive(Copy)
+pub struct Smoother {
+    pub cur: f32,
+    pub target: f32,
+    pub coef: f32,
+}
+
+pub fn sm_new(v: f32) -> Smoother {
+    Smoother { cur: v, target: v, coef: 0.0 }
+}
+
+pub fn sm_set_time(mut s: Smoother, ms: f32, sr: f32) {
+    s.coef = pl_time_coef(ms, sr)
+}
+
+pub fn sm_set(mut s: Smoother, v: f32) {
+    if std.f32.is_finite(v) {
+        s.target = v
+    }
+}
+
+pub fn sm_snap(mut s: Smoother) {
+    s.cur = s.target
+}
+
+pub fn sm_value(s: Smoother) -> f32 {
+    s.cur
+}
+
+pub fn sm_next(mut s: Smoother) -> f32 {
+    if s.cur != s.target {
+        s.cur = s.target + (s.cur - s.target) * s.coef
+        if std.f32.abs(s.cur - s.target) <= 1.0e-6 * (1.0 + std.f32.abs(s.target)) {
+            s.cur = s.target
+        }
+    }
+    s.cur
+}
+
+pub fn sm_advance(mut s: Smoother, n: u64) -> f32 {
+    if s.cur != s.target {
+        let k: f32 = 1.0
+        let j: u64 = 0
+        while j < n {
+            k *= s.coef
+            j += 1
+        }
+        s.cur = s.target + (s.cur - s.target) * k
+        if std.f32.abs(s.cur - s.target) <= 1.0e-6 * (1.0 + std.f32.abs(s.target)) {
+            s.cur = s.target
+        }
+    }
+    s.cur
+}
+
+// ---- biquad ---------------------------------------------------------------------------------
+
+@derive(Copy)
+pub struct Coeffs {
+    pub b0: f32,
+    pub b1: f32,
+    pub b2: f32,
+    pub a1: f32,
+    pub a2: f32,
+}
+
+pub fn bq_identity() -> Coeffs {
+    Coeffs { b0: 1.0, b1: 0.0, b2: 0.0, a1: 0.0, a2: 0.0 }
+}
+
+@derive(Copy)
+pub struct Biquad {
+    pub c: Coeffs,
+    pub z1: f32,
+    pub z2: f32,
+}
+
+pub fn bq_default() -> Biquad {
+    Biquad { c: bq_identity(), z1: 0.0, z2: 0.0 }
+}
+
+// kind: 0 LowPass, 1 HighPass, 2 BandPass, 3 Notch, 4 Peak, 5 LowShelf, 6 HighShelf,
+// 7 AllPass, 8 LowPass1, 9 HighPass1
+pub fn bq_design(kind: u64, freq: f32, q_in: f32, gain_db: f32, sample_rate: f32) -> Coeffs {
+    let sr: f64 = pl_sane_sr(sample_rate).to_f64()
+    let f: f64 = if std.f32.is_finite(freq) { std.f64.clamp(freq.to_f64(), 1.0, sr * 0.49) } else { 1000.0 }
+    let q: f64 = if std.f32.is_finite(q_in) { std.f64.clamp(q_in.to_f64(), 0.025, 100.0) } else { 0.7071067811865476 }
+    let g: f64 = if std.f32.is_finite(gain_db) { std.f64.clamp(gain_db.to_f64(), -48.0, 48.0) } else { 0.0 }
+    let w0: f64 = 2.0 * 3.141592653589793 * f / sr
+    let sw: f64 = std.f64.sin(w0)
+    let cw: f64 = std.f64.cos(w0)
+    let alpha: f64 = sw / (2.0 * q)
+    let a: f64 = std.f64.pow(10.0, g / 40.0)
+    if kind == 8 || kind == 9 {
+        let k: f64 = std.f64.tan(w0 / 2.0)
+        let norm: f64 = 1.0 / (1.0 + k)
+        let a1: f64 = (k - 1.0) * norm
+        if kind == 8 {
+            let b: f64 = k * norm
+            return Coeffs { b0: b.to_f32(), b1: b.to_f32(), b2: 0.0, a1: a1.to_f32(), a2: 0.0 }
+        } else {
+            return Coeffs { b0: norm.to_f32(), b1: (-norm).to_f32(), b2: 0.0, a1: a1.to_f32(), a2: 0.0 }
+        }
+    }
+    let b0: f64 = 0.0
+    let b1: f64 = 0.0
+    let b2: f64 = 0.0
+    let a0: f64 = 0.0
+    let a1: f64 = 0.0
+    let a2: f64 = 0.0
+    if kind == 0 {
+        b0 = (1.0 - cw) / 2.0
+        b1 = 1.0 - cw
+        b2 = (1.0 - cw) / 2.0
+        a0 = 1.0 + alpha
+        a1 = -2.0 * cw
+        a2 = 1.0 - alpha
+    } else if kind == 1 {
+        b0 = (1.0 + cw) / 2.0
+        b1 = -(1.0 + cw)
+        b2 = (1.0 + cw) / 2.0
+        a0 = 1.0 + alpha
+        a1 = -2.0 * cw
+        a2 = 1.0 - alpha
+    } else if kind == 2 {
+        b0 = alpha
+        b1 = 0.0
+        b2 = -alpha
+        a0 = 1.0 + alpha
+        a1 = -2.0 * cw
+        a2 = 1.0 - alpha
+    } else if kind == 3 {
+        b0 = 1.0
+        b1 = -2.0 * cw
+        b2 = 1.0
+        a0 = 1.0 + alpha
+        a1 = -2.0 * cw
+        a2 = 1.0 - alpha
+    } else if kind == 7 {
+        b0 = 1.0 - alpha
+        b1 = -2.0 * cw
+        b2 = 1.0 + alpha
+        a0 = 1.0 + alpha
+        a1 = -2.0 * cw
+        a2 = 1.0 - alpha
+    } else if kind == 4 {
+        b0 = 1.0 + alpha * a
+        b1 = -2.0 * cw
+        b2 = 1.0 - alpha * a
+        a0 = 1.0 + alpha / a
+        a1 = -2.0 * cw
+        a2 = 1.0 - alpha / a
+    } else if kind == 5 {
+        let s: f64 = 2.0 * std.f64.sqrt(a) * alpha
+        b0 = a * ((a + 1.0) - (a - 1.0) * cw + s)
+        b1 = 2.0 * a * ((a - 1.0) - (a + 1.0) * cw)
+        b2 = a * ((a + 1.0) - (a - 1.0) * cw - s)
+        a0 = (a + 1.0) + (a - 1.0) * cw + s
+        a1 = -2.0 * ((a - 1.0) + (a + 1.0) * cw)
+        a2 = (a + 1.0) + (a - 1.0) * cw - s
+    } else {
+        let s: f64 = 2.0 * std.f64.sqrt(a) * alpha
+        b0 = a * ((a + 1.0) + (a - 1.0) * cw + s)
+        b1 = -2.0 * a * ((a - 1.0) + (a + 1.0) * cw)
+        b2 = a * ((a + 1.0) + (a - 1.0) * cw - s)
+        a0 = (a + 1.0) - (a - 1.0) * cw + s
+        a1 = 2.0 * ((a - 1.0) - (a + 1.0) * cw)
+        a2 = (a + 1.0) - (a - 1.0) * cw - s
+    }
+    let cb0: f32 = (b0 / a0).to_f32()
+    let cb1: f32 = (b1 / a0).to_f32()
+    let cb2: f32 = (b2 / a0).to_f32()
+    let ca1: f32 = (a1 / a0).to_f32()
+    let ca2: f32 = (a2 / a0).to_f32()
+    if !std.f32.is_finite(cb0) || !std.f32.is_finite(cb1) || !std.f32.is_finite(cb2) || !std.f32.is_finite(ca1) || !std.f32.is_finite(ca2) {
+        return bq_identity()
+    }
+    Coeffs { b0: cb0, b1: cb1, b2: cb2, a1: ca1, a2: ca2 }
+}
+
+pub fn bq_set(mut b: Biquad, kind: u64, freq: f32, q: f32, gain_db: f32, sr: f32) {
+    b.c = bq_design(kind, freq, q, gain_db, sr)
+}
+
+pub fn bq_reset(mut b: Biquad) {
+    b.z1 = 0.0
+    b.z2 = 0.0
+}
+
+pub fn bq_process(mut b: Biquad, x: f32) -> f32 {
+    let c = b.c
+    let y = c.b0 * x + b.z1
+    b.z1 = pl_flush(c.b1 * x - c.a1 * y + b.z2)
+    b.z2 = pl_flush(c.b2 * x - c.a2 * y)
+    if std.f32.is_finite(y) {
+        y
+    } else {
+        b.z1 = 0.0
+        b.z2 = 0.0
+        0.0
+    }
+}
+
+// ---- delay line (power-of-two ring, fractional reads) --------------------------------------
+
+pub struct DelayLine {
+    pub buf: Vec<f32>,
+    pub mask: u64,
+    pub pos: u64,
+}
+
+pub fn dl_new() -> DelayLine {
+    DelayLine { buf: Vec.new(), mask: 0, pos: 0 }
+}
+
+pub fn dl_next_pow2(v: u64) -> u64 {
+    let n: u64 = 1
+    while n < v {
+        n *= 2
+    }
+    n
+}
+
+pub fn dl_allocate(mut d: DelayLine, max_delay: u64) {
+    let want = std.num.min(std.num.max(max_delay + 4, 4), 67108864)
+    let len = dl_next_pow2(want)
+    d.buf = Vec.filled<f32>(len, 0.0)
+    d.mask = len - 1
+    d.pos = 0
+}
+
+pub fn dl_clear(mut d: DelayLine) {
+    let i: u64 = 0
+    while i < d.buf.len() {
+        d.buf[i] = 0.0
+        i += 1
+    }
+}
+
+pub fn dl_max_delay(d: DelayLine) -> f32 {
+    (d.buf.len() - 3).to_f32()
+}
+
+pub fn dl_push(mut d: DelayLine, x: f32) {
+    d.buf[d.pos] = x
+    d.pos = (d.pos + 1) & d.mask
+}
+
+pub fn dl_tap(d: DelayLine, dist: u64) -> f32 {
+    let len = d.buf.len()
+    let idx = (d.pos + len - (dist & d.mask)) & d.mask
+    d.buf[idx]
+}
+
+pub fn dl_read(d: DelayLine, dly_in: f32) -> f32 {
+    let mx = std.f32.max(dl_max_delay(d), 1.0)
+    let dly: f32 = if std.f32.is_nan(dly_in) { 1.0 } else { std.f32.clamp(dly_in, 1.0, mx) }
+    let i = dly.to_u64()
+    let f = dly - i.to_f32()
+    let a = dl_tap(d, i)
+    let b = dl_tap(d, i + 1)
+    a + (b - a) * f
+}
+
+pub fn dl_read_cubic(d: DelayLine, dly_in: f32) -> f32 {
+    let mx = std.f32.max(dl_max_delay(d) - 1.0, 2.0)
+    let dly: f32 = if std.f32.is_nan(dly_in) { 2.0 } else { std.f32.clamp(dly_in, 2.0, mx) }
+    let i = dly.to_u64()
+    let f = dly - i.to_f32()
+    let xm1 = dl_tap(d, i - 1)
+    let x0 = dl_tap(d, i)
+    let x1 = dl_tap(d, i + 1)
+    let x2 = dl_tap(d, i + 2)
+    let c1 = 0.5 * (x1 - xm1)
+    let c2 = xm1 - 2.5 * x0 + 2.0 * x1 - 0.5 * x2
+    let c3 = 0.5 * (x2 - xm1) + 1.5 * (x0 - x1)
+    ((c3 * f + c2) * f + c1) * f + x0
+}
+
+// ---- DC blocker -----------------------------------------------------------------------------
+
+@derive(Copy)
+pub struct DcBlocker {
+    pub r: f32,
+    pub x1: f32,
+    pub y1: f32,
+}
+
+pub fn dc_new(cutoff_hz: f32, sr: f32) -> DcBlocker {
+    let fc: f32 = if std.f32.is_finite(cutoff_hz) { std.f32.clamp(cutoff_hz, 0.1, 1000.0) } else { 5.0 }
+    let r = pl_expf(-std.f32.TAU * fc / pl_sane_sr(sr))
+    DcBlocker { r, x1: 0.0, y1: 0.0 }
+}
+
+pub fn dc_reset(mut d: DcBlocker) {
+    d.x1 = 0.0
+    d.y1 = 0.0
+}
+
+pub fn dc_process(mut d: DcBlocker, x: f32) -> f32 {
+    let y = x - d.x1 + d.r * d.y1
+    d.x1 = x
+    d.y1 = pl_flush(y)
+    d.y1
+}
+
+// ---- allpass (reverb diffusion) -------------------------------------------------------------
+
+pub struct Allpass {
+    pub buf: Vec<f32>,
+    pub pos: u64,
+}
+
+pub fn ap_new() -> Allpass {
+    Allpass { buf: Vec.new(), pos: 0 }
+}
+
+pub fn ap_allocate(mut a: Allpass, len: u64) {
+    let n = if len < 1 { 1 } else { len }
+    a.buf = Vec.filled<f32>(n, 0.0)
+    a.pos = 0
+}
+
+pub fn ap_process(mut a: Allpass, x: f32, g: f32) -> f32 {
+    if a.buf.len() == 0 {
+        return x
+    }
+    let d = a.buf[a.pos]
+    let v = x + g * d
+    a.buf[a.pos] = pl_flush(v)
+    a.pos += 1
+    if a.pos >= a.buf.len() {
+        a.pos = 0
+    }
+    d - g * v
+}
+
+// ---- synth structs --------------------------------------------------------------------------
+
+@derive(Copy)
+pub struct Voice {
+    pub note: u64,
+    pub vel: f32,
+    pub freq: f32,
+    pub target: f32,
+    pub osc1_phase: f32,
+    pub osc2_phase: f32,
+    pub amp_stage: u64,
+    pub amp_level: f32,
+    pub filt_stage: u64,
+    pub filt_level: f32,
+    pub ic1: f32,
+    pub ic2: f32,
+    pub age: u64,
+    pub held: bool,
+    pub sustained: bool,
+}
+
+pub fn voice_new() -> Voice {
+    Voice {
+        note: 0,
+        vel: 0.0,
+        freq: 440.0,
+        target: 440.0,
+        osc1_phase: 0.0,
+        osc2_phase: 0.0,
+        amp_stage: 0,
+        amp_level: 0.0,
+        filt_stage: 0,
+        filt_level: 0.0,
+        ic1: 0.0,
+        ic2: 0.0,
+        age: 0,
+        held: false,
+        sustained: false,
+    }
+}
+
+@derive(Copy)
+pub struct SynEvent {
+    pub offset: u64,
+    pub kind: u64,
+    pub note: u64,
+    pub vel: u64,
+}
+
+// ---- plugin state ---------------------------------------------------------------------------
+
+pub struct PluginState {
+    pub kind: str,
+    pub sr: f32,
+    pub ch: u64,
+    // eq_7band
+    pub eq_vals: Vec<f32>,
+    pub eq_cur: Vec<f32>,
+    pub eq_tgt: Vec<f32>,
+    pub eq_sm_coef: f32,
+    pub eq_gain: Smoother,
+    pub eq_coeffs: Vec<Coeffs>,
+    pub eq_filt: Vec<Biquad>,
+    // compressor
+    pub comp_p: Vec<f32>,
+    pub comp_sc: Vec<Biquad>,
+    pub comp_delay: Vec<DelayLine>,
+    pub comp_gr: f32,
+    pub comp_att: f32,
+    pub comp_rel: f32,
+    pub comp_makeup: Smoother,
+    pub comp_mix: Smoother,
+    pub comp_la: u64,
+    // saturator
+    pub sat_p: Vec<f32>,
+    pub sat_dc: Vec<DcBlocker>,
+    pub sat_lp: Vec<f32>,
+    pub sat_drive: Smoother,
+    pub sat_bias: Smoother,
+    pub sat_mix: Smoother,
+    pub sat_out: Smoother,
+    pub sat_tone: f32,
+    // chorus
+    pub cho_p: Vec<f32>,
+    pub cho_lines: Vec<DelayLine>,
+    pub cho_fbs: Vec<f32>,
+    pub cho_lfo: f32,
+    pub cho_delay: Smoother,
+    pub cho_depth: Smoother,
+    pub cho_fb: Smoother,
+    pub cho_mix: Smoother,
+    // plate reverb
+    pub rev_p: Vec<f32>,
+    pub rev_pre: Vec<DelayLine>,
+    pub rev_diff: Vec<Allpass>,
+    pub rev_lines: Vec<DelayLine>,
+    pub rev_lp: Vec<f32>,
+    pub rev_gains: Vec<f32>,
+    pub rev_damp: f32,
+    pub rev_lowcut: Vec<Biquad>,
+    pub rev_mix: Smoother,
+    pub rev_size: Smoother,
+    pub rev_pre_ms: Smoother,
+    pub rev_width: Smoother,
+    pub rev_lfo: f32,
+    // maximizer
+    pub max_p: Vec<f32>,
+    pub max_la: u64,
+    pub max_delay: Vec<DelayLine>,
+    pub max_win_at: Vec<u64>,
+    pub max_win_val: Vec<f32>,
+    pub max_win_head: u64,
+    pub max_win_len: u64,
+    pub max_clock: u64,
+    pub max_smooth: Vec<f32>,
+    pub max_idx: u64,
+    pub max_sum: f64,
+    pub max_held: f32,
+    pub max_rel: f32,
+    pub max_drive: Smoother,
+    pub max_ceiling: Smoother,
+    // subtractive_synth
+    pub syn_p: Vec<f32>,
+    pub syn_voices: Vec<Voice>,
+    pub syn_amp_attack: f32,
+    pub syn_amp_decay: f32,
+    pub syn_amp_sustain: f32,
+    pub syn_amp_release: f32,
+    pub syn_filt_attack: f32,
+    pub syn_filt_decay: f32,
+    pub syn_filt_sustain: f32,
+    pub syn_filt_release: f32,
+    pub syn_glide_coef: f32,
+    pub syn_has_last: bool,
+    pub syn_last_freq: f32,
+    pub syn_counter: u64,
+    pub syn_level: Smoother,
+    pub syn_cutoff: Smoother,
+    pub syn_sustain_pedal: bool,
+    pub syn_bend: f32,
+    pub syn_chase: bool,
+    pub syn_events: Vec<SynEvent>,
+}
+
+pub fn plugin_blank() -> PluginState {
+    PluginState {
+        kind: "none",
+        sr: 48000.0,
+        ch: 0,
+        eq_vals: Vec.new(),
+        eq_cur: Vec.new(),
+        eq_tgt: Vec.new(),
+        eq_sm_coef: 0.0,
+        eq_gain: sm_new(1.0),
+        eq_coeffs: Vec.new(),
+        eq_filt: Vec.new(),
+        comp_p: Vec.new(),
+        comp_sc: Vec.new(),
+        comp_delay: Vec.new(),
+        comp_gr: 0.0,
+        comp_att: 0.0,
+        comp_rel: 0.0,
+        comp_makeup: sm_new(1.0),
+        comp_mix: sm_new(1.0),
+        comp_la: 0,
+        sat_p: Vec.new(),
+        sat_dc: Vec.new(),
+        sat_lp: Vec.new(),
+        sat_drive: sm_new(1.0),
+        sat_bias: sm_new(0.0),
+        sat_mix: sm_new(1.0),
+        sat_out: sm_new(1.0),
+        sat_tone: 0.0,
+        cho_p: Vec.new(),
+        cho_lines: Vec.new(),
+        cho_fbs: Vec.new(),
+        cho_lfo: 0.0,
+        cho_delay: sm_new(0.0),
+        cho_depth: sm_new(0.0),
+        cho_fb: sm_new(0.0),
+        cho_mix: sm_new(0.0),
+        rev_p: Vec.new(),
+        rev_pre: Vec.new(),
+        rev_diff: Vec.new(),
+        rev_lines: Vec.new(),
+        rev_lp: Vec.new(),
+        rev_gains: Vec.new(),
+        rev_damp: 0.0,
+        rev_lowcut: Vec.new(),
+        rev_mix: sm_new(0.0),
+        rev_size: sm_new(1.0),
+        rev_pre_ms: sm_new(0.0),
+        rev_width: sm_new(1.0),
+        rev_lfo: 0.0,
+        max_p: Vec.new(),
+        max_la: 0,
+        max_delay: Vec.new(),
+        max_win_at: Vec.new(),
+        max_win_val: Vec.new(),
+        max_win_head: 0,
+        max_win_len: 0,
+        max_clock: 0,
+        max_smooth: Vec.new(),
+        max_idx: 0,
+        max_sum: 0.0,
+        max_held: 1.0,
+        max_rel: 0.0,
+        max_drive: sm_new(1.0),
+        max_ceiling: sm_new(1.0),
+        syn_p: Vec.new(),
+        syn_voices: Vec.new(),
+        syn_amp_attack: 0.0,
+        syn_amp_decay: 0.0,
+        syn_amp_sustain: 0.0,
+        syn_amp_release: 0.0,
+        syn_filt_attack: 0.0,
+        syn_filt_decay: 0.0,
+        syn_filt_sustain: 0.0,
+        syn_filt_release: 0.0,
+        syn_glide_coef: 0.0,
+        syn_has_last: false,
+        syn_last_freq: 440.0,
+        syn_counter: 0,
+        syn_level: sm_new(0.5),
+        syn_cutoff: sm_new(2000.0),
+        syn_sustain_pedal: false,
+        syn_bend: 1.0,
+        syn_chase: false,
+        syn_events: Vec.new(),
+    }
+}
+
+pub fn plugin_latency(p: PluginState) -> u64 {
+    if p.kind == "maximizer" && p.max_la > 0 {
+        p.max_la - 1
+    } else if p.kind == "compressor" {
+        p.comp_la
+    } else {
+        0
+    }
+}
+
+// ---- eq_7band -------------------------------------------------------------------------------
+
+pub fn eq_pass_filter(slope: u64, high: bool, freq: f32, sr: f32) -> (Coeffs, Coeffs) {
+    let k1: u64 = if high { 9 } else { 8 }
+    let k2: u64 = if high { 1 } else { 0 }
+    if slope == 0 {
+        return (bq_design(k1, freq, 0.707, 0.0, sr), bq_identity())
+    } else if slope == 2 {
+        return (bq_design(k1, freq, 0.707, 0.0, sr), bq_design(k2, freq, 1.0, 0.0, sr))
+    } else if slope == 3 {
+        return (bq_design(k2, freq, 0.5411961, 0.0, sr), bq_design(k2, freq, 1.306563, 0.0, sr))
+    }
+    (bq_design(k2, freq, 0.70710678, 0.0, sr), bq_identity())
+}
+
+pub fn eq7_redesign(mut p: PluginState) {
+    let v = p.eq_vals.clone()
+    let c = p.eq_coeffs.clone()
+    let i: u64 = 0
+    while i < 9 {
+        c[i] = bq_identity()
+        i += 1
+    }
+    if v[1] >= 0.5 {
+        let slope = v[3].to_u64()
+        let (a, b) = eq_pass_filter(slope, true, v[2], p.sr)
+        c[0] = a
+        c[1] = b
+    }
+    // bands: (param index, filter kind)
+    let k: u64 = 0
+    while k < 5 {
+        let pi: u64 = if k == 0 { 4 } else if k == 1 { 7 } else if k == 2 { 10 } else if k == 13 { 16 } else { 16 }
+        let kind: u64 = if k == 0 { 5 } else if k == 4 { 6 } else { 4 }
+        let g = v[pi + 1]
+        if std.f32.abs(g) > 1.0e-4 {
+            c[2 + k] = bq_design(kind, v[pi], v[pi + 2], g, p.sr)
+        }
+        k += 1
+    }
+    if v[19] >= 0.5 {
+        let slope = v[21].to_u64()
+        let (a, b) = eq_pass_filter(slope, false, v[20], p.sr)
+        c[7] = a
+        c[8] = b
+    }
+    let ch: u64 = 0
+    while ch < p.ch {
+        let s: u64 = 0
+        while s < 9 {
+            let idx = ch * 9 + s
+            p.eq_filt[idx].c = c[s]
+            s += 1
+        }
+        ch += 1
+    }
+    p.eq_coeffs = c
+}
+
+pub fn plugin_init_eq7(mut p: PluginState, params: Vec<f32>) {
+    p.kind = "eq_7band"
+    p.eq_vals = params.clone()
+    p.eq_cur = params.clone()
+    p.eq_tgt = params.clone()
+    p.eq_sm_coef = pl_time_coef(20.0, p.sr)
+    p.eq_gain = sm_new(1.0)
+    sm_set_time(mut p.eq_gain, 20.0, p.sr)
+    sm_set(mut p.eq_gain, db_to_gain(params[0] + params[22]))
+    p.eq_coeffs = Vec.filled<Coeffs>(9, bq_identity())
+    p.eq_filt = Vec.filled<Biquad>(p.ch * 9, bq_default())
+    eq7_redesign(mut p)
+}
+
+pub fn eq_process(mut p: PluginState, mut buf: Vec<Vec<f32>>, frames: u64) {
+    let nch = std.num.min(p.ch, buf.len())
+    let pos: u64 = 0
+    while pos < frames {
+        let n = std.num.min(32, frames - pos)
+        let settling = p.eq_gain.cur != p.eq_gain.target
+        let q: u64 = 0
+        while q < 23 {
+            if p.eq_cur[q] != p.eq_tgt[q] {
+                settling = true
+            }
+            q += 1
+        }
+        if settling {
+            sm_advance(mut p.eq_gain, n)
+            let qq: u64 = 0
+            while qq < 23 {
+                if p.eq_cur[qq] != p.eq_tgt[qq] {
+                    let c = p.eq_sm_coef
+                    let k: f32 = 1.0
+                    let j: u64 = 0
+                    while j < n {
+                        k *= c
+                        j += 1
+                    }
+                    let t = p.eq_tgt[qq]
+                    let cur = t + (p.eq_cur[qq] - t) * k
+                    if std.f32.abs(cur - t) <= 1.0e-6 * (1.0 + std.f32.abs(t)) {
+                        p.eq_cur[qq] = t
+                    } else {
+                        p.eq_cur[qq] = cur
+                    }
+                    p.eq_vals[qq] = p.eq_cur[qq]
+                }
+                qq += 1
+            }
+            eq7_redesign(mut p)
+        }
+        let gains: Vec<f32> = Vec.with_capacity(n)
+        let k2: u64 = 0
+        while k2 < n {
+            gains.push(sm_next(mut p.eq_gain))
+            k2 += 1
+        }
+        let ch: u64 = 0
+        while ch < nch {
+            let k3: u64 = 0
+            while k3 < n {
+                let y = buf[ch][pos + k3]
+                let s: u64 = 0
+                while s < 9 {
+                    y = bq_process(mut p.eq_filt[ch * 9 + s], y)
+                    s += 1
+                }
+                buf[ch][pos + k3] = y * gains[k3]
+                k3 += 1
+            }
+            ch += 1
+        }
+        pos += n
+    }
+}
+
+// ---- compressor -----------------------------------------------------------------------------
+
+pub fn pl_compress_gr(level_db: f32, threshold: f32, ratio: f32, knee: f32) -> f32 {
+    let slope = 1.0 - 1.0 / std.f32.max(ratio, 1.0)
+    let over = level_db - threshold
+    if knee > 1.0e-3 && 2.0 * std.f32.abs(over) <= knee {
+        let t = over + knee / 2.0
+        slope * t * t / (2.0 * knee)
+    } else if over > 0.0 {
+        slope * over
+    } else {
+        0.0
+    }
+}
+
+pub fn plugin_init_comp(mut p: PluginState, params: Vec<f32>) {
+    p.kind = "compressor"
+    p.comp_p = params.clone()
+    p.comp_gr = 0.0
+    p.comp_att = pl_time_coef(params[2], p.sr)
+    p.comp_rel = pl_time_coef(params[3], p.sr)
+    p.comp_makeup = sm_new(1.0)
+    p.comp_mix = sm_new(1.0)
+    sm_set_time(mut p.comp_makeup, 20.0, p.sr)
+    sm_set_time(mut p.comp_mix, 20.0, p.sr)
+    sm_set(mut p.comp_makeup, db_to_gain(params[5]))
+    sm_set(mut p.comp_mix, params[10] / 100.0)
+    p.comp_sc = Vec.filled<Biquad>(p.ch, bq_default())
+    let maxd: u64 = (pl_ms_to_samples(10.0, p.sr).ceil()).to_u64() + 2
+    p.comp_delay = Vec.with_capacity(p.ch)
+    let c: u64 = 0
+    while c < p.ch {
+        p.comp_delay.push(dl_new())
+        dl_allocate(mut p.comp_delay[c], maxd)
+        let sc_coeff = bq_design(1, params[7], 0.70710678, 0.0, p.sr)
+        p.comp_sc[c].c = sc_coeff
+        c += 1
+    }
+    let max_delay = dl_max_delay(p.comp_delay[0]).to_u64()
+    let la_f = std.f32.round(pl_ms_to_samples(params[9], p.sr))
+    let la = std.num.min(la_f.to_u64(), max_delay)
+    p.comp_la = la
+    // reset
+    let r: u64 = 0
+    while r < p.comp_sc.len() {
+        bq_reset(mut p.comp_sc[r])
+        r += 1
+    }
+    let d: u64 = 0
+    while d < p.comp_delay.len() {
+        dl_clear(mut p.comp_delay[d])
+        d += 1
+    }
+    p.comp_gr = 0.0
+    sm_snap(mut p.comp_makeup)
+    sm_snap(mut p.comp_mix)
+}
+
+pub fn comp_process(mut p: PluginState, mut buf: Vec<Vec<f32>>, frames: u64) {
+    let ch = std.num.min(p.ch, buf.len())
+    let hpf = p.comp_p[6] >= 0.5
+    let la = p.comp_la
+    let n: u64 = 0
+    while n < frames {
+        let level: f32 = 0.0
+        let c: u64 = 0
+        while c < ch {
+            let x = buf[c][n]
+            let s = if hpf { bq_process(mut p.comp_sc[c], x) } else { x }
+            if std.f32.is_finite(s) {
+                let a = std.f32.abs(s)
+                if a > level {
+                    level = a
+                }
+            }
+            c += 1
+        }
+        let ratio = if p.comp_p[8] >= 0.5 { 1000.0 } else { p.comp_p[1] }
+        let target = pl_compress_gr(pl_gain_to_db(level), p.comp_p[0], ratio, p.comp_p[4])
+        let cb = if target > p.comp_gr { p.comp_att } else { p.comp_rel }
+        p.comp_gr = target + (p.comp_gr - target) * cb
+        if !std.f32.is_finite(p.comp_gr) {
+            p.comp_gr = 0.0
+        }
+        let g = db_to_gain(-p.comp_gr) * sm_next(mut p.comp_makeup)
+        let m = sm_next(mut p.comp_mix)
+        let c2: u64 = 0
+        while c2 < ch {
+            let x = buf[c2][n]
+            dl_push(mut p.comp_delay[c2], x)
+            let dry = if la == 0 { x } else { dl_tap(p.comp_delay[c2], la + 1) }
+            buf[c2][n] = dry * (1.0 - m) + dry * g * m
+            c2 += 1
+        }
+        n += 1
+    }
+}
+
+// ---- saturator ------------------------------------------------------------------------------
+
+pub fn plugin_init_sat(mut p: PluginState, params: Vec<f32>) {
+    p.kind = "saturator"
+    p.sat_p = params.clone()
+    p.sat_dc = Vec.with_capacity(p.ch)
+    p.sat_lp = Vec.filled<f32>(p.ch, 0.0)
+    let c: u64 = 0
+    while c < p.ch {
+        p.sat_dc.push(dc_new(10.0, p.sr))
+        c += 1
+    }
+    p.sat_drive = sm_new(1.0)
+    p.sat_bias = sm_new(0.0)
+    p.sat_mix = sm_new(1.0)
+    p.sat_out = sm_new(1.0)
+    sm_set_time(mut p.sat_drive, 20.0, p.sr)
+    sm_set_time(mut p.sat_bias, 20.0, p.sr)
+    sm_set_time(mut p.sat_mix, 20.0, p.sr)
+    sm_set_time(mut p.sat_out, 20.0, p.sr)
+    sm_set(mut p.sat_drive, db_to_gain(params[0]))
+    sm_set(mut p.sat_bias, params[1] / 100.0 * 0.5)
+    sm_set(mut p.sat_mix, params[3] / 100.0)
+    sm_set(mut p.sat_out, db_to_gain(params[4]))
+    let f = params[2]
+    p.sat_tone = if f >= 19999.0 { 0.0 } else { pl_expf(-std.f32.TAU * f / p.sr) }
+    // reset
+    let r: u64 = 0
+    while r < p.sat_dc.len() {
+        dc_reset(mut p.sat_dc[r])
+        p.sat_lp[r] = 0.0
+        r += 1
+    }
+    sm_snap(mut p.sat_drive)
+    sm_snap(mut p.sat_bias)
+    sm_snap(mut p.sat_mix)
+    sm_snap(mut p.sat_out)
+}
+
+pub fn sat_process(mut p: PluginState, mut buf: Vec<Vec<f32>>, frames: u64) {
+    let ch = std.num.min(p.ch, buf.len())
+    let a = p.sat_tone
+    let n: u64 = 0
+    while n < frames {
+        let g = sm_next(mut p.sat_drive)
+        let b = sm_next(mut p.sat_bias)
+        let m = sm_next(mut p.sat_mix)
+        let o = sm_next(mut p.sat_out)
+        let tb = std.f32.tanh(b)
+        let norm = 1.0 / std.f32.max(std.f32.tanh(g + b) - tb, 1.0e-3)
+        let c: u64 = 0
+        while c < ch {
+            let x = buf[c][n]
+            let dry: f32 = if std.f32.is_finite(x) { x } else { 0.0 }
+            let y = (std.f32.tanh(g * dry + b) - tb) * norm
+            if b > 0.0 {
+                y = dc_process(mut p.sat_dc[c], y)
+            }
+            if a > 0.0 {
+                let lp = pl_flush(y + (p.sat_lp[c] - y) * a)
+                p.sat_lp[c] = lp
+                y = lp
+            }
+            buf[c][n] = (dry * (1.0 - m) + y * m) * o
+            c += 1
+        }
+        n += 1
+    }
+}
+
+// ---- chorus ---------------------------------------------------------------------------------
+
+pub fn lfo_sin_at(phase: f32) -> f32 {
+    std.f32.sin(phase * std.f32.TAU)
+}
+
+pub fn lfo_channel_phase(phase: f32, c: u64, spread: f32) -> f32 {
+    let p = phase + (if c % 2 == 1 { spread } else { 0.0 })
+    if p >= 1.0 { p - 1.0 } else { p }
+}
+
+pub fn plugin_init_chorus(mut p: PluginState, params: Vec<f32>) {
+    p.kind = "chorus"
+    p.cho_p = params.clone()
+    let maxd: u64 = pl_ms_to_samples(45.0, p.sr).to_u64() + 8
+    p.cho_lines = Vec.with_capacity(p.ch)
+    let c: u64 = 0
+    while c < p.ch {
+        let l = dl_new()
+        p.cho_lines.push(l)
+        dl_allocate(mut p.cho_lines[c], maxd)
+        c += 1
+    }
+    p.cho_fbs = Vec.filled<f32>(p.ch, 0.0)
+    p.cho_lfo = 0.0
+    p.cho_delay = sm_new(0.0)
+    p.cho_depth = sm_new(0.0)
+    p.cho_fb = sm_new(0.0)
+    p.cho_mix = sm_new(0.0)
+    sm_set_time(mut p.cho_delay, 30.0, p.sr)
+    sm_set_time(mut p.cho_depth, 30.0, p.sr)
+    sm_set_time(mut p.cho_fb, 30.0, p.sr)
+    sm_set_time(mut p.cho_mix, 30.0, p.sr)
+    sm_set(mut p.cho_delay, params[2])
+    sm_set(mut p.cho_depth, params[1] / 100.0)
+    sm_set(mut p.cho_fb, params[3] / 100.0)
+    sm_set(mut p.cho_mix, params[4] / 100.0)
+    // reset
+    let r: u64 = 0
+    while r < p.cho_lines.len() {
+        dl_clear(mut p.cho_lines[r])
+        p.cho_fbs[r] = 0.0
+        r += 1
+    }
+    p.cho_lfo = 0.0
+    sm_snap(mut p.cho_delay)
+    sm_snap(mut p.cho_depth)
+    sm_snap(mut p.cho_fb)
+    sm_snap(mut p.cho_mix)
+}
+
+pub fn chorus_process(mut p: PluginState, mut buf: Vec<Vec<f32>>, frames: u64) {
+    let ch = std.num.min(p.ch, buf.len())
+    let inc = p.cho_p[0] / p.sr
+    if !std.f32.is_finite(inc) {
+        inc = 0.0
+    } else {
+        inc = std.f32.clamp(inc, 0.0, 0.5)
+    }
+    let spread = 0.25 * p.cho_p[5] / 100.0
+    let n: u64 = 0
+    while n < frames {
+        p.cho_lfo += inc
+        if p.cho_lfo >= 1.0 {
+            p.cho_lfo -= 1.0
+        }
+        let phase = p.cho_lfo
+        let base = sm_next(mut p.cho_delay)
+        let depth = sm_next(mut p.cho_depth)
+        let fb = sm_next(mut p.cho_fb)
+        let m = sm_next(mut p.cho_mix)
+        let c: u64 = 0
+        while c < ch {
+            let x = buf[c][n]
+            let dry: f32 = if std.f32.is_finite(x) { x } else { 0.0 }
+            let s = lfo_sin_at(lfo_channel_phase(phase, c, spread))
+            let ms = base + depth * 6.0 * 0.5 * (1.0 + s)
+            dl_push(mut p.cho_lines[c], pl_flush(dry + fb * p.cho_fbs[c]))
+            let d = std.f32.max(pl_ms_to_samples(ms, p.sr), 2.0)
+            let y = dl_read_cubic(p.cho_lines[c], d)
+            p.cho_fbs[c] = pl_flush(y)
+            buf[c][n] = dry * (1.0 - m) + y * m
+            c += 1
+        }
+        n += 1
+    }
+}
+
+// ---- plate reverb ---------------------------------------------------------------------------
+
+pub fn rev_delay_ms(i: u64) -> f32 {
+    if i == 0 { 13.71 } else if i == 1 { 17.93 } else if i == 2 { 21.07 } else if i == 3 { 24.73 } else if i == 4 { 28.31 } else if i == 5 { 32.89 } else if i == 6 { 36.13 } else { 40.31 }
+}
+
+pub fn rev_diff_ms(i: u64) -> f32 {
+    if i == 0 { 3.13 } else if i == 1 { 4.27 } else if i == 2 { 7.93 } else { 11.29 }
+}
+
+pub const REV_LINES: u64 = 8
+pub const REV_SIZE_MAX: f32 = 1.6
+pub const REV_SIZE_MIN: f32 = 0.35
+pub const REV_MOD_MS: f32 = 0.4
+
+pub fn rev_update_gains(mut p: PluginState) {
+    let rt60 = std.f32.max(p.rev_p[2], 0.05)
+    let size = p.rev_size.cur
+    let i: u64 = 0
+    while i < 8 {
+        let secs = rev_delay_ms(i) * size * 0.001
+        let g = std.f32.pow(10.0, -3.0 * secs / rt60)
+        p.rev_gains[i] = std.f32.min(g, 0.9999)
+        i += 1
+    }
+}
+
+pub fn plugin_init_plate(mut p: PluginState, params: Vec<f32>) {
+    p.kind = "plate_reverb"
+    p.rev_p = params.clone()
+    p.sr = pl_sane_sr(p.sr)
+    let sr = p.sr
+    let pre_max: u64 = pl_ms_to_samples(250.0, sr).to_u64() + 4
+    p.rev_pre = Vec.new()
+    let s: u64 = 0
+    while s < 2 {
+        let d = dl_new()
+        p.rev_pre.push(d)
+        dl_allocate(mut p.rev_pre[s], pre_max)
+        s += 1
+    }
+    p.rev_diff = Vec.with_capacity(8)
+    let side: u64 = 0
+    while side < 2 {
+        let spread: f32 = if side == 0 { 1.0 } else { 1.071 }
+        let k: u64 = 0
+        while k < 4 {
+            let ms = rev_diff_ms(k)
+            let len = pl_ms_to_samples(ms * spread, sr).to_u64()
+            p.rev_diff.push(ap_new())
+            let idx = side * 4 + k
+            ap_allocate(mut p.rev_diff[idx], len)
+            k += 1
+        }
+        side += 1
+    }
+    let mod_max = pl_ms_to_samples(REV_MOD_MS, sr) + 4.0
+    p.rev_lines = Vec.with_capacity(8)
+    let li: u64 = 0
+    while li < 8 {
+        let ms = rev_delay_ms(li)
+        let want = (pl_ms_to_samples(ms * REV_SIZE_MAX, sr) + mod_max).to_u64()
+        p.rev_lines.push(dl_new())
+        dl_allocate(mut p.rev_lines[li], want)
+        li += 1
+    }
+    p.rev_lp = Vec.filled<f32>(8, 0.0)
+    p.rev_gains = Vec.filled<f32>(8, 0.0)
+    p.rev_damp = 0.0
+    p.rev_lowcut = Vec.filled<Biquad>(2, bq_default())
+    p.rev_mix = sm_new(0.0)
+    p.rev_size = sm_new(1.0)
+    p.rev_pre_ms = sm_new(0.0)
+    p.rev_width = sm_new(1.0)
+    sm_set_time(mut p.rev_mix, 30.0, sr)
+    sm_set_time(mut p.rev_size, 200.0, sr)
+    sm_set_time(mut p.rev_pre_ms, 100.0, sr)
+    sm_set_time(mut p.rev_width, 30.0, sr)
+    // update
+    sm_set(mut p.rev_mix, params[0] / 100.0)
+    sm_set(mut p.rev_pre_ms, params[1])
+    sm_set(mut p.rev_size, REV_SIZE_MIN + (REV_SIZE_MAX - REV_SIZE_MIN) * params[3] / 100.0)
+    sm_set(mut p.rev_width, params[6] / 100.0)
+    let lc = bq_design(1, params[7], 0.70710678, 0.0, sr)
+    p.rev_lowcut[0].c = lc
+    p.rev_lowcut[1].c = lc
+    p.rev_damp = pl_expf(-std.f32.TAU * params[4] / sr)
+    rev_update_gains(mut p)
+    // reset
+    let i: u64 = 0
+    while i < 2 {
+        dl_clear(mut p.rev_pre[i])
+        bq_reset(mut p.rev_lowcut[i])
+        i += 1
+    }
+    let a: u64 = 0
+    while a < 8 {
+        let n = p.rev_diff[a].buf.len()
+        let j: u64 = 0
+        while j < n {
+            p.rev_diff[a].buf[j] = 0.0
+            j += 1
+        }
+        a += 1
+    }
+    let l2: u64 = 0
+    while l2 < 8 {
+        dl_clear(mut p.rev_lines[l2])
+        p.rev_lp[l2] = 0.0
+        l2 += 1
+    }
+    sm_snap(mut p.rev_mix)
+    sm_snap(mut p.rev_size)
+    sm_snap(mut p.rev_pre_ms)
+    sm_snap(mut p.rev_width)
+    rev_update_gains(mut p)
+    p.rev_lfo = 0.0
+}
+
+pub fn rev_hadamard8(mut v: Vec<f32>) {
+    let h: u64 = 1
+    while h < 8 {
+        let i: u64 = 0
+        while i < 8 {
+            let j: u64 = i
+            while j < i + h {
+                let a = v[j]
+                let b = v[j + h]
+                v[j] = a + b
+                v[j + h] = a - b
+                j += 1
+            }
+            i += h * 2
+        }
+        h *= 2
+    }
+    let s = 1.0 / std.f32.sqrt(8.0)
+    let k: u64 = 0
+    while k < 8 {
+        v[k] = v[k] * s
+        k += 1
+    }
+}
+
+pub fn plate_process(mut p: PluginState, mut buf: Vec<Vec<f32>>, frames: u64) {
+    let ch = std.num.min(p.ch, buf.len())
+    if ch == 0 {
+        return
+    }
+    let sr = p.sr
+    let g_diff = 0.7 * p.rev_p[5] / 100.0
+    let mod_depth = pl_ms_to_samples(REV_MOD_MS, sr)
+    let lfo_inc = 1.1 / sr
+    let damp = p.rev_damp
+    // size smoother is snapped in reset; handle settling like the Rust plugin
+    if p.rev_size.cur != p.rev_size.target {
+        sm_advance(mut p.rev_size, frames)
+        rev_update_gains(mut p)
+    }
+    let size = p.rev_size.cur
+    let base: Vec<f32> = Vec.with_capacity(8)
+    let bi: u64 = 0
+    while bi < 8 {
+        base.push(pl_ms_to_samples(rev_delay_ms(bi) * size, sr))
+        bi += 1
+    }
+    let ins: Vec<f32> = Vec.filled<f32>(2, 0.0)
+    let o: Vec<f32> = Vec.filled<f32>(8, 0.0)
+    let fb: Vec<f32> = Vec.filled<f32>(8, 0.0)
+    let mods: Vec<f32> = Vec.filled<f32>(8, 0.0)
+    mods[1] = 0.0
+    mods[3] = 0.0
+    mods[5] = 0.0
+    mods[7] = 0.0
+    let n: u64 = 0
+    while n < frames {
+        let xl0 = buf[0][n]
+        let xl: f32 = if std.f32.is_finite(xl0) { xl0 } else { 0.0 }
+        let xr: f32 = if ch > 1 {
+            let x = buf[1][n]
+            if std.f32.is_finite(x) { x } else { 0.0 }
+        } else {
+            xl
+        }
+        let pre = pl_ms_to_samples(sm_next(mut p.rev_pre_ms), sr)
+        ins[0] = xl
+        ins[1] = xr
+        let side: u64 = 0
+        while side < 2 {
+            let x = ins[side]
+            dl_push(mut p.rev_pre[side], x)
+            let v = if pre < 1.0 { x } else { dl_read(p.rev_pre[side], pre) }
+            let k: u64 = 0
+            while k < 4 {
+                let idx = side * 4 + k
+                v = ap_process(mut p.rev_diff[idx], v, g_diff)
+                k += 1
+            }
+            ins[side] = v
+            side += 1
+        }
+        p.rev_lfo += lfo_inc
+        if p.rev_lfo >= 1.0 {
+            p.rev_lfo -= 1.0
+        }
+        let ph = p.rev_lfo * std.f32.TAU
+        let s = std.f32.sin(ph)
+        let c = std.f32.cos(ph)
+        mods[0] = 0.0
+        mods[1] = s
+        mods[2] = 0.0
+        mods[3] = c
+        mods[4] = 0.0
+        mods[5] = -s
+        mods[6] = 0.0
+        mods[7] = -c
+        let i: u64 = 0
+        while i < 8 {
+            let raw = dl_read(p.rev_lines[i], base[i] + mod_depth * (1.0 + mods[i]))
+            p.rev_lp[i] = pl_flush(raw + (p.rev_lp[i] - raw) * damp)
+            o[i] = raw
+            i += 1
+        }
+        let i2: u64 = 0
+        while i2 < 8 {
+            fb[i2] = p.rev_lp[i2] * p.rev_gains[i2]
+            i2 += 1
+        }
+        rev_hadamard8(mut fb)
+        let i3: u64 = 0
+        while i3 < 8 {
+            let inj: f32 = if i3 % 2 == 0 { ins[0] } else { ins[1] }
+            dl_push(mut p.rev_lines[i3], pl_flush(fb[i3] + inj * 0.5))
+            i3 += 1
+        }
+        let wl0 = 0.4 * (o[0] - o[2] + o[4] - o[6])
+        let wr0 = 0.4 * (o[1] - o[3] + o[5] - o[7])
+        let wl = bq_process(mut p.rev_lowcut[0], wl0)
+        let wr = bq_process(mut p.rev_lowcut[1], wr0)
+        let w = sm_next(mut p.rev_width)
+        let mid = 0.5 * (wl + wr)
+        let sd = 0.5 * (wl - wr) * w
+        let outl = mid + sd
+        let outr = mid - sd
+        let m = sm_next(mut p.rev_mix)
+        let dryl0 = buf[0][n]
+        let dryl: f32 = if std.f32.is_finite(dryl0) { dryl0 } else { 0.0 }
+        if ch == 1 {
+            buf[0][n] = dryl * (1.0 - m) + mid * m
+        } else {
+            buf[0][n] = dryl * (1.0 - m) + outl * m
+            if ch > 1 {
+                let dryr0 = buf[1][n]
+                let dryr: f32 = if std.f32.is_finite(dryr0) { dryr0 } else { 0.0 }
+                buf[1][n] = dryr * (1.0 - m) + outr * m
+            }
+        }
+        n += 1
+    }
+}
+
+// ---- maximizer ------------------------------------------------------------------------------
+
+pub fn max_wrap(i: u64, n: u64) -> u64 {
+    if i < n { i } else { i % n }
+}
+
+pub fn max_window_min(mut p: PluginState, req: f32, la: u64) -> f32 {
+    let cap = p.max_win_at.len()
+    let t = p.max_clock
+    p.max_clock = t + 1
+    if cap == 0 {
+        return std.f32.min(req, 1.0)
+    }
+    let guard: u64 = 0
+    while p.max_win_len > 0 && p.max_win_at[p.max_win_head] + la <= t {
+        p.max_win_head = max_wrap(p.max_win_head + 1, cap)
+        p.max_win_len -= 1
+        guard += 1
+        if guard > cap + 2 {
+            break
+        }
+    }
+    if !std.f32.is_nan(req) {
+        let guard2: u64 = 0
+        while p.max_win_len > 0 && p.max_win_val[max_wrap(p.max_win_head + p.max_win_len - 1, cap)] >= req {
+            p.max_win_len -= 1
+            guard2 += 1
+            if guard2 > cap + 2 {
+                break
+            }
+        }
+        if p.max_win_len == cap {
+            p.max_win_head = max_wrap(p.max_win_head + 1, cap)
+            p.max_win_len -= 1
+        }
+        let slot = max_wrap(p.max_win_head + p.max_win_len, cap)
+        p.max_win_at[slot] = t
+        p.max_win_val[slot] = req
+        p.max_win_len += 1
+    }
+    if p.max_win_len > 0 {
+        std.f32.min(p.max_win_val[p.max_win_head], 1.0)
+    } else {
+        1.0
+    }
+}
+
+pub fn plugin_init_max(mut p: PluginState, params: Vec<f32>) {
+    p.kind = "maximizer"
+    p.max_p = params.clone()
+    let sr = p.sr
+    let la_f = std.f32.round(pl_ms_to_samples(1.5, sr))
+    let la = la_f.to_u64()
+    if la < 1 {
+        la = 1
+    }
+    p.max_la = la
+    p.max_delay = Vec.with_capacity(p.ch)
+    let c: u64 = 0
+    while c < p.ch {
+        p.max_delay.push(dl_new())
+        dl_allocate(mut p.max_delay[c], la + 2)
+        c += 1
+    }
+    p.max_win_at = Vec.filled<u64>(la, 0)
+    p.max_win_val = Vec.filled<f32>(la, 1.0)
+    p.max_smooth = Vec.filled<f32>(la, 1.0)
+    p.max_win_head = 0
+    p.max_win_len = 0
+    p.max_clock = 0
+    p.max_idx = 0
+    p.max_sum = la.to_f64()
+    p.max_held = 1.0
+    p.max_drive = sm_new(1.0)
+    p.max_ceiling = sm_new(1.0)
+    sm_set_time(mut p.max_drive, 20.0, sr)
+    sm_set_time(mut p.max_ceiling, 20.0, sr)
+    sm_set(mut p.max_drive, db_to_gain(-params[0]))
+    sm_set(mut p.max_ceiling, db_to_gain(params[1]))
+    sm_snap(mut p.max_ceiling)
+    p.max_rel = pl_time_coef(params[2], sr)
+    // reset
+    let d: u64 = 0
+    while d < p.max_delay.len() {
+        dl_clear(mut p.max_delay[d])
+        d += 1
+    }
+    p.max_win_head = 0
+    p.max_win_len = 0
+    p.max_clock = 0
+    p.max_idx = 0
+    let k: u64 = 0
+    while k < p.max_smooth.len() {
+        p.max_smooth[k] = 1.0
+        k += 1
+    }
+    p.max_sum = la.to_f64()
+    p.max_held = 1.0
+    sm_snap(mut p.max_drive)
+    sm_snap(mut p.max_ceiling)
+}
+
+pub fn max_process(mut p: PluginState, mut buf: Vec<Vec<f32>>, frames: u64) {
+    let ch = std.num.min(p.ch, buf.len())
+    let la = p.max_la
+    let la_f64 = la.to_f64()
+    let n: u64 = 0
+    while n < frames {
+        let drive = sm_next(mut p.max_drive)
+        let ceil = sm_next(mut p.max_ceiling)
+        let peak: f32 = 0.0
+        let c: u64 = 0
+        while c < ch {
+            let x0 = buf[c][n]
+            let xf: f32 = if std.f32.is_finite(x0) { x0 } else { 0.0 }
+            let x = xf * drive
+            dl_push(mut p.max_delay[c], x)
+            let a = std.f32.abs(x)
+            if a > peak {
+                peak = a
+            }
+            c += 1
+        }
+        let req: f32 = if peak > ceil { ceil / peak } else { 1.0 }
+        let hold = max_window_min(mut p, req, la)
+        let held_prev = p.max_held
+        if hold < held_prev {
+            p.max_held = hold
+        } else {
+            p.max_held = hold + (held_prev - hold) * p.max_rel
+        }
+        let idx = p.max_idx
+        let old = p.max_smooth[idx]
+        p.max_sum += p.max_held.to_f64() - old.to_f64()
+        p.max_smooth[idx] = p.max_held
+        p.max_idx = max_wrap(idx + 1, la)
+        if p.max_idx == 0 {
+            let s: f64 = 0.0
+            let k: u64 = 0
+            while k < p.max_smooth.len() {
+                s += p.max_smooth[k].to_f64()
+                k += 1
+            }
+            p.max_sum = s
+        }
+        let g = std.f32.clamp((p.max_sum / la_f64).to_f32(), 0.0, 1.0)
+        let c2: u64 = 0
+        while c2 < ch {
+            let v = dl_tap(p.max_delay[c2], la) * g
+            buf[c2][n] = std.f32.clamp(v, -ceil, ceil)
+            c2 += 1
+        }
+        n += 1
+    }
+}
+
+// ---- subtractive synth ----------------------------------------------------------------------
+
+pub fn poly_blep(t: f32, dt: f32) -> f32 {
+    if dt <= 0.0 {
+        0.0
+    } else if t < dt {
+        let x = t / dt
+        2.0 * x - x * x - 1.0
+    } else if t > 1.0 - dt {
+        let x = (t - 1.0) / dt
+        x * x + 2.0 * x + 1.0
+    } else {
+        0.0
+    }
+}
+
+pub fn synth_wave(w: u64, t: f32, dt: f32) -> f32 {
+    if w == 1 {
+        let naive: f32 = if t < 0.5 { 1.0 } else { -1.0 }
+        let t2 = if t + 0.5 >= 1.0 { t - 0.5 } else { t + 0.5 }
+        naive + poly_blep(t, dt) - poly_blep(t2, dt)
+    } else if w == 2 {
+        std.f32.sin(t * std.f32.TAU)
+    } else if w == 3 {
+        let u0 = t + 0.25
+        let u = if u0 >= 1.0 { u0 - 1.0 } else { u0 }
+        1.0 - 4.0 * std.f32.abs(u - 0.5)
+    } else {
+        2.0 * t - 1.0 - poly_blep(t, dt)
+    }
+}
+
+pub fn note_hz(note: f32) -> f32 {
+    440.0 * std.f32.pow(2.0, (note - 69.0) / 12.0)
+}
+
+pub fn voice_active(v: Voice) -> bool {
+    v.amp_stage != 0
+}
+
+pub fn voice_amp_next(mut v: Voice, ar: f32, dr: f32, sus: f32, rr: f32) -> f32 {
+    if v.amp_stage == 0 {
+        v.amp_level = 0.0
+    } else if v.amp_stage == 1 {
+        v.amp_level += ar
+        if v.amp_level >= 1.0 {
+            v.amp_level = 1.0
+            v.amp_stage = 2
+        }
+    } else if v.amp_stage == 2 {
+        v.amp_level = sus + (v.amp_level - sus) * dr
+        if std.f32.abs(v.amp_level - sus) < 1.0e-4 {
+            v.amp_stage = 3
+        }
+    } else if v.amp_stage == 3 {
+        v.amp_level = sus
+    } else {
+        v.amp_level *= rr
+        if v.amp_level < 1.0e-5 {
+            v.amp_level = 0.0
+            v.amp_stage = 0
+        }
+    }
+    v.amp_level
+}
+
+pub fn voice_filt_next(mut v: Voice, ar: f32, dr: f32, sus: f32, rr: f32) -> f32 {
+    if v.filt_stage == 0 {
+        v.filt_level = 0.0
+    } else if v.filt_stage == 1 {
+        v.filt_level += ar
+        if v.filt_level >= 1.0 {
+            v.filt_level = 1.0
+            v.filt_stage = 2
+        }
+    } else if v.filt_stage == 2 {
+        v.filt_level = sus + (v.filt_level - sus) * dr
+        if std.f32.abs(v.filt_level - sus) < 1.0e-4 {
+            v.filt_stage = 3
+        }
+    } else if v.filt_stage == 3 {
+        v.filt_level = sus
+    } else {
+        v.filt_level *= rr
+        if v.filt_level < 1.0e-5 {
+            v.filt_level = 0.0
+            v.filt_stage = 0
+        }
+    }
+    v.filt_level
+}
+
+pub fn voice_svf_lowpass(mut v: Voice, x: f32, g: f32, k: f32) -> f32 {
+    let a1 = 1.0 / (1.0 + g * (g + k))
+    let a2 = g * a1
+    let a3 = g * a2
+    let v3 = x - v.ic2
+    let v1 = a1 * v.ic1 + a2 * v3
+    let v2 = v.ic2 + a2 * v.ic1 + a3 * v3
+    v.ic1 = pl_flush(2.0 * v1 - v.ic1)
+    v.ic2 = pl_flush(2.0 * v2 - v.ic2)
+    if std.f32.is_finite(v2) {
+        v2
+    } else {
+        v.ic1 = 0.0
+        v.ic2 = 0.0
+        0.0
+    }
+}
+
+pub fn adsr_exp60(ms: f32, sr: f32) -> f32 {
+    let n = std.f32.max(pl_ms_to_samples(ms, sr), 1.0)
+    pl_expf(std.f32.ln(0.001) / n)
+}
+
+pub fn plugin_init_synth(mut p: PluginState, params: Vec<f32>) {
+    p.kind = "subtractive_synth"
+    p.syn_p = params.clone()
+    let sr = p.sr
+    p.syn_voices = Vec.with_capacity(16)
+    let i: u64 = 0
+    while i < 16 {
+        p.syn_voices.push(voice_new())
+        i += 1
+    }
+    p.syn_events = Vec.new()
+    p.syn_amp_attack = 1.0 / std.f32.max(pl_ms_to_samples(params[8], sr), 1.0)
+    p.syn_amp_decay = adsr_exp60(params[9], sr)
+    p.syn_amp_sustain = std.f32.clamp(params[10] / 100.0, 0.0, 1.0)
+    p.syn_amp_release = adsr_exp60(params[11], sr)
+    p.syn_filt_attack = 1.0 / std.f32.max(pl_ms_to_samples(params[12], sr), 1.0)
+    p.syn_filt_decay = adsr_exp60(params[13], sr)
+    p.syn_filt_sustain = std.f32.clamp(params[14] / 100.0, 0.0, 1.0)
+    p.syn_filt_release = adsr_exp60(params[15], sr)
+    p.syn_glide_coef = if params[16] < 0.5 { 0.0 } else { pl_time_coef(params[16] / 3.0, sr) }
+    p.syn_level = sm_new(0.5)
+    p.syn_cutoff = sm_new(2000.0)
+    sm_set_time(mut p.syn_level, 20.0, sr)
+    sm_set_time(mut p.syn_cutoff, 20.0, sr)
+    sm_set(mut p.syn_level, db_to_gain(params[18]))
+    sm_set(mut p.syn_cutoff, params[5])
+    p.syn_has_last = false
+    p.syn_last_freq = 440.0
+    p.syn_counter = 0
+    p.syn_sustain_pedal = false
+    p.syn_bend = 1.0
+    p.syn_chase = true
+    // reset
+    let v: u64 = 0
+    while v < 16 {
+        p.syn_voices[v] = voice_new()
+        v += 1
+    }
+    p.syn_events = Vec.new()
+    p.syn_has_last = false
+    sm_snap(mut p.syn_level)
+    sm_snap(mut p.syn_cutoff)
+    p.syn_sustain_pedal = false
+    p.syn_bend = 1.0
+}
+
+pub fn synth_start_note(mut p: PluginState, note_in: u64, vel_in: u64) {
+    if vel_in == 0 {
+        synth_stop_note(mut p, note_in)
+        return
+    }
+    let note = std.num.min(note_in, 127)
+    let vel = std.num.min(vel_in, 127)
+    p.syn_counter += 1
+    let freq = note_hz(note.to_f32())
+    // Reuse a voice already playing this note, else a free one, else steal.
+    let idx: u64 = 0
+    let found = false
+    let i: u64 = 0
+    while i < 16 {
+        if !found && voice_active(p.syn_voices[i]) && p.syn_voices[i].note == note {
+            idx = i
+            found = true
+        }
+        i += 1
+    }
+    if !found {
+        i = 0
+        while i < 16 {
+            if !found && !voice_active(p.syn_voices[i]) {
+                idx = i
+                found = true
+            }
+            i += 1
+        }
+    }
+    if !found {
+        // min_by (held, amp_level), first minimal on ties
+        let best: u64 = 0
+        i = 0
+        while i < 16 {
+            if i == 0 {
+                idx = 0
+            } else {
+                let a = p.syn_voices[idx]
+                let b = p.syn_voices[i]
+                let less = false
+                if b.held != a.held {
+                    less = !b.held && a.held
+                } else if !std.f32.is_nan(a.amp_level) && !std.f32.is_nan(b.amp_level) {
+                    less = b.amp_level < a.amp_level
+                }
+                if less {
+                    idx = i
+                }
+            }
+            i += 1
+        }
+        let _unused = best
+    }
+    let sens = p.syn_p[17] / 100.0
+    let glide = p.syn_glide_coef > 0.0
+    let start: f32 = if glide { if p.syn_has_last { p.syn_last_freq } else { freq } } else { freq }
+    let counter = p.syn_counter
+    let v = p.syn_voices[idx]
+    let was_active = voice_active(v)
+    v.note = note
+    v.vel = (1.0 - sens) + sens * vel.to_f32() / 127.0
+    v.target = freq
+    if was_active && glide {
+        // keep v.freq
+    } else {
+        v.freq = start
+    }
+    if !was_active {
+        v.osc1_phase = 0.0
+        v.osc2_phase = 0.37
+        v.ic1 = 0.0
+        v.ic2 = 0.0
+    }
+    v.amp_stage = 1
+    v.filt_stage = 1
+    v.age = counter
+    v.held = true
+    v.sustained = false
+    p.syn_voices[idx] = v
+    p.syn_has_last = true
+    p.syn_last_freq = freq
+}
+
+pub fn synth_stop_note(mut p: PluginState, note: u64) {
+    let sustain = p.syn_sustain_pedal
+    let i: u64 = 0
+    while i < 16 {
+        let v = p.syn_voices[i]
+        if v.held && v.note == note {
+            p.syn_voices[i].held = false
+            if sustain {
+                p.syn_voices[i].sustained = true
+            } else {
+                if p.syn_voices[i].amp_stage != 0 {
+                    p.syn_voices[i].amp_stage = 4
+                }
+                if p.syn_voices[i].filt_stage != 0 {
+                    p.syn_voices[i].filt_stage = 4
+                }
+            }
+        }
+        i += 1
+    }
+}
+
+pub fn synth_set_sustain(mut p: PluginState, on: bool) {
+    p.syn_sustain_pedal = on
+    if !on {
+        let i: u64 = 0
+        while i < 16 {
+            if p.syn_voices[i].sustained {
+                p.syn_voices[i].sustained = false
+                if p.syn_voices[i].amp_stage != 0 {
+                    p.syn_voices[i].amp_stage = 4
+                }
+                if p.syn_voices[i].filt_stage != 0 {
+                    p.syn_voices[i].filt_stage = 4
+                }
+            }
+            i += 1
+        }
+    }
+}
+
+// kind: 0 note on, 1 note off, 2 reset controllers, 3 all notes off
+pub fn synth_apply(mut p: PluginState, kind: u64, note: u64, vel: u64) {
+    if kind == 0 {
+        synth_start_note(mut p, note, vel)
+    } else if kind == 1 {
+        synth_stop_note(mut p, note)
+    } else if kind == 2 {
+        synth_set_sustain(mut p, false)
+        p.syn_bend = 1.0
+    } else if kind == 3 {
+        let i: u64 = 0
+        while i < 16 {
+            p.syn_voices[i].held = false
+            p.syn_voices[i].sustained = false
+            if p.syn_voices[i].amp_stage != 0 {
+                p.syn_voices[i].amp_stage = 4
+            }
+            if p.syn_voices[i].filt_stage != 0 {
+                p.syn_voices[i].filt_stage = 4
+            }
+            i += 1
+        }
+    }
+}
+
+pub fn synth_render_sample(mut p: PluginState) -> f32 {
+    let sr = p.sr
+    let w1 = p.syn_p[0].to_u64()
+    let w2 = p.syn_p[1].to_u64()
+    let ratio2 = std.f32.pow(2.0, (p.syn_p[2] + p.syn_p[3] / 100.0) / 12.0)
+    let mix = p.syn_p[4] / 100.0
+    let k = 2.0 - 1.95 * (p.syn_p[6] / 100.0)
+    let env_oct = p.syn_p[7] / 100.0 * 6.0
+    let cutoff = sm_next(mut p.syn_cutoff)
+    let nyq = sr * 0.45
+    let bend = p.syn_bend
+    let ar = p.syn_amp_attack
+    let dr = p.syn_amp_decay
+    let sus = p.syn_amp_sustain
+    let rr = p.syn_amp_release
+    let far = p.syn_filt_attack
+    let fdr = p.syn_filt_decay
+    let fsus = p.syn_filt_sustain
+    let frr = p.syn_filt_release
+    let out: f32 = 0.0
+    let i: u64 = 0
+    while i < 16 {
+        if voice_active(p.syn_voices[i]) {
+            let v = p.syn_voices[i]
+            if p.syn_glide_coef > 0.0 {
+                v.freq = v.target + (v.freq - v.target) * p.syn_glide_coef
+            } else {
+                v.freq = v.target
+            }
+            let a = voice_amp_next(mut v, ar, dr, sus, rr)
+            let fe = voice_filt_next(mut v, far, fdr, fsus, frr)
+            // osc 1
+            let inc1 = v.freq * bend / sr
+            let dt1: f32 = if std.f32.is_finite(inc1) { std.f32.clamp(inc1, 0.0, 0.49) } else { 0.0 }
+            let s1 = synth_wave(w1, v.osc1_phase, dt1)
+            v.osc1_phase += dt1
+            if v.osc1_phase >= 1.0 {
+                v.osc1_phase -= 1.0
+            }
+            // osc 2
+            let inc2 = v.freq * bend * ratio2 / sr
+            let dt2: f32 = if std.f32.is_finite(inc2) { std.f32.clamp(inc2, 0.0, 0.49) } else { 0.0 }
+            let s2 = synth_wave(w2, v.osc2_phase, dt2)
+            v.osc2_phase += dt2
+            if v.osc2_phase >= 1.0 {
+                v.osc2_phase -= 1.0
+            }
+            let raw = s1 * (1.0 - mix) + s2 * mix
+            let fc = std.f32.clamp(cutoff * std.f32.pow(2.0, env_oct * fe), 20.0, nyq)
+            let g = std.f32.tan(std.f32.PI * fc / sr)
+            let y = voice_svf_lowpass(mut v, raw, g, k)
+            out += y * a * v.vel
+            p.syn_voices[i] = v
+        }
+        i += 1
+    }
+    out * 0.3
+}
+
+pub fn synth_process(mut p: PluginState, mut buf: Vec<Vec<f32>>, frames: u64) {
+    let ch = std.num.min(p.ch, buf.len())
+    // stable insertion sort by offset
+    let count = p.syn_events.len()
+    let i: u64 = 1
+    while i < count {
+        let j: u64 = i
+        while j > 0 {
+            if p.syn_events[j - 1].offset <= p.syn_events[j].offset {
+                break
+            }
+            let tmp = p.syn_events[j - 1]
+            p.syn_events[j - 1] = p.syn_events[j]
+            p.syn_events[j] = tmp
+            j -= 1
+        }
+        i += 1
+    }
+    let next: u64 = 0
+    let n: u64 = 0
+    while n < frames {
+        let guard: u64 = 0
+        while next < count {
+            let e = p.syn_events[next]
+            if e.offset > n && n + 1 < frames {
+                break
+            }
+            synth_apply(mut p, e.kind, e.note, e.vel)
+            next += 1
+            guard += 1
+            if guard > count + 1 {
+                break
+            }
+        }
+        let y = synth_render_sample(mut p) * sm_next(mut p.syn_level)
+        let c: u64 = 0
+        while c < ch {
+            buf[c][n] = y
+            c += 1
+        }
+        n += 1
+    }
+    let rem: u64 = 0
+    while rem < count && next + rem < count {
+        let e = p.syn_events[next + rem]
+        synth_apply(mut p, e.kind, e.note, e.vel)
+        rem += 1
+    }
+}
+
+// ---- creation and dispatch ------------------------------------------------------------------
+
+pub fn plugin_create(plugin: str, params: Vec<f32>, sr_in: f32, ch: u64) -> PluginState {
+    let p = plugin_blank()
+    p.sr = pl_sane_sr(sr_in)
+    p.ch = ch
+    if plugin == "eq_7band" {
+        plugin_init_eq7(mut p, params)
+    } else if plugin == "compressor" {
+        plugin_init_comp(mut p, params)
+    } else if plugin == "saturator" {
+        plugin_init_sat(mut p, params)
+    } else if plugin == "chorus" {
+        plugin_init_chorus(mut p, params)
+    } else if plugin == "plate_reverb" {
+        plugin_init_plate(mut p, params)
+    } else if plugin == "maximizer" {
+        plugin_init_max(mut p, params)
+    } else if plugin == "subtractive_synth" {
+        plugin_init_synth(mut p, params)
+    }
+    p
+}
+
+pub fn plugin_process(mut p: PluginState, mut buf: Vec<Vec<f32>>, frames: u64) {
+    if p.kind == "eq_7band" {
+        eq_process(mut p, mut buf, frames)
+    } else if p.kind == "compressor" {
+        comp_process(mut p, mut buf, frames)
+    } else if p.kind == "saturator" {
+        sat_process(mut p, mut buf, frames)
+    } else if p.kind == "chorus" {
+        chorus_process(mut p, mut buf, frames)
+    } else if p.kind == "plate_reverb" {
+        plate_process(mut p, mut buf, frames)
+    } else if p.kind == "maximizer" {
+        max_process(mut p, mut buf, frames)
+    } else if p.kind == "subtractive_synth" {
+        synth_process(mut p, mut buf, frames)
+    }
+}
+
+pub fn plugin_supported(name: str) -> bool {
+    name == "eq_7band" || name == "compressor" || name == "saturator" || name == "chorus" || name == "plate_reverb" || name == "maximizer" || name == "subtractive_synth"
+}

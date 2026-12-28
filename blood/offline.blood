@@ -119,21 +119,96 @@ fn source_index(sources: Vec<LoadedSource>, id: u64) -> Option<u64> {
     .None
 }
 
-pub fn has_unsupported(s: Session) -> bool {
+pub fn unsupported_reason(s: Session) -> str {
     for t in s.tracks {
         if t.inactive {
             continue
         }
         for ins in t.mixer.inserts {
             if !ins.bypass && ins.active {
-                return true
+                if !plugin_supported(ins.plugin) {
+                    return "insert plugin `${ins.plugin}`"
+                }
+                if ins.plugin == "maximizer" && t.kind != "Master" {
+                    return "maximizer on track `${t.name}` (only the Master bus is latency-aligned yet)"
+                }
+                if ins.plugin == "compressor" && t.kind != "Master" && ins.params.len() > 9 && ins.params[9] > 0.0 {
+                    return "compressor lookahead on track `${t.name}` (only the Master bus is latency-aligned yet)"
+                }
             }
         }
         if t.kind == "Instrument" || t.kind == "Midi" {
-            return true
+            if !t.instrument_plugin.is_empty() && t.instrument_plugin != "subtractive_synth" {
+                return "instrument `${t.instrument_plugin}`"
+            }
         }
     }
-    false
+    ""
+}
+
+fn init_inserts(s: Session) -> Vec<Vec<PluginState>> {
+    let all: Vec<Vec<PluginState>> = Vec.new()
+    for t in s.tracks {
+        let list: Vec<PluginState> = Vec.new()
+        let chn = if t.kind == "Instrument" || t.kind == "Midi" || t.kind == "Master" { 2 } else { track_channels(t) }
+        for ins in t.mixer.inserts {
+            if ins.active && !ins.bypass {
+                list.push(plugin_create(ins.plugin, ins.params, s.sample_rate.to_f32(), chn))
+            } else {
+                list.push(plugin_blank())
+            }
+        }
+        all.push(list)
+    }
+    all
+}
+
+fn init_instruments(s: Session) -> Vec<PluginState> {
+    let all: Vec<PluginState> = Vec.new()
+    for t in s.tracks {
+        if (t.kind == "Instrument" || t.kind == "Midi") && !t.instrument_plugin.is_empty() {
+            all.push(plugin_create(t.instrument_plugin, t.instrument_params, s.sample_rate.to_f32(), 2))
+        } else {
+            all.push(plugin_blank())
+        }
+    }
+    all
+}
+
+fn synth_schedule(mut p: PluginState, s: Session, t: Track, pos: i64, frames: u64) {
+    p.syn_events = Vec.new()
+    if p.syn_chase {
+        p.syn_events.push(SynEvent { offset: 0, kind: 2, note: 0, vel: 0 })
+        p.syn_chase = false
+    }
+    let end = pos + frames.to_i64()
+    let sr = s.sample_rate
+    for c in t.clips {
+        if !c.is_midi || c.muted {
+            continue
+        }
+        let clip_end = c.start + c.length
+        if c.start >= end || clip_end <= pos {
+            continue
+        }
+        let base = samples_to_ticks(s.tempo, c.start, sr)
+        for n in c.notes {
+            let on = tick_to_samples(s.tempo, base + n.start, sr)
+            let off0 = tick_to_samples(s.tempo, base + n.start + n.length, sr)
+            let off = std.num.min(off0, clip_end)
+            if on >= clip_end {
+                continue
+            }
+            let vel = std.num.min(std.num.max(n.velocity, 1), 127)
+            let pitch = std.num.min(n.pitch, 127)
+            if on >= pos && on < end {
+                p.syn_events.push(SynEvent { offset: (on - pos).to_u64(), kind: 0, note: pitch, vel })
+            }
+            if off >= pos && off < end {
+                p.syn_events.push(SynEvent { offset: (off - pos).to_u64(), kind: 1, note: pitch, vel: 0 })
+            }
+        }
+    }
 }
 
 fn any_solo(s: Session) -> bool {
@@ -261,10 +336,28 @@ pub fn render_offline(s: Session, start: i64, end: i64) -> RenderResult needs { 
     let sr = s.sample_rate
     let total_i64 = std.num.max(end - start, 0)
     let total = total_i64.to_u64()
+    let plugins = init_inserts(s)
+    let instruments = init_instruments(s)
+    let latency: i64 = 0
+    if s.delay_compensation {
+        let t0: u64 = 0
+        while t0 < s.tracks.len() {
+            if s.tracks[t0].kind == "Master" && !s.tracks[t0].inactive {
+                let sl: u64 = 0
+                while sl < plugins[t0].len() {
+                    latency += plugin_latency(plugins[t0][sl]).to_i64()
+                    sl += 1
+                }
+            }
+            t0 += 1
+        }
+    }
     let out: Vec<f32> = Vec.with_capacity(total * 2)
     let block_size: u64 = 1024
     let pos = start
-    let remaining = total
+    let remaining = total + latency.to_u64()
+    let skip_left = latency
+    let written: u64 = 0
     let peak: f32 = 0.0
     let any = any_solo(s)
     let nb = s.busses.len()
@@ -300,6 +393,9 @@ pub fn render_offline(s: Session, start: i64, end: i64) -> RenderResult needs { 
                                 }
                             }
                         }
+                    } else if kind == "Instrument" || kind == "Midi" {
+                        synth_schedule(mut instruments[ti], s, t, pos, frames)
+                        plugin_process(mut instruments[ti], mut buf, frames)
                     } else if is_aux && t.mixer.input.kind == RouteKind.Bus {
                         let b = t.mixer.input.bus
                         let bi2: u64 = 0
@@ -347,6 +443,14 @@ pub fn render_offline(s: Session, start: i64, end: i64) -> RenderResult needs { 
                                 i += 1
                             }
                         }
+                    }
+                    // inserts
+                    let sl: u64 = 0
+                    while sl < t.mixer.inserts.len() {
+                        if sl < plugins[ti].len() && !t.mixer.inserts[sl].bypass && t.mixer.inserts[sl].active {
+                            plugin_process(mut plugins[ti][sl], mut buf, frames)
+                        }
+                        sl += 1
                     }
                     // pre-fader copy when any send needs it
                     let need_pre = false
@@ -509,33 +613,51 @@ pub fn render_offline(s: Session, start: i64, end: i64) -> RenderResult needs { 
             }
             pass += 1
         }
-        // Master faders.
-        let ti: u64 = 0
-        while ti < s.tracks.len() {
-            let t = s.tracks[ti]
+        // Master faders: copies the main mix, runs the master inserts, then the fader.
+        let ti2: u64 = 0
+        while ti2 < s.tracks.len() {
+            let t = s.tracks[ti2]
             if t.kind == "Master" && !t.inactive {
+                let mbuf = make_buffer(2, frames)
                 let i: u64 = 0
                 while i < frames {
-                    let at = pos + i.to_i64()
-                    let db = if t.mixer.mute { MIN_DB } else { volume_at(t, at) }
-                    let g = db_to_gain(db)
-                    main[0][i] *= g
-                    main[1][i] *= g
+                    mbuf[0][i] = main[0][i]
+                    mbuf[1][i] = main[1][i]
                     i += 1
                 }
+                let sl: u64 = 0
+                while sl < t.mixer.inserts.len() {
+                    if sl < plugins[ti2].len() && !t.mixer.inserts[sl].bypass && t.mixer.inserts[sl].active {
+                        plugin_process(mut plugins[ti2][sl], mut mbuf, frames)
+                    }
+                    sl += 1
+                }
+                let i2: u64 = 0
+                while i2 < frames {
+                    let at = pos + i2.to_i64()
+                    let g = db_to_gain(volume_at(t, at))
+                    main[0][i2] = mbuf[0][i2] * g
+                    main[1][i2] = mbuf[1][i2] * g
+                    i2 += 1
+                }
             }
-            ti += 1
+            ti2 += 1
         }
-        // Interleave stereo.
+        // Interleave stereo; drop the mix latency at the head.
         let i: u64 = 0
         while i < frames {
             let l = main[0][i]
             let r = main[1][i]
-            out.push(l)
-            out.push(r)
-            let m = std.f32.max(std.f32.abs(l), std.f32.abs(r))
-            if m > peak {
-                peak = m
+            if skip_left > 0 {
+                skip_left -= 1
+            } else if written < total {
+                out.push(l)
+                out.push(r)
+                written += 1
+                let m = std.f32.max(std.f32.abs(l), std.f32.abs(r))
+                if m > peak {
+                    peak = m
+                }
             }
             i += 1
         }
