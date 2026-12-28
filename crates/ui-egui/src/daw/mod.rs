@@ -10,7 +10,8 @@ pub(crate) mod home;
 pub(crate) mod keyboard;
 mod live;
 mod mixer;
-mod showfile;
+pub(crate) mod showfile;
+pub(crate) mod sidebar;
 
 pub use chrome::{HEIGHT as CHROME_HEIGHT, STACKED_HEIGHT as CHROME_STACKED_HEIGHT};
 pub(crate) use keyboard::release_all as keyboard_release_all;
@@ -141,6 +142,9 @@ pub struct DawState {
     /// The show read from `show_path`; loaded on the first Live frame.
     #[serde(skip)]
     pub show: Option<Show>,
+    /// Sidebar state: `None` follows the screen (open on Home and Live, collapsed in Studio).
+    #[serde(default)]
+    pub sidebar_open: Option<bool>,
     /// Text of the Open Show path prompt, while it is open. Desktop hosts use a native picker
     /// instead, so this only appears where no picker is available.
     #[serde(skip)]
@@ -163,6 +167,7 @@ pub fn show(app: &mut SoundApp, ui: &mut egui::Ui) {
     } else if !live && app.live.staged.is_some() {
         app.unstake_live();
     }
+    sidebar::show(app, ui);
     match app.ui.daw.screen {
         Screen::Home => home::show(app, ui),
         Screen::Studio => studio(app, ui),
@@ -181,10 +186,9 @@ pub fn show(app: &mut SoundApp, ui: &mut egui::Ui) {
     }
 }
 
-/// The studio: the DAW bar, then the Edit or Mix window as before.
+/// The studio: the Edit or Mix window, with the session room left to it. Navigation and panel
+/// buttons live in the shared sidebar, so no second bar sits above the toolbar.
 fn studio(app: &mut SoundApp, ui: &mut egui::Ui) {
-    chrome::bar(app, ui);
-    keyboard::strip(app, ui);
     match if app.ui.mix_separate { MainWindow::Edit } else { app.ui.window } {
         MainWindow::Edit => edit_window::show(app, ui),
         MainWindow::Mix => mix_window::show(app, ui),

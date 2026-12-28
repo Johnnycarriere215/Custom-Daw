@@ -236,6 +236,7 @@ fn right_items(app: &mut SoundApp, ui: &mut Ui) {
 /// Draw the bar above the studio window, in the FL Studio tool-bar arrangement: the app mark and
 /// screen tabs at the left, edit keys beside them, and the main panel buttons (Playlist, Piano
 /// Roll, Channel Rack, Mixer, Browser) at the right.
+#[allow(dead_code)]
 pub fn bar(app: &mut SoundApp, ui: &mut Ui) {
     let t = Tokens::current();
     let with_effect = app.ui.daw.screen == Screen::Studio;

@@ -177,8 +177,27 @@ pub struct UiState {
     pub edit_header_w: f32,
     /// Width of one mixer strip when the mixer is not narrow (points).
     pub mix_strip_w: f32,
+    /// Width of the open sidebar (points).
+    #[serde(default = "default_sidebar_w")]
+    pub sidebar_w: f32,
+    /// Height of the on-screen MIDI keys (points).
+    #[serde(default = "default_keys_height")]
+    pub keys_height: f32,
+    /// Height of one drum pad in the MIDI Keyboard window (points).
+    #[serde(default = "default_pad_height")]
+    pub pad_height: f32,
     /// MIDI input ports switched off in Setup, by name (all others are used).
     pub midi_inputs_off: Vec<String>,
+}
+
+fn default_sidebar_w() -> f32 {
+    daw::sidebar::OPEN_W
+}
+fn default_keys_height() -> f32 {
+    190.0
+}
+fn default_pad_height() -> f32 {
+    64.0
 }
 
 impl Default for UiState {
@@ -252,6 +271,9 @@ impl Default for UiState {
             ui_scale: 1.0,
             edit_header_w: edit_window::HEADER_W,
             mix_strip_w: mix_window::STRIP_W_DEFAULT,
+            sidebar_w: default_sidebar_w(),
+            keys_height: default_keys_height(),
+            pad_height: default_pad_height(),
             midi_inputs_off: Vec::new(),
         }
     }

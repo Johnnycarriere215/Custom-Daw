@@ -20,10 +20,15 @@ impl SoundApp {
         }
         let replacing = matches!(id, "session.new" | "session.open" | "session.close" | "session.revert");
         let params = self.zoom_keeps_the_view(id, params);
+        // A guest's selection and clipboard live on this machine, not on the host. Capture them
+        // before the command runs (cut, paste and track paste change them) so the host runs the
+        // same edit against the same selection and clipboard material.
+        let guest_ctx = crate::collab_ui::guest_context(self, id);
         match self.engine.execute(id, &params) {
             Ok(v) => {
                 if !replacing {
-                    self.share_guest_command(id, &params);
+                    let shared = crate::collab_ui::attach_guest_context(&params, guest_ctx);
+                    self.share_guest_command(id, &shared);
                 }
                 if replacing {
                     // Note indices and gestures belong to the old session's clips (#443).
@@ -68,9 +73,11 @@ impl SoundApp {
     /// clip effect is seen by everyone. Other commands that keep the view local use
     /// [`Self::run`].
     pub fn execute_merged(&mut self, id: &str, params: &Value, key: &str) -> Result<Value, String> {
+        let guest_ctx = crate::collab_ui::guest_context(self, id);
         let result = self.engine.execute_merged(id, params, key).map_err(|e| e.to_string());
         if result.is_ok() {
-            self.share_guest_command(id, params);
+            let shared = crate::collab_ui::attach_guest_context(params, guest_ctx);
+            self.share_guest_command(id, &shared);
         }
         result
     }

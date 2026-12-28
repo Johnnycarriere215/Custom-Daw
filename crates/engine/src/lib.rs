@@ -108,7 +108,7 @@ pub struct TransportStatus {
 }
 
 /// Clipboard contents: per-track clip copies relative to the copied range start.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Clipboard {
     pub length: Samples,
     pub tracks: Vec<Vec<Clip>>,

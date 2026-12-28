@@ -87,7 +87,13 @@ fn win(ctx: &egui::Context, open: &mut bool, title: &str, size: egui::Vec2, body
     }
     // The title is translated for display, but the id keeps the English source so a language
     // switch does not move or resize the window.
-    egui::Window::new(crate::localization::text(title)).id(egui::Id::unique(title)).open(open).default_size(size).show(ctx, body);
+    egui::Window::new(crate::localization::text(title))
+        .id(egui::Id::unique(title))
+        .open(open)
+        .default_size(size)
+        .min_size(vec2(560.0, 220.0))
+        .resizable(true)
+        .show(ctx, body);
 }
 
 fn automation(app: &mut SoundApp, ctx: &egui::Context) {
@@ -284,9 +290,10 @@ fn midi_keyboard(app: &mut SoundApp, ctx: &egui::Context) {
     let mut open = app.ui.show_midi_keyboard;
     let was_id = egui::Id::unique("midi-keyboard-was-open");
     let was = ctx.data(|d| d.get_temp::<bool>(was_id)).unwrap_or(false);
-    // A kit's pads sit under the keys, so its window opens tall enough for both.
-    let height = if crate::daw::pads_active(app) { 400.0 } else { 250.0 };
-    win(ctx, &mut open, "MIDI Keyboard", vec2(780.0, height), |ui| crate::daw::keys_panel(app, ui));
+    // A kit's pads sit under the keys, so its window opens tall enough for both, and the keys and
+    // pads are as tall as the size sliders say.
+    let height = if crate::daw::pads_active(app) { app.ui.keys_height + app.ui.pad_height * 3.0 + 170.0 } else { app.ui.keys_height + 130.0 };
+    win(ctx, &mut open, "MIDI Keyboard", vec2(920.0, height.max(280.0)), |ui| crate::daw::keys_panel(app, ui));
     // Only on the frame it closes: a held note must not ring on, and an idle frame must not put
     // anything into the MIDI feed (that would overwrite the device monitor's last message).
     if was && !open {

@@ -178,6 +178,7 @@ fn host_save_resume_discard_and_chat_deletion() {
 
     // Ending without saving deletes the room and access, disconnects the guest, clears chat, and
     // keeps the host's music open.
+    // (The next test covers guest selection and clipboard edits.)
     host2.run("collab.chat", serde_json::json!({"text": "more chat"})).unwrap();
     host2.run("collab.leave", serde_json::json!({})).unwrap();
     host2.logic(&ctx);
@@ -198,4 +199,76 @@ fn host_save_resume_discard_and_chat_deletion() {
     assert!(host3.collab.host_code.is_empty());
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn guest_copy_paste_and_selection_edits_use_the_guest_selection_and_clipboard() {
+    use serde_json::json;
+    let ctx = egui::Context::default();
+    let mut host = SoundApp::new(soundcraft_engine::demo::demo_engine(), None, Services::default());
+    host.run("collab.host", json!({"name": "Alice"})).unwrap();
+    let code = wait("host code", Duration::from_secs(30), &ctx, &mut [&mut host], |apps| {
+        (!apps[0].collab.host_code.is_empty()).then(|| apps[0].collab.host_code.clone())
+    });
+    let mut guest = SoundApp::new(soundcraft_engine::Engine::default(), None, Services::default());
+    guest.run("collab.join", json!({"code": code, "name": "Bob"})).unwrap();
+    let host_tracks = host.engine.session().tracks.len();
+    wait("guest synced", Duration::from_secs(45), &ctx, &mut [&mut host, &mut guest], |apps| {
+        (apps[1].engine.session().tracks.len() == host_tracks && apps[0].collab.peers.iter().any(|p| p == "Bob")).then_some(())
+    });
+
+    // Host selects and copies Snare, so the host clipboard holds Snare material and the host
+    // selection is Snare, not what the guest is about to copy and paste.
+    let snare_clips = host.engine.session().track_by_name("Snare").expect("Snare").clips().len();
+    let snare_clip = host.engine.session().track_by_name("Snare").expect("Snare").clips()[0].clone();
+    host.run("edit.select", json!({"tracks": ["Snare"], "start": snare_clip.start, "end": snare_clip.end()})).unwrap();
+    host.run("edit.copy", json!({})).unwrap();
+
+    // Guest selects and copies a Kick clip, then moves the insertion point to empty space on Kick.
+    let kick_clip = guest.engine.session().track_by_name("Kick").expect("Kick").clips()[0].clone();
+    let at = guest.engine.session().track_by_name("Kick").expect("Kick").clips().iter().map(|c| c.end()).max().unwrap_or(0) + 48_000;
+    guest.run("edit.select", json!({"tracks": ["Kick"], "start": kick_clip.start, "end": kick_clip.end()})).unwrap();
+    guest.run("edit.copy", json!({})).unwrap();
+    guest.run("edit.select", json!({"tracks": ["Kick"], "start": at, "end": at})).unwrap();
+    wait("host receives guest selection", Duration::from_secs(20), &ctx, &mut [&mut host, &mut guest], |apps| {
+        let sel = apps[0].engine.session().edit.selection;
+        let tracks = &apps[0].engine.session().edit.selected_tracks;
+        (sel.start == at && sel.end == at && tracks.iter().any(|id| apps[0].engine.session().track(*id).is_some_and(|t| t.name == "Kick")))
+            .then_some(())
+    });
+    // Host now moves its own selection and clipboard use away from the guest's: selects Snare again.
+    host.run("edit.select", json!({"tracks": ["Snare"], "start": snare_clip.start, "end": snare_clip.end()})).unwrap();
+
+    guest.run("edit.paste", json!({})).unwrap();
+    let want_kick_len = kick_clip.end() - kick_clip.start;
+    let want_kick_clips = guest.engine.session().track_by_name("Kick").unwrap().clips().len();
+    wait("host sees guest paste on Kick", Duration::from_secs(20), &ctx, &mut [&mut host, &mut guest], |apps| {
+        let kick = apps[0].engine.session().track_by_name("Kick")?;
+        let clips = kick.clips();
+        let snare_count = apps[0].engine.session().track_by_name("Snare")?.clips().len();
+        (clips.len() == want_kick_clips && snare_count == snare_clips && clips.iter().any(|c| c.start == at && c.end() - c.start == want_kick_len))
+            .then_some(())
+    });
+
+    // Whole-track copy and paste: guest copies Kick while the host has Snare selected and copied.
+    guest.run("edit.select", json!({"tracks": ["Kick"], "start": 0, "end": 0})).unwrap();
+    wait("host sees guest track selection", Duration::from_secs(20), &ctx, &mut [&mut host, &mut guest], |apps| {
+        let s = apps[0].engine.session();
+        s.edit.selected_tracks.iter().any(|id| s.track(*id).is_some_and(|t| t.name == "Kick")).then_some(())
+    });
+    host.run("edit.select", json!({"tracks": ["Snare"], "start": snare_clip.start, "end": snare_clip.end()})).unwrap();
+    guest.run("track.copy", json!({})).unwrap();
+    guest.run("track.paste", json!({})).unwrap();
+    let want_tracks = guest.engine.session().tracks.len();
+    wait("host sees guest track paste", Duration::from_secs(20), &ctx, &mut [&mut host, &mut guest], |apps| {
+        let s = apps[0].engine.session();
+        (s.tracks.len() == want_tracks && s.tracks.iter().any(|t| t.name == "Kick copy") && !s.tracks.iter().any(|t| t.name == "Snare copy"))
+            .then_some(())
+    });
+
+    guest.run("collab.leave", json!({})).unwrap();
+    host.run("collab.leave", json!({})).unwrap();
+    for app in [&mut host, &mut guest] {
+        app.logic(&ctx);
+    }
 }

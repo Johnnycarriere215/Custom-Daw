@@ -26,13 +26,13 @@ const AMBER: Color32 = Color32::from_rgb(251, 191, 36);
 pub fn show(app: &mut SoundApp, ui: &mut Ui) {
     let t = Tokens::current();
     ui.painter().rect_filled(ui.available_rect_before_wrap(), 0.0, t.window_bg);
-    rail(app, ui);
-    sidebar(app, ui);
+    // The shared sidebar (daw::sidebar) carries the navigation, session summary and quick add.
     workspace(app, ui);
 }
 
-/// The narrow icon rail: the three screens, drawn as glyphs. Live mode draws the same rail, so
-/// moving between the two screens never moves the way out.
+/// The narrow icon rail: the three screens, drawn as glyphs. Kept for older callers; the shared
+/// sidebar now draws navigation on every screen.
+#[allow(dead_code)]
 pub(crate) fn rail(app: &mut SoundApp, ui: &mut Ui) {
     let t = Tokens::current();
     egui::Panel::left("daw_home_rail")
@@ -74,6 +74,7 @@ fn glyph_for(screen: Screen) -> Glyph {
 }
 
 /// The session sidebar: what is open, and the way back into the studio or the setlist.
+#[allow(dead_code)]
 fn sidebar(app: &mut SoundApp, ui: &mut Ui) {
     let t = Tokens::current();
     egui::Panel::left("daw_home_side")
@@ -119,7 +120,7 @@ fn sidebar(app: &mut SoundApp, ui: &mut Ui) {
 
 /// One-tap track creation, the way a browser DAW starts a project: pick what you are adding and
 /// the track is there, named and ready, with no dialog to fill in.
-fn quick_add(app: &mut SoundApp, ui: &mut Ui, width: f32) {
+pub(crate) fn quick_add(app: &mut SoundApp, ui: &mut Ui, width: f32) {
     let t = Tokens::current();
     ui.add_space(18.0);
     ui.label(RichText::new(text("Add a track")).font(bold(12.5)).color(t.text));

@@ -711,7 +711,7 @@ pub fn kit_pads(app: &SoundApp, id: TrackId) -> &'static [(u8, &'static str)] {
 
 /// What to call what the keys play: the kit or sound's name, or the instrument's short name for
 /// a track that was renamed or loaded with a hosted instrument.
-fn pick_label(app: &SoundApp) -> Option<String> {
+pub(crate) fn pick_label(app: &SoundApp) -> Option<String> {
     if let Some(kit) = current_kit(app) {
         return Some(kit.name.to_owned());
     }
@@ -876,6 +876,7 @@ fn apply_preset(app: &mut SoundApp, id: TrackId, plugin: &str, params: &[(&str, 
 
 /// The strip under the DAW bar. It only appears while a MIDI input is connected, so a laptop
 /// without one keeps the screen it had.
+#[allow(dead_code)]
 pub fn strip(app: &mut SoundApp, ui: &mut Ui) {
     let devices = devices(app);
     if devices.is_empty() {
@@ -918,7 +919,7 @@ pub fn strip(app: &mut SoundApp, ui: &mut Ui) {
 
 /// Everything the picker offers, shared by the strip and the keys window: the keyboard sounds,
 /// the kits for the pads, and the way out to hosted instruments and a sample of your own.
-fn pick_menu(app: &mut SoundApp, ui: &mut Ui) {
+pub(crate) fn pick_menu(app: &mut SoundApp, ui: &mut Ui) {
     ui.label(RichText::new(text("Keyboard sounds")).font(bold(12.0)));
     for sound in SOUNDS {
         if ui.button(sound.name).on_hover_text(sound.about).clicked() {
@@ -1012,7 +1013,8 @@ pub fn keys_panel(app: &mut SoundApp, ui: &mut Ui) {
         }
     });
     ui.add_space(6.0);
-    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width().max(520.0), 140.0), Sense::click_and_drag());
+    let keys_h = app.ui.keys_height.clamp(110.0, 360.0);
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width().max(520.0), keys_h), Sense::click_and_drag());
     let octave = ui.data(|d| d.get_temp::<i32>(egui::Id::unique("keys-octave"))).unwrap_or(4);
     let base = ((octave.clamp(0, 8) as u8) * 12 + 12).min(108);
     // White keys first, then the black keys over them, each with the note it plays.
@@ -1088,6 +1090,14 @@ pub fn keys_panel(app: &mut SoundApp, ui: &mut Ui) {
         pad_grid(app, ui, pads);
     }
     ui.label(RichText::new(text("Click keys to play. With a MIDI clip open, a click adds that note at the playhead.")).small().color(t.text_dim));
+    ui.add_space(4.0);
+    ui.horizontal(|ui| {
+        ui.add(egui::Slider::new(&mut app.ui.keys_height, 110.0..=360.0).show_value(true).text(text("Key height")));
+        if pads_active(app) {
+            ui.add_space(8.0);
+            ui.add(egui::Slider::new(&mut app.ui.pad_height, 42.0..=110.0).show_value(true).text(text("Pad height")));
+        }
+    });
 }
 
 /// The kit's pads, laid out like a controller's. Tapping one plays the note that controller pad
@@ -1098,12 +1108,13 @@ fn pad_grid(app: &mut SoundApp, ui: &mut Ui, pads: &[(u8, &'static str)]) {
     let held: Option<u8> = ui.data(|d| d.get_temp(held_id));
     let mut want = None;
     let width = ((ui.available_width() - 18.0) / 4.0).max(60.0);
+    let pad_h = app.ui.pad_height.clamp(42.0, 110.0);
     egui::Grid::new("kit-pads").spacing(vec2(6.0, 6.0)).show(ui, |ui| {
         for (i, (note, name)) in pads.iter().enumerate() {
             if i > 0 && i % 4 == 0 {
                 ui.end_row();
             }
-            let (rect, resp) = ui.allocate_exact_size(vec2(width, 50.0), Sense::click_and_drag());
+            let (rect, resp) = ui.allocate_exact_size(vec2(width, pad_h), Sense::click_and_drag());
             let lit = resp.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_down());
             if lit {
                 want = Some(*note);

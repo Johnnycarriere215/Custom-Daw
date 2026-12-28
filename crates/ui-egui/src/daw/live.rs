@@ -20,7 +20,6 @@ pub fn show(app: &mut SoundApp, ui: &mut Ui) {
     load_saved_show(app);
     let t = Tokens::current();
     ui.painter().rect_filled(ui.available_rect_before_wrap(), 0.0, t.window_bg);
-    chrome::bar(app, ui);
     header(app, ui);
     footer(app, ui);
     setlist(app, ui);

@@ -475,6 +475,88 @@ pub fn guest_command_allowed(id: &str) -> bool {
     ALLOWED.iter().any(|prefix| id.starts_with(prefix))
 }
 
+/// Reserved param key carrying a guest's selection and clipboard to the host.
+const GUEST_CONTEXT: &str = "__guest_context";
+
+/// Commands whose result depends on what the guest has selected (or copied).
+fn guest_needs_context(id: &str) -> bool {
+    ["edit.", "track.", "clip.", "midi.", "automation."].iter().any(|prefix| id.starts_with(prefix))
+}
+
+/// Snapshot of the guest's selection and, for a paste, the clipboard material it is pasting.
+/// `None` unless this app is a guest and `id` is a shared edit that depends on selection.
+pub(crate) fn guest_context(app: &SoundApp, id: &str) -> Option<Value> {
+    if app.collab.role != Some(CollabRole::Guest) || !should_share_from_guest(id) || !guest_needs_context(id) {
+        return None;
+    }
+    let s = app.engine.session();
+    let mut ctx = json!({
+        "selection": [s.edit.selection.start, s.edit.selection.end],
+        "tracks": s.edit.selected_tracks.iter().map(|t| t.0).collect::<Vec<_>>(),
+        "clips": s.edit.selected_clips.iter().map(|t| t.0).collect::<Vec<_>>(),
+        "sources": s.edit.selected_sources.iter().map(|t| t.0).collect::<Vec<_>>(),
+    });
+    if id.starts_with("edit.")
+        && id.contains("paste")
+        && let Ok(cb) = serde_json::to_value(&app.engine.clipboard)
+    {
+        ctx["clipboard"] = cb;
+    }
+    if id == "track.paste"
+        && let Ok(tc) = serde_json::to_value(&app.engine.track_clipboard)
+    {
+        ctx["track_clipboard"] = tc;
+    }
+    Some(ctx)
+}
+
+/// Add the guest context to the params sent to the host.
+pub(crate) fn attach_guest_context(params: &Value, ctx: Option<Value>) -> Value {
+    match (ctx, params) {
+        (Some(ctx), Value::Object(map)) => {
+            let mut out = map.clone();
+            out.insert(GUEST_CONTEXT.to_string(), ctx);
+            Value::Object(out)
+        }
+        _ => params.clone(),
+    }
+}
+
+/// Host: before running a guest's command, put this machine's selection and clipboard in the
+/// guest's state. The reserved key is removed before the command runs.
+fn apply_guest_context(app: &mut SoundApp, params: Value) -> Value {
+    let mut params = params;
+    let Some(ctx) = params.as_object_mut().and_then(|obj| obj.remove(GUEST_CONTEXT)) else {
+        return params;
+    };
+    let ids =
+        |key: &str| -> Vec<u64> { ctx.get(key).and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_u64).collect()).unwrap_or_default() };
+    let selection = ctx.get("selection").and_then(Value::as_array).filter(|a| a.len() == 2).and_then(|a| Some((a[0].as_i64()?, a[1].as_i64()?)));
+    let tracks: Vec<soundcraft_model::TrackId> = ids("tracks").into_iter().map(soundcraft_model::TrackId).collect();
+    let clips: Vec<soundcraft_model::ClipId> = ids("clips").into_iter().map(soundcraft_model::ClipId).collect();
+    let sources: Vec<soundcraft_model::SourceId> = ids("sources").into_iter().map(soundcraft_model::SourceId).collect();
+    {
+        let s = app.engine.session_mut();
+        if let Some((start, end)) = selection {
+            s.edit.selection = soundcraft_time::Range::new(start, end);
+        }
+        s.edit.selected_tracks = tracks.into_iter().filter(|id| s.track(*id).is_some()).collect();
+        s.edit.selected_clips = clips;
+        s.edit.selected_sources = sources;
+    }
+    if let Some(cb) = ctx.get("clipboard").cloned()
+        && let Ok(cb) = serde_json::from_value::<soundcraft_engine::Clipboard>(cb)
+    {
+        app.engine.clipboard = cb;
+    }
+    if let Some(tc) = ctx.get("track_clipboard").cloned()
+        && let Ok(tc) = serde_json::from_value::<Vec<soundcraft_model::Track>>(tc)
+    {
+        app.engine.track_clipboard = tc;
+    }
+    params
+}
+
 fn should_share_from_guest(id: &str) -> bool {
     if matches!(id, "edit.undo" | "edit.redo" | "edit.restore_last_selection") {
         return false;
@@ -583,7 +665,10 @@ pub fn tick(app: &mut SoundApp, ctx: &egui::Context) {
             Event::Command { peer, id, params } => {
                 if role == Some(CollabRole::Host) {
                     if guest_command_allowed(&id) {
-                        let _ = app.run(&id, params);
+                        let params = apply_guest_context(app, params);
+                        if let Err(e) = app.run(&id, params) {
+                            log::warn!("collab: guest {peer} command `{id}` failed: {e}");
+                        }
                     } else {
                         log::warn!("collab: refused guest {peer} command `{id}`");
                     }

@@ -23,6 +23,7 @@ pub fn show(app: &mut SoundApp, ui: &mut Ui) {
     let t = Tokens::current();
     let full = ui.max_rect();
     crate::tutorial::mark(ui.ctx(), "toolbar", full);
+    crate::tutorial::mark(ui.ctx(), "top_bar", full);
     ui.painter().rect_filled(full, 0.0, t.toolbar_bg);
     ui.add_space(8.0);
     egui::ScrollArea::horizontal()
@@ -191,6 +192,7 @@ fn save_button(app: &mut SoundApp, ui: &mut Ui) {
         }
         let resp = child.add(button).on_hover_text(text);
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, crate::localization::text("Save Session")));
+        crate::tutorial::mark(ui.ctx(), "btn_save", resp.rect);
         if resp.clicked() && !crate::menus::invoke_shortcut_dialog(app, "session.save") {
             let _ = app.run("session.save", json!({}));
         }

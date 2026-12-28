@@ -42,7 +42,7 @@ impl Rig {
         self.shapes
             .iter()
             .find_map(|c| match &c.shape {
-                Shape::Text(t) if t.galley.text() == name && t.pos.x < 150.0 => {
+                Shape::Text(t) if t.galley.text() == name && t.pos.x < 220.0 => {
                     Some(pos2(t.pos.x + 20.0, t.galley.rect.translate(t.pos.to_vec2()).center().y))
                 }
                 _ => None,
@@ -54,7 +54,7 @@ impl Rig {
         self.shapes
             .iter()
             .find_map(|c| match &c.shape {
-                Shape::Text(t) if t.galley.text() == name && t.pos.x < 150.0 => Some(t.pos.x),
+                Shape::Text(t) if t.galley.text() == name && t.pos.x < 220.0 => Some(t.pos.x),
                 _ => None,
             })
             .expect("text not in the Tracks list")

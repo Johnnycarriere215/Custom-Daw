@@ -163,6 +163,11 @@ fn layout_menu(app: &mut SoundApp, ui: &mut Ui) {
             .step_by(1.0)
             .text(crate::localization::text("Mixer strip width")),
     );
+    ui.add(
+        egui::Slider::new(&mut app.ui.sidebar_w, crate::daw::sidebar::MIN_OPEN_W..=crate::daw::sidebar::MAX_OPEN_W)
+            .step_by(1.0)
+            .text(crate::localization::text("Sidebar width")),
+    );
     ui.separator();
     if ui.button(crate::localization::text("Reset Panel Layout")).clicked() {
         let _ = app.run("ui.dock.reset", json!({}));

@@ -51,7 +51,6 @@ enum Act {
 pub fn show(app: &mut SoundApp, ui: &mut Ui) {
     let t = Tokens::current();
     ui.painter().rect_filled(ui.available_rect_before_wrap(), 0.0, t.window_bg);
-    crate::daw::home::rail(app, ui);
     songs(app, ui);
     let mut act = None;
     let t = Tokens::current();
