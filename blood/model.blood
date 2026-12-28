@@ -1,0 +1,592 @@
+namespace soundcraft_blood
+
+// SoundCraft session model, read from the same .scraft JSON as the Rust app.
+// Loading keeps the raw JSON text so a save can rewrite it without losing fields
+// that the renderer does not use yet.
+
+pub const MIN_DB: f32 = -144.0
+
+pub fn db_to_gain(db: f32) -> f32 {
+    if std.f32.is_nan(db) || db <= MIN_DB {
+        0.0
+    } else {
+        let capped = std.f32.min(db, 200.0)
+        std.f32.pow(10.0, capped / 20.0)
+    }
+}
+
+@derive(Copy, Eq)
+pub enum FadeShape { Linear, EqualPower, SCurve, Exponential, Logarithmic }
+
+@derive(Copy)
+pub struct Fade {
+    pub len: i64
+    pub shape: FadeShape
+    pub curvature: f32
+}
+
+pub fn fade_gain(f: Fade, t: f32) -> f32 {
+    let tt = if std.f32.is_nan(t) { 0.0 } else { std.f32.clamp(t, 0.0, 1.0) }
+    let base = match f.shape {
+        FadeShape.Linear => tt
+        FadeShape.EqualPower => std.f32.sin(tt * std.f32.HALF_PI)
+        FadeShape.SCurve => 0.5 - 0.5 * std.f32.cos(tt * std.f32.PI)
+        FadeShape.Exponential => tt * tt * tt
+        FadeShape.Logarithmic => 1.0 - (1.0 - tt) * (1.0 - tt) * (1.0 - tt)
+    }
+    if f.curvature == 0.0 || base <= 0.0 || base >= 1.0 {
+        return base
+    }
+    let k = std.f32.clamp(f.curvature, -1.0, 1.0)
+    let weighted = base * std.f32.pow(2.0, k * 4.0)
+    weighted / (weighted + 1.0 - base)
+}
+
+@derive(Copy, Eq)
+pub enum RouteKind { Main, Bus, NoneRoute, Other }
+
+@derive(Copy)
+pub struct Route {
+    pub kind: RouteKind
+    pub bus: u64
+}
+
+@derive(Copy)
+pub struct GainPoint {
+    pub at: i64
+    pub db: f32
+}
+
+pub struct Clip {
+    pub id: u64
+    pub name: str
+    pub start: i64
+    pub length: i64
+    pub is_audio: bool
+    pub source: u64
+    pub offset: i64
+    pub gain_db: f32
+    pub gain_env: Vec<GainPoint>
+    pub fade_in: Fade
+    pub fade_out: Fade
+    pub muted: bool
+    pub stretch: f64
+}
+
+pub struct Insert {
+    pub plugin: str
+    pub bypass: bool
+    pub active: bool
+}
+
+pub struct Send {
+    pub target: Route
+    pub level_db: f32
+    pub pan: f32
+    pub mute: bool
+    pub pre_fader: bool
+}
+
+@derive(Copy)
+pub struct AutoPoint {
+    pub at: i64
+    pub value: f32
+}
+
+pub struct AutoLane {
+    pub param: str
+    pub points: Vec<AutoPoint>
+    pub enabled: bool
+}
+
+pub struct Mixer {
+    pub volume_db: f32
+    pub pan: Vec<f64>
+    pub mute: bool
+    pub solo: bool
+    pub solo_safe: bool
+    pub phase_invert: bool
+    pub trim_db: f32
+    pub inserts: Vec<Insert>
+    pub sends: Vec<Send>
+    pub input: Route
+    pub output: Route
+    pub automation_mode: str
+}
+
+pub struct Track {
+    pub id: u64
+    pub name: str
+    pub kind: str
+    pub format: str
+    pub inactive: bool
+    pub hidden: bool
+    pub mixer: Mixer
+    pub clips: Vec<Clip>
+    pub automation: Vec<AutoLane>
+}
+
+pub struct Source {
+    pub id: u64
+    pub name: str
+    pub path: str
+    pub channels: u64
+    pub frames: u64
+    pub sample_rate: u64
+}
+
+pub struct Bus {
+    pub id: u64
+    pub name: str
+    pub format: str
+}
+
+pub struct Marker {
+    pub name: str
+    pub start: i64
+    pub end: i64
+}
+
+pub struct Session {
+    pub name: str
+    pub sample_rate: u64
+    pub bit_depth: str
+    pub frame_rate: str
+    pub folder: str
+    pub raw: str
+    pub tracks: Vec<Track>
+    pub sources: Vec<Source>
+    pub busses: Vec<Bus>
+    pub markers: Vec<Marker>
+}
+
+fn default_fade() -> Fade {
+    Fade { len: 0, shape: FadeShape.EqualPower, curvature: 0.0 }
+}
+
+fn parse_shape(s: str) -> FadeShape {
+    match s {
+        "Linear" => FadeShape.Linear
+        "SCurve" => FadeShape.SCurve
+        "Exponential" => FadeShape.Exponential
+        "Logarithmic" => FadeShape.Logarithmic
+        _ => FadeShape.EqualPower
+    }
+}
+
+fn parse_fade(c: std.json.Cursor) -> Fade fails { std.json.Bad } {
+    let len = c.i64_or("len", 0)?
+    let shape = parse_shape(c.str_or("shape", "EqualPower")?)
+    let curv = c.f64_or("curvature", 0.0)?.to_f32()
+    Fade { len, shape, curvature: curv }
+}
+
+fn parse_route_opt(c: Option<std.json.Cursor>, default: Route) -> Route fails { std.json.Bad } {
+    let oc = match c {
+        .Some(x) => x
+        .None => return default
+    }
+    match oc.kind()? {
+        std.json.Kind.Str => {
+            let s = oc.as_str()?
+            match s {
+                "Main" => Route { kind: RouteKind.Main, bus: 0 }
+                "None" => Route { kind: RouteKind.NoneRoute, bus: 0 }
+                _ => Route { kind: RouteKind.Other, bus: 0 }
+            }
+        }
+        std.json.Kind.Object => {
+            let b = oc.opt_field("Bus")?
+            match b {
+                .Some(bc) => Route { kind: RouteKind.Bus, bus: bc.as_u64()? }
+                .None => Route { kind: RouteKind.Other, bus: 0 }
+            }
+        }
+        _ => default
+    }
+}
+
+fn parse_clip(c: std.json.Cursor) -> Clip fails { std.json.Bad } {
+    let id = c.u64_or("id", 0)?
+    let name = c.str_or("name", "")?
+    let start = c.i64_or("start", 0)?
+    let length = c.i64_or("length", 0)?
+    let content = c.opt_field("content")?
+    let is_audio = false
+    let source: u64 = 0
+    let offset: i64 = 0
+    match content {
+        .Some(cc) => {
+            let a = cc.opt_field("Audio")?
+            if a is .Some(ac) {
+                is_audio = true
+                source = ac.u64_or("source", 0)?
+                offset = ac.i64_or("offset", 0)?
+            }
+        }
+        .None => ()
+    }
+    let gain_db = c.f64_or("gain_db", 0.0)?.to_f32()
+    let env_arr = c.opt_field("gain_env")?
+    let gain_env: Vec<GainPoint> = Vec.new()
+    if env_arr is .Some(ea) {
+        let it = ea
+        while true {
+            let nx = it.next_elem()?
+            match nx {
+                .Some(pair) => {
+                    let at = pair.index(0)?.as_i64()?
+                    let db = pair.index(1)?.as_f64()?.to_f32()
+                    gain_env.push(GainPoint { at, db })
+                }
+                .None => break
+            }
+        }
+    }
+    let fi = c.opt_field("fade_in")?
+    let fo = c.opt_field("fade_out")?
+    let fade_in = match fi {
+        .Some(f) => parse_fade(f)?
+        .None => default_fade()
+    }
+    let fade_out = match fo {
+        .Some(f) => parse_fade(f)?
+        .None => default_fade()
+    }
+    let muted = c.bool_or("muted", false)?
+    let stretch = c.f64_or("stretch", 1.0)?
+    Clip { id, name, start, length, is_audio, source, offset, gain_db, gain_env, fade_in, fade_out, muted, stretch }
+}
+
+fn parse_playlist_clips(c: std.json.Cursor, active: u64) -> Vec<Clip> fails { std.json.Bad } {
+    let clips: Vec<Clip> = Vec.new()
+    let pls = match c.opt_field("playlists")? {
+        .Some(p) => p
+        .None => return clips
+    }
+    let idx: u64 = 0
+    while true {
+        let nx = pls.next_elem()?
+        if nx is .Some(pl) {
+            if idx == active {
+                let cl = match pl.opt_field("clips")? {
+                    .Some(x) => x
+                    .None => return clips
+                }
+                while true {
+                    let cn = cl.next_elem()?
+                    if cn is .Some(cc) {
+                        clips.push(parse_clip(cc)?)
+                    } else {
+                        break
+                    }
+                }
+                return clips
+            }
+            idx += 1
+        } else {
+            break
+        }
+    }
+    clips
+}
+
+fn parse_insert(c: std.json.Cursor) -> Insert fails { std.json.Bad } {
+    Insert { plugin: c.str_or("plugin", "")?, bypass: c.bool_or("bypass", false)?, active: c.bool_or("active", true)? }
+}
+
+fn parse_send(c: std.json.Cursor) -> Send fails { std.json.Bad } {
+    let target = parse_route_opt(c.opt_field("target")?, Route { kind: RouteKind.Other, bus: 0 })?
+    Send {
+        target,
+        level_db: c.f64_or("level_db", 0.0)?.to_f32(),
+        pan: c.f64_or("pan", 0.0)?.to_f32(),
+        mute: c.bool_or("mute", false)?,
+        pre_fader: c.bool_or("pre_fader", false)?,
+    }
+}
+
+fn parse_mixer(c: std.json.Cursor) -> Mixer fails { std.json.Bad } {
+    let volume_db = c.f64_or("volume_db", 0.0)?.to_f32()
+    let pan_arr = c.opt_field("pan")?
+    let pan: Vec<f64> = Vec.new()
+    if pan_arr is .Some(pa) {
+        let it = pa
+        while true {
+            match it.next_elem()? {
+                .Some(x) => pan.push(x.as_f64()?),
+                .None => break
+            }
+        }
+    }
+    let inserts: Vec<Insert> = Vec.new()
+    let ins_arr = c.opt_field("inserts")?
+    if ins_arr is .Some(ia) {
+        let it = ia
+        while true {
+            match it.next_elem()? {
+                .Some(x) => {
+                    if x.kind()? != std.json.Kind.Null {
+                        inserts.push(parse_insert(x)?)
+                    }
+                }
+                .None => break
+            }
+        }
+    }
+    let sends: Vec<Send> = Vec.new()
+    let send_arr = c.opt_field("sends")?
+    if send_arr is .Some(sa) {
+        let it = sa
+        while true {
+            match it.next_elem()? {
+                .Some(x) => {
+                    if x.kind()? != std.json.Kind.Null {
+                        sends.push(parse_send(x)?)
+                    }
+                }
+                .None => break
+            }
+        }
+    }
+    let input = parse_route_opt(c.opt_field("input")?, Route { kind: RouteKind.NoneRoute, bus: 0 })?
+    let output = parse_route_opt(c.opt_field("output")?, Route { kind: RouteKind.Main, bus: 0 })?
+    Mixer {
+        volume_db,
+        pan,
+        mute: c.bool_or("mute", false)?,
+        solo: c.bool_or("solo", false)?,
+        solo_safe: c.bool_or("solo_safe", false)?,
+        phase_invert: c.bool_or("phase_invert", false)?,
+        trim_db: c.f64_or("trim_db", 0.0)?.to_f32(),
+        inserts,
+        sends,
+        input,
+        output,
+        automation_mode: c.str_or("automation_mode", "read")?,
+    }
+}
+
+fn parse_auto_lane(c: std.json.Cursor) -> AutoLane fails { std.json.Bad } {
+    let param = c.str_or("param", "")?
+    let enabled = c.bool_or("enabled", true)?
+    let points: Vec<AutoPoint> = Vec.new()
+    let parr = c.opt_field("points")?
+    if parr is .Some(pa) {
+        let it = pa
+        while true {
+            match it.next_elem()? {
+                .Some(p) => points.push(AutoPoint { at: p.i64_or("at", 0)?, value: p.f64_or("value", 0.0)?.to_f32() }),
+                .None => break
+            }
+        }
+    }
+    AutoLane { param, points, enabled }
+}
+
+fn parse_track(c: std.json.Cursor) -> Track fails { std.json.Bad } {
+    let id = c.u64_or("id", 0)?
+    let name = c.str_or("name", "")?
+    let kind = c.str_or("kind", "Audio")?
+    let format = c.str_or("format", "Stereo")?
+    let inactive = c.bool_or("inactive", false)?
+    let hidden = c.bool_or("hidden", false)?
+    let mixer = match c.opt_field("mixer")? {
+        .Some(m) => parse_mixer(m)?
+        .None => Mixer {
+            volume_db: 0.0,
+            pan: Vec.new(),
+            mute: false,
+            solo: false,
+            solo_safe: false,
+            phase_invert: false,
+            trim_db: 0.0,
+            inserts: Vec.new(),
+            sends: Vec.new(),
+            input: Route { kind: RouteKind.NoneRoute, bus: 0 },
+            output: Route { kind: RouteKind.Main, bus: 0 },
+            automation_mode: "read",
+        }
+    }
+    let active = c.u64_or("active_playlist", 0)?
+    let clips = parse_playlist_clips(c, active)?
+    let automation: Vec<AutoLane> = Vec.new()
+    let auto_arr = c.opt_field("automation")?
+    if auto_arr is .Some(aa) {
+        let it = aa
+        while true {
+            match it.next_elem()? {
+                .Some(l) => automation.push(parse_auto_lane(l)?),
+                .None => break
+            }
+        }
+    }
+    Track { id, name, kind, format, inactive, hidden, mixer, clips, automation }
+}
+
+fn parse_source(c: std.json.Cursor) -> Source fails { std.json.Bad } {
+    Source {
+        id: c.u64_or("id", 0)?,
+        name: c.str_or("name", "")?,
+        path: c.str_or("path", "")?,
+        channels: c.u64_or("channels", 1)?,
+        frames: c.u64_or("frames", 0)?,
+        sample_rate: c.u64_or("sample_rate", 48000)?,
+    }
+}
+
+fn parse_bus(c: std.json.Cursor) -> Bus fails { std.json.Bad } {
+    Bus { id: c.u64_or("id", 0)?, name: c.str_or("name", "")?, format: c.str_or("format", "Stereo")? }
+}
+
+fn parse_marker(c: std.json.Cursor) -> Marker fails { std.json.Bad } {
+    Marker { name: c.str_or("name", "")?, start: c.i64_or("start", 0)?, end: c.i64_or("end", 0)? }
+}
+
+pub fn parse_session(text: str, folder: str) -> Session fails { std.json.Bad } {
+    let c = std.json.Cursor.new(std.bytes.of_str(text).view_of())
+    let name = c.str_or("name", "Untitled")?
+    let sample_rate = c.u64_or("sample_rate", 48000)?
+    let bit_depth = c.str_or("bit_depth", "Int24")?
+    let frame_rate = c.str_or("frame_rate", "Fps30")?
+    let tracks: Vec<Track> = Vec.new()
+    let tarr = c.opt_field("tracks")?
+    if tarr is .Some(ta) {
+        let it = ta
+        while true {
+            match it.next_elem()? {
+                .Some(t) => tracks.push(parse_track(t)?),
+                .None => break
+            }
+        }
+    }
+    let sources: Vec<Source> = Vec.new()
+    let sarr = c.opt_field("sources")?
+    if sarr is .Some(sa) {
+        let it = sa
+        while true {
+            match it.next_elem()? {
+                .Some(s) => sources.push(parse_source(s)?),
+                .None => break
+            }
+        }
+    }
+    let busses: Vec<Bus> = Vec.new()
+    let barr = c.opt_field("busses")?
+    if barr is .Some(ba) {
+        let it = ba
+        while true {
+            match it.next_elem()? {
+                .Some(b) => busses.push(parse_bus(b)?),
+                .None => break
+            }
+        }
+    }
+    let markers: Vec<Marker> = Vec.new()
+    let marr = c.opt_field("markers")?
+    if marr is .Some(ma) {
+        let it = ma
+        while true {
+            match it.next_elem()? {
+                .Some(m) => markers.push(parse_marker(m)?),
+                .None => break
+            }
+        }
+    }
+    Session { name, sample_rate, bit_depth, frame_rate, folder: folder.clone(), raw: text.clone(), tracks, sources, busses, markers }
+}
+
+pub fn lane_value(lane: AutoLane, at: i64, default: f32) -> f32 {
+    if lane.points.len() == 0 {
+        return default
+    }
+    let first = lane.points[0]
+    if at <= first.at {
+        return first.value
+    }
+    let i: u64 = 0
+    while i + 1 < lane.points.len() {
+        let a = lane.points[i]
+        let b = lane.points[i + 1]
+        if at <= b.at {
+            if b.at <= a.at {
+                return a.value
+            }
+            let span = (b.at - a.at).to_f64()
+            let off = (at - a.at).to_f64()
+            let av = a.value.to_f64()
+            let bv = b.value.to_f64()
+            return (av + (bv - av) * (off / span)).to_f32()
+        }
+        i += 1
+    }
+    lane.points[lane.points.len() - 1].value
+}
+
+fn automation_reads(t: Track) -> bool {
+    t.mixer.automation_mode != "off" && t.mixer.automation_mode != "Off"
+}
+
+pub fn volume_at(t: Track, at: i64) -> f32 {
+    if automation_reads(t) && t.mixer.automation_mode != "write" && t.mixer.automation_mode != "Write" {
+        for l in t.automation {
+            if l.enabled && l.param == "Volume" && l.points.len() > 0 {
+                return lane_value(l, at, t.mixer.volume_db)
+            }
+        }
+    }
+    t.mixer.volume_db
+}
+
+pub fn pan_channel(t: Track, idx: u64) -> f32 {
+    let fallback: f64 = if idx == 0 { 0.0 } else { 1.0 }
+    if idx < t.mixer.pan.len() {
+        t.mixer.pan[idx].to_f32()
+    } else {
+        fallback.to_f32()
+    }
+}
+
+pub fn track_channels(t: Track) -> u64 {
+    match t.kind {
+        "Audio" | "Aux" | "Folder" => {
+            if t.format == "Mono" { 1 } else { 2 }
+        }
+        _ => 2
+    }
+}
+
+pub fn format_channels(format: str) -> u64 {
+    if format == "Mono" { 1 } else { 2 }
+}
+
+pub fn track_clip_end(t: Track) -> i64 {
+    let end: i64 = 0
+    for c in t.clips {
+        let e = c.start + c.length
+        if e > end {
+            end = e
+        }
+    }
+    end
+}
+
+pub fn session_length(s: Session) -> i64 {
+    let end: i64 = 0
+    for t in s.tracks {
+        let e = track_clip_end(t)
+        if e > end {
+            end = e
+        }
+    }
+    end
+}
+
+test "fade shapes and db" {
+    let f = Fade { len: 100, shape: FadeShape.Linear, curvature: 0.0 }
+    assert fade_gain(f, 0.0) == 0.0
+    assert std.f32.abs(fade_gain(f, 0.5) - 0.5) < 0.0001
+    assert std.f32.abs(fade_gain(f, 1.0) - 1.0) < 0.0001
+    assert db_to_gain(-144.0) == 0.0
+    assert std.f32.abs(db_to_gain(0.0) - 1.0) < 0.0001
+}

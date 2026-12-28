@@ -1,0 +1,263 @@
+namespace soundcraft_blood
+
+// RIFF/WAVE PCM and float reader/writer (mono or stereo).
+
+pub struct WavData {
+    pub channels: u64
+    pub sample_rate: u64
+    pub frames: u64
+    pub samples: Vec<f32>
+}
+
+fn u16le(d: [u8], at: u64) -> u16 {
+    d[at].to_u16() | (d[at + 1].to_u16() << 8)
+}
+
+fn u32le(d: [u8], at: u64) -> u32 {
+    d[at].to_u32() | (d[at + 1].to_u32() << 8) | (d[at + 2].to_u32() << 16) | (d[at + 3].to_u32() << 24)
+}
+
+fn tag_is(d: [u8], at: u64, a: u8, b: u8, c: u8, e: u8) -> bool {
+    d[at] == a && d[at + 1] == b && d[at + 2] == c && d[at + 3] == e
+}
+
+pub fn parse_wav(data: [u8]) -> WavData fails { std.Malformed } {
+    if data.len() < 12 || !tag_is(data, 0, 82, 73, 70, 70) || !tag_is(data, 8, 87, 65, 86, 69) {
+        fail std.Malformed { at: 0 }
+    }
+    let fmt_tag: u16 = 0
+    let channels: u16 = 0
+    let rate: u32 = 0
+    let bits: u16 = 0
+    let data_off: u64 = 0
+    let data_len: u64 = 0
+    let has_fmt = false
+    let len = data.len()
+    let pos: u64 = 12
+    while pos + 8 <= len {
+        let size = u32le(data, pos + 4).to_u64()
+        let body = pos + 8
+        if tag_is(data, pos, 102, 109, 116, 32) {
+            if size < 16 || body + size > len {
+                fail std.Malformed { at: pos }
+            }
+            fmt_tag = u16le(data, body)
+            channels = u16le(data, body + 2)
+            rate = u32le(data, body + 4)
+            bits = u16le(data, body + 14)
+            if fmt_tag == 0xFFFE && size >= 40 {
+                fmt_tag = u16le(data, body + 24)
+            }
+            has_fmt = true
+        } else if tag_is(data, pos, 100, 97, 116, 97) {
+            data_off = body
+            data_len = size
+            if data_off + data_len > len {
+                data_len = len - data_off
+            }
+        }
+        pos = body + size + (size & 1)
+    }
+    if !has_fmt || data_len == 0 || channels == 0 || rate == 0 {
+        fail std.Malformed { at: 0 }
+    }
+    if channels > 2 {
+        fail std.Malformed { at: 0 }
+    }
+    let bytes_per = (bits.to_u64() / 8)
+    if bytes_per == 0 {
+        fail std.Malformed { at: 0 }
+    }
+    if fmt_tag != 1 && fmt_tag != 3 {
+        fail std.Malformed { at: 0 }
+    }
+    let frame_bytes = bytes_per * channels.to_u64()
+    let frames = data_len / frame_bytes
+    let total = frames * channels.to_u64()
+    let out: Vec<f32> = Vec.with_capacity(total)
+    let i: u64 = 0
+    while i < total {
+        let at = data_off + i * bytes_per
+        let v: f32 = if fmt_tag == 3 && bits == 32 {
+            std.f32.from_bits(u32le(data, at))
+        } else if fmt_tag == 3 && bits == 64 {
+            std.f64.from_bits(u64le(data, at)).to_f32()
+        } else if fmt_tag == 1 && bits == 8 {
+            (data[at].to_f32() - 128.0) / 128.0
+        } else if fmt_tag == 1 && bits == 16 {
+            let raw = u16le(data, at)
+            let v64: f64 = if raw >= 32768 { (raw.to_f64() - 65536.0) / 32768.0 } else { raw.to_f64() / 32768.0 }
+            v64.to_f32()
+        } else if fmt_tag == 1 && bits == 24 {
+            let raw = data[at].to_u32() | (data[at + 1].to_u32() << 8) | (data[at + 2].to_u32() << 16)
+            let v64: f64 = if raw >= 8388608 { (raw.to_f64() - 16777216.0) / 8388608.0 } else { raw.to_f64() / 8388608.0 }
+            v64.to_f32()
+        } else if fmt_tag == 1 && bits == 32 {
+            let raw = u32le(data, at)
+            let v64: f64 = if raw >= 2147483648 { (raw.to_f64() - 4294967296.0) / 2147483648.0 } else { raw.to_f64() / 2147483648.0 }
+            v64.to_f32()
+        } else {
+            fail std.Malformed { at: at }
+        }
+        out.push(v)
+        i += 1
+    }
+    WavData { channels: channels.to_u64(), sample_rate: rate.to_u64(), frames, samples: out }
+}
+
+fn u64le(d: [u8], at: u64) -> u64 {
+    u32le(d, at).to_u64() | (u32le(d, at + 4).to_u64() << 32)
+}
+
+pub fn read_wav(path: str) -> WavData needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let data = std.sys.Fs.read(path)?
+    parse_wav(data)?
+}
+
+pub fn encode_wav_24(sample_rate: u64, channels: u64, samples: [f32]) -> Vec<u8> {
+    let ch = channels.to_u16()
+    let bps: u16 = 3
+    let block_align = ch * bps
+    let data_bytes = samples.len().to_u32() * 3
+    let out: Vec<u8> = Vec.with_capacity(44 + data_bytes.to_u64())
+    out.push(82)
+    out.push(73)
+    out.push(70)
+    out.push(70)
+    out.push_u32_le(36 + data_bytes)
+    out.push(87)
+    out.push(65)
+    out.push(86)
+    out.push(69)
+    out.push(102)
+    out.push(109)
+    out.push(116)
+    out.push(32)
+    out.push_u32_le(16)
+    out.push_u16_le(1)
+    out.push_u16_le(ch)
+    out.push_u32_le(sample_rate.to_u32())
+    out.push_u32_le(sample_rate.to_u32() * block_align.to_u32())
+    out.push_u16_le(block_align)
+    out.push_u16_le(24)
+    out.push(100)
+    out.push(97)
+    out.push(116)
+    out.push(97)
+    out.push_u32_le(data_bytes)
+    for x in samples {
+        let v = if std.f32.is_nan(x) { 0.0 } else { std.f32.clamp(x, -1.0, 0.9999999) }
+        let scaled = std.f64.round(v.to_f64() * 8388608.0).to_i64()
+        let raw: u32 = if scaled < 0 { (scaled + 16777216).to_u32() } else { scaled.to_u32() }
+        out.push((raw & 0xFF).to_u8())
+        out.push(((raw >> 8) & 0xFF).to_u8())
+        out.push(((raw >> 16) & 0xFF).to_u8())
+    }
+    out
+}
+
+pub fn encode_wav_16(sample_rate: u64, channels: u64, samples: [f32]) -> Vec<u8> {
+    let ch = channels.to_u16()
+    let bps: u16 = 2
+    let block_align = ch * bps
+    let data_bytes = samples.len().to_u32() * 2
+    let out: Vec<u8> = Vec.with_capacity(44 + data_bytes.to_u64())
+    out.push(82)
+    out.push(73)
+    out.push(70)
+    out.push(70)
+    out.push_u32_le(36 + data_bytes)
+    out.push(87)
+    out.push(65)
+    out.push(86)
+    out.push(69)
+    out.push(102)
+    out.push(109)
+    out.push(116)
+    out.push(32)
+    out.push_u32_le(16)
+    out.push_u16_le(1)
+    out.push_u16_le(ch)
+    out.push_u32_le(sample_rate.to_u32())
+    out.push_u32_le(sample_rate.to_u32() * block_align.to_u32())
+    out.push_u16_le(block_align)
+    out.push_u16_le(16)
+    out.push(100)
+    out.push(97)
+    out.push(116)
+    out.push(97)
+    out.push_u32_le(data_bytes)
+    for x in samples {
+        let v = if std.f32.is_nan(x) { 0.0 } else { std.f32.clamp(x, -1.0, 0.9999999) }
+        let scaled = std.f64.round(v.to_f64() * 32768.0).to_i64()
+        let raw: u32 = if scaled < 0 { (scaled + 65536).to_u32() } else { scaled.to_u32() }
+        out.push((raw & 0xFF).to_u8())
+        out.push(((raw >> 8) & 0xFF).to_u8())
+    }
+    out
+}
+
+pub fn encode_wav_f32(sample_rate: u64, channels: u64, samples: [f32]) -> Vec<u8> {
+    let ch = channels.to_u16()
+    let bps: u16 = 4
+    let block_align = ch * bps
+    let data_bytes = samples.len().to_u32() * 4
+    let out: Vec<u8> = Vec.with_capacity(44 + data_bytes.to_u64())
+    out.push(82)
+    out.push(73)
+    out.push(70)
+    out.push(70)
+    out.push_u32_le(36 + data_bytes)
+    out.push(87)
+    out.push(65)
+    out.push(86)
+    out.push(69)
+    out.push(102)
+    out.push(109)
+    out.push(116)
+    out.push(32)
+    out.push_u32_le(16)
+    out.push_u16_le(3)
+    out.push_u16_le(ch)
+    out.push_u32_le(sample_rate.to_u32())
+    out.push_u32_le(sample_rate.to_u32() * block_align.to_u32())
+    out.push_u16_le(block_align)
+    out.push_u16_le(32)
+    out.push(100)
+    out.push(97)
+    out.push(116)
+    out.push(97)
+    out.push_u32_le(data_bytes)
+    for x in samples {
+        let bits = std.f32.to_bits(if std.f32.is_nan(x) { 0.0 } else { x })
+        out.push_u32_le(bits)
+    }
+    out
+}
+
+pub fn write_wav(path: str, sr: u64, channels: u64, bit_depth: str, samples: [f32]) -> bool needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let bytes = if bit_depth == "16" {
+        encode_wav_16(sr, channels, samples)
+    } else if bit_depth == "32f" {
+        encode_wav_f32(sr, channels, samples)
+    } else if bit_depth == "24" {
+        encode_wav_24(sr, channels, samples)
+    } else {
+        fail std.Malformed { at: 0 }
+    }
+    std.sys.Fs.write(path, bytes)?
+    true
+}
+
+test "wav round trip 24 bit stereo" {
+    let samples = [0.25f32, -0.5f32, 0.75f32, -1.0f32]
+    let bytes = encode_wav_24(48000, 2, samples)
+    let w = parse_wav(bytes)?
+    assert w.channels == 2
+    assert w.sample_rate == 48000
+    assert w.frames == 2
+    assert std.f32.abs(w.samples[0] - 0.25) < 0.0001
+    assert std.f32.abs(w.samples[1] + 0.5) < 0.0001
+    assert std.f32.abs(w.samples[2] - 0.75) < 0.0001
+    assert std.f32.abs(w.samples[3] + 1.0) < 0.0001
+}

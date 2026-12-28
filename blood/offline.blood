@@ -1,0 +1,556 @@
+namespace soundcraft_blood
+
+// Offline bounce of the audio path: clips, fades, clip gain, trim, phase,
+// fader and volume automation, mute/solo, sends, buses, aux returns and
+// master faders. Insert effects and instruments are not in this slice.
+
+pub struct LoadedSource {
+    pub id: u64
+    pub channels: u64
+    pub frames: u64
+    pub samples: Vec<f32>
+    pub missing: bool
+}
+
+pub struct RenderResult {
+    pub frames: u64
+    pub sample_rate: u64
+    pub channels: u64
+    pub samples: Vec<f32>
+    pub peak: f32
+}
+
+// law 0 = balance (PanLaw::Zero), law 3 = constant power -3 dB (Minus3)
+pub fn pan_gains(pan: f32, law: u64) -> (f32, f32) {
+    let p = if std.f32.is_nan(pan) { 0.0 } else { std.f32.clamp(pan, -1.0, 1.0) }
+    if law == 0 {
+        return (std.f32.min(1.0 - p, 1.0), std.f32.min(1.0 + p, 1.0))
+    }
+    let theta = (p + 1.0) * std.f32.HALF_PI * 0.5
+    let l0 = std.f32.max(std.f32.cos(theta), 0.0)
+    let r0 = std.f32.max(std.f32.sin(theta), 0.0)
+    let exp = -3.0 / -3.0103
+    let l = if p <= -1.0 { 1.0 } else { std.f32.pow(l0, exp) }
+    let r = if p >= 1.0 { 1.0 } else { std.f32.pow(r0, exp) }
+    (l, r)
+}
+
+pub fn gain_at_one(c: Clip, rel: i64) -> f32 {
+    let db = c.gain_db
+    if c.gain_env.len() > 0 {
+        let first = c.gain_env[0]
+        if rel <= first.at {
+            db += first.db
+        } else {
+            let last = c.gain_env[c.gain_env.len() - 1]
+            if rel >= last.at {
+                db += last.db
+            } else {
+                let i: u64 = 0
+                while i + 1 < c.gain_env.len() {
+                    let a = c.gain_env[i]
+                    let b = c.gain_env[i + 1]
+                    if rel <= b.at {
+                        if b.at <= a.at {
+                            db += a.db
+                        } else {
+                            let t = (rel - a.at).to_f64() / (b.at - a.at).to_f64()
+                            db += (a.db + (b.db - a.db) * t.to_f32())
+                        }
+                        break
+                    }
+                    i += 1
+                }
+            }
+        }
+    }
+    let g = db_to_gain(db)
+    if c.fade_in.len > 0 && rel < c.fade_in.len {
+        let t = rel.to_f32() / c.fade_in.len.to_f32()
+        g *= fade_gain(c.fade_in, t)
+    }
+    let from_end = c.length - rel
+    if c.fade_out.len > 0 && from_end <= c.fade_out.len {
+        let t = if c.fade_out.len > 0 { from_end.to_f32() / c.fade_out.len.to_f32() } else { 0.0 }
+        g *= fade_gain(c.fade_out, t)
+    }
+    g
+}
+
+fn try_load_wav(path: str) -> Option<WavData> needs { std.sys.Fs } {
+    let r = std.sys.Fs.read(path) catch { std.sys.IoError { .. } => return .None }
+    let w = parse_wav(r) catch { std.Malformed { .. } => return .None }
+    .Some(w)
+}
+
+fn load_sources(s: Session) -> Vec<LoadedSource> needs { std.sys.Fs } {
+    let out: Vec<LoadedSource> = Vec.new()
+    for src in s.sources {
+        let done = false
+        if !src.path.is_empty() {
+            let full = if src.path.starts_with("/") {
+                src.path.clone()
+            } else if s.folder.is_empty() {
+                src.path.clone()
+            } else {
+                std.path.join(s.folder.clone(), src.path.clone())
+            }
+            let f = try_load_wav(full)
+            if f is .Some(w) {
+                out.push(LoadedSource { id: src.id, channels: w.channels, frames: w.frames, samples: w.samples, missing: false })
+                done = true
+            }
+        }
+        if !done {
+            out.push(LoadedSource { id: src.id, channels: src.channels, frames: 0, samples: Vec.new(), missing: true })
+        }
+    }
+    out
+}
+
+fn source_index(sources: Vec<LoadedSource>, id: u64) -> Option<u64> {
+    let i: u64 = 0
+    while i < sources.len() {
+        if sources[i].id == id {
+            return .Some(i)
+        }
+        i += 1
+    }
+    .None
+}
+
+pub fn has_unsupported(s: Session) -> bool {
+    for t in s.tracks {
+        if t.inactive {
+            continue
+        }
+        for ins in t.mixer.inserts {
+            if !ins.bypass && ins.active {
+                return true
+            }
+        }
+        if t.kind == "Instrument" || t.kind == "Midi" {
+            return true
+        }
+    }
+    false
+}
+
+fn any_solo(s: Session) -> bool {
+    for t in s.tracks {
+        if !t.inactive && t.kind != "Vca" && t.mixer.solo {
+            return true
+        }
+    }
+    false
+}
+
+fn track_muted(s: Session, t: Track, any: bool) -> bool {
+    if t.mixer.mute {
+        return true
+    }
+    if !any || t.kind == "Vca" || t.mixer.solo_safe || t.mixer.solo {
+        return false
+    }
+    // Solo in place: an aux fed by a soloed track still plays.
+    if t.kind == "Aux" || t.kind == "Folder" {
+        if t.mixer.input.kind == RouteKind.Bus {
+            for other in s.tracks {
+                if other.mixer.solo && other.mixer.output.kind == RouteKind.Bus && other.mixer.output.bus == t.mixer.input.bus {
+                    return false
+                }
+                for snd in other.mixer.sends {
+                    if other.mixer.solo && snd.target.kind == RouteKind.Bus && snd.target.bus == t.mixer.input.bus {
+                        return false
+                    }
+                }
+            }
+        }
+    }
+    true
+}
+
+fn make_buffer(nch: u64, frames: u64) -> Vec<Vec<f32>> {
+    let b: Vec<Vec<f32>> = Vec.new()
+    let c: u64 = 0
+    while c < nch {
+        b.push(Vec.filled<f32>(frames, 0.0))
+        c += 1
+    }
+    b
+}
+
+fn render_clip_into(c: Clip, src: LoadedSource, pos: i64, frames: u64, mut buf: Vec<Vec<f32>>) {
+    if c.muted || !c.is_audio || src.missing || src.samples.len() == 0 {
+        return
+    }
+    let nch = buf.len()
+    let nsrc = src.channels
+    if nsrc == 0 {
+        return
+    }
+    let block_start = pos
+    let block_end = pos + frames.to_i64()
+    let cs = c.start
+    let ce = c.start + c.length
+    let is = std.num.max(block_start, cs)
+    let ie = std.num.min(block_end, ce)
+    if ie <= is {
+        return
+    }
+    let i0 = (is - pos).to_u64()
+    let i1 = (ie - pos).to_u64()
+    let stretch = if std.f64.is_finite(c.stretch) && c.stretch > 0.0 { c.stretch } else { 1.0 }
+    let step: u64 = 32
+    let ch: u64 = 0
+    while ch < nch {
+        let sc = ch % nsrc
+        let i = i0
+        while i < i1 {
+            let seg_end = std.num.min(i + step, i1)
+            let rel0 = pos + i.to_i64() - c.start
+            let seg_last = if seg_end > i { seg_end - 1 } else { i }
+            let rel1 = pos + seg_last.to_i64() - c.start
+            let g0 = gain_at_one(c, rel0)
+            let g1 = gain_at_one(c, std.num.min(rel1, c.length))
+            let n: f32 = if seg_end > i { ((seg_end - i - 1).to_f32()).max(1.0) } else { 1.0 }
+            let k = i
+            while k < seg_end {
+                let rel = pos + k.to_i64() - c.start
+                let v: f32 = 0.0
+                if std.f64.abs(stretch - 1.0) < 1e-9 {
+                    let sx = c.offset + rel
+                    if sx >= 0 {
+                        let idx = sx.to_u64() * nsrc + sc
+                        if idx < src.samples.len() {
+                            v = src.samples[idx]
+                        }
+                    }
+                } else {
+                    let f = c.offset.to_f64() + rel.to_f64() / stretch
+                    let x0 = std.f64.floor(f)
+                    let fr = (f - x0).to_f32()
+                    let a: f32 = 0.0
+                    let b: f32 = 0.0
+                    if x0 >= 0.0 {
+                        let ix = x0.to_u64() * nsrc + sc
+                        if ix < src.samples.len() {
+                            a = src.samples[ix]
+                        }
+                    }
+                    if x0 + 1.0 >= 0.0 {
+                        let ix = (x0 + 1.0).to_u64() * nsrc + sc
+                        if ix < src.samples.len() {
+                            b = src.samples[ix]
+                        }
+                    }
+                    v = a + (b - a) * fr
+                }
+                let t = (k - i).to_f32() / n
+                buf[ch][k] += v * (g0 + (g1 - g0) * t)
+                k += 1
+            }
+            i = seg_end
+        }
+        ch += 1
+    }
+}
+
+pub fn render_offline(s: Session, start: i64, end: i64) -> RenderResult needs { std.sys.Fs } {
+    let sources = load_sources(s)
+    let sr = s.sample_rate
+    let total_i64 = std.num.max(end - start, 0)
+    let total = total_i64.to_u64()
+    let out: Vec<f32> = Vec.with_capacity(total * 2)
+    let block_size: u64 = 1024
+    let pos = start
+    let remaining = total
+    let peak: f32 = 0.0
+    let any = any_solo(s)
+    let nb = s.busses.len()
+    while remaining > 0 {
+        let frames = std.num.min(block_size, remaining)
+        // Per-block bus accumulators.
+        let buses: Vec<Vec<Vec<f32>>> = Vec.new()
+        let bi: u64 = 0
+        while bi < nb {
+            let bch = format_channels(s.busses[bi].format.clone())
+            buses.push(make_buffer(bch, frames))
+            bi += 1
+        }
+        let main = make_buffer(2, frames)
+        // Independent tracks first, then aux/folder tracks in session order.
+        let pass: u64 = 0
+        while pass < 2 {
+            let ti: u64 = 0
+            while ti < s.tracks.len() {
+                let kind = s.tracks[ti].kind.clone()
+                let is_aux = kind == "Aux" || kind == "Folder"
+                let wanted = if pass == 0 { !is_aux && kind != "Master" && kind != "Vca" } else { is_aux }
+                if wanted && !s.tracks[ti].inactive {
+                    let t = s.tracks[ti]
+                    let nch = track_channels(t)
+                    let buf = make_buffer(nch, frames)
+                    if kind == "Audio" {
+                        for c in t.clips {
+                            if c.is_audio {
+                                let si = source_index(sources, c.source)
+                                if si is .Some(sidx) {
+                                    render_clip_into(c, sources[sidx], pos, frames, mut buf)
+                                }
+                            }
+                        }
+                    } else if is_aux && t.mixer.input.kind == RouteKind.Bus {
+                        let b = t.mixer.input.bus
+                        let bi2: u64 = 0
+                        while bi2 < nb {
+                            if s.busses[bi2].id == b {
+                                let bb = buses[bi2]
+                                let ns = bb.len()
+                                let nd = nch
+                                if ns == nd && format_channels(s.busses[bi2].format.clone()) == nd {
+                                    let c: u64 = 0
+                                    while c < ns {
+                                        let i: u64 = 0
+                                        while i < frames {
+                                            buf[c][i] = bb[c][i]
+                                            i += 1
+                                        }
+                                        c += 1
+                                    }
+                                } else if ns == 1 && nd == 2 {
+                                    let i: u64 = 0
+                                    while i < frames {
+                                        buf[0][i] = bb[0][i]
+                                        buf[1][i] = bb[0][i]
+                                        i += 1
+                                    }
+                                } else if ns >= 2 && nd == 2 {
+                                    let i: u64 = 0
+                                    while i < frames {
+                                        buf[0][i] = bb[0][i]
+                                        buf[1][i] = bb[1][i]
+                                        i += 1
+                                    }
+                                }
+                            }
+                            bi2 += 1
+                        }
+                    }
+                    // trim and phase
+                    let trim = db_to_gain(t.mixer.trim_db) * if t.mixer.phase_invert { -1.0 } else { 1.0 }
+                    if std.f32.abs(trim - 1.0) > std.f32.EPSILON {
+                        for ch in mut buf {
+                            let i: u64 = 0
+                            while i < frames {
+                                ch[i] *= trim
+                                i += 1
+                            }
+                        }
+                    }
+                    // pre-fader copy when any send needs it
+                    let need_pre = false
+                    for s0 in t.mixer.sends {
+                        if s0.pre_fader {
+                            need_pre = true
+                        }
+                    }
+                    let pre = if need_pre { make_buffer(nch, frames) } else { Vec.new() }
+                    if need_pre {
+                        let c: u64 = 0
+                        while c < nch {
+                            let i: u64 = 0
+                            while i < frames {
+                                pre[c][i] = buf[c][i]
+                                i += 1
+                            }
+                            c += 1
+                        }
+                    }
+                    let muted = track_muted(s, t, any)
+                    // fader with volume automation (cap +12 dB like a track fader)
+                    let i: u64 = 0
+                    while i < frames {
+                        let at = pos + i.to_i64()
+                        let db = if muted { MIN_DB } else { std.f32.min(volume_at(t, at), 12.0) }
+                        let g = db_to_gain(db)
+                        for ch in mut buf {
+                            ch[i] *= g
+                        }
+                        i += 1
+                    }
+                    // sends
+                    for snd in t.mixer.sends {
+                        if snd.mute || muted || snd.target.kind != RouteKind.Bus {
+                            continue
+                        }
+                        let g = db_to_gain(snd.level_db)
+                        if g <= 0.0 {
+                            continue
+                        }
+                        let src = if snd.pre_fader { pre } else { buf }
+                        let bi2: u64 = 0
+                        while bi2 < nb {
+                            if s.busses[bi2].id == snd.target.bus {
+                                let di = bi2
+                                let nd = buses[di].len()
+                                let ns = src.len()
+                                if ns == 1 {
+                                    let (l, r) = pan_gains(snd.pan, 3)
+                                    if nd == 1 {
+                                        let m = 0.5 * (l + r)
+                                        let k: u64 = 0
+                                        while k < frames {
+                                            buses[di][0][k] += src[0][k] * g * m
+                                            k += 1
+                                        }
+                                    } else if nd >= 2 {
+                                        let k: u64 = 0
+                                        while k < frames {
+                                            let v = src[0][k] * g
+                                            buses[di][0][k] += v * l
+                                            buses[di][1][k] += v * r
+                                            k += 1
+                                        }
+                                    }
+                                } else if nd >= 2 {
+                                    let k: u64 = 0
+                                    while k < frames {
+                                        buses[di][0][k] += src[0][k] * g
+                                        buses[di][1][k] += src[1][k] * g
+                                        k += 1
+                                    }
+                                } else if nd == 1 {
+                                    let k: u64 = 0
+                                    while k < frames {
+                                        buses[di][0][k] += 0.5 * (src[0][k] + src[1][k]) * g
+                                        k += 1
+                                    }
+                                }
+                            }
+                            bi2 += 1
+                        }
+                    }
+                    // main/bus output with pan
+                    if t.mixer.output.kind == RouteKind.Main {
+                        let ns = buf.len()
+                        if ns == 1 {
+                            let (l, r) = pan_gains(pan_channel(t, 0), 3)
+                            let k: u64 = 0
+                            while k < frames {
+                                let v = buf[0][k]
+                                main[0][k] += v * l
+                                main[1][k] += v * r
+                                k += 1
+                            }
+                        } else {
+                            let (al, ar) = pan_gains(pan_channel(t, 0), 0)
+                            let (bl, br) = pan_gains(pan_channel(t, 1), 0)
+                            let k: u64 = 0
+                            while k < frames {
+                                let a = buf[0][k]
+                                let b = if ns > 1 { buf[1][k] } else { 0.0 }
+                                main[0][k] += a * al + b * bl
+                                main[1][k] += a * ar + b * br
+                                k += 1
+                            }
+                        }
+                    } else if t.mixer.output.kind == RouteKind.Bus {
+                        let bi2: u64 = 0
+                        while bi2 < nb {
+                            if s.busses[bi2].id == t.mixer.output.bus {
+                                let di = bi2
+                                let nd = buses[di].len()
+                                let ns = buf.len()
+                                if nd >= 2 {
+                                    if ns == 1 {
+                                        let (l, r) = pan_gains(pan_channel(t, 0), 3)
+                                        let k: u64 = 0
+                                        while k < frames {
+                                            let v = buf[0][k]
+                                            buses[di][0][k] += v * l
+                                            buses[di][1][k] += v * r
+                                            k += 1
+                                        }
+                                    } else {
+                                        let (al, ar) = pan_gains(pan_channel(t, 0), 0)
+                                        let (bl, br) = pan_gains(pan_channel(t, 1), 0)
+                                        let k: u64 = 0
+                                        while k < frames {
+                                            let a = buf[0][k]
+                                            let b = buf[1][k]
+                                            buses[di][0][k] += a * al + b * bl
+                                            buses[di][1][k] += a * ar + b * br
+                                            k += 1
+                                        }
+                                    }
+                                } else if nd == 1 {
+                                    let k: u64 = 0
+                                    if ns == 1 {
+                                        let (l, r) = pan_gains(pan_channel(t, 0), 3)
+                                        let m = 0.5 * (l + r)
+                                        while k < frames {
+                                            buses[di][0][k] += buf[0][k] * m
+                                            k += 1
+                                        }
+                                    } else {
+                                        while k < frames {
+                                            buses[di][0][k] += 0.5 * (buf[0][k] + buf[1][k])
+                                            k += 1
+                                        }
+                                    }
+                                }
+                            }
+                            bi2 += 1
+                        }
+                    }
+                }
+                ti += 1
+            }
+            pass += 1
+        }
+        // Master faders.
+        let ti: u64 = 0
+        while ti < s.tracks.len() {
+            let t = s.tracks[ti]
+            if t.kind == "Master" && !t.inactive {
+                let i: u64 = 0
+                while i < frames {
+                    let at = pos + i.to_i64()
+                    let db = if t.mixer.mute { MIN_DB } else { volume_at(t, at) }
+                    let g = db_to_gain(db)
+                    main[0][i] *= g
+                    main[1][i] *= g
+                    i += 1
+                }
+            }
+            ti += 1
+        }
+        // Interleave stereo.
+        let i: u64 = 0
+        while i < frames {
+            let l = main[0][i]
+            let r = main[1][i]
+            out.push(l)
+            out.push(r)
+            let m = std.f32.max(std.f32.abs(l), std.f32.abs(r))
+            if m > peak {
+                peak = m
+            }
+            i += 1
+        }
+        pos += frames.to_i64()
+        remaining -= frames
+    }
+    RenderResult { frames: total, sample_rate: sr, channels: 2, samples: out, peak }
+}
+
+test "pan gains match the rust law" {
+    let (l, r) = pan_gains(0.0, 3)
+    assert std.f32.abs(l - 0.70710677) < 0.001
+    assert std.f32.abs(r - 0.70710677) < 0.001
+    let (l2, r2) = pan_gains(-1.0, 3)
+    assert l2 == 1.0 && r2 == 0.0
+    let (l3, r3) = pan_gains(0.0, 0)
+    assert l3 == 1.0 && r3 == 1.0
+}
