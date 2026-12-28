@@ -2602,6 +2602,7 @@ error_templates! {
     "Click keys to play. With a MIDI clip open, a click adds that note at the playhead." => "Clique nas teclas para tocar. Com um clipe MIDI aberto, o clique adiciona essa nota no cursor.",
     "Track header width" => "Largura do cabeçalho da faixa",
     "Mixer strip width" => "Largura da faixa do mixer",
+    "Sidebar width" => "Largura da barra lateral",
     "Copy Tracks" => "Copiar faixas",
     "Paste Tracks" => "Colar faixas",
     "Copy the selected tracks (Cmd+C)" => "Copia as faixas selecionadas (Cmd+C)",

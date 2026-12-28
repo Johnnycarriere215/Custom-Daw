@@ -21,13 +21,13 @@ finishes** ticked to start the app right away. To remove SoundCraft, use that Un
 run `uninstall.ps1` in the install folder). The installed copy updates itself through the Update
 button below.
 
-On Linux the main window is resizable and reflows when it is narrower: the top bar wraps onto two
-rows, so every button stays reachable. A Wayland session starts on native Wayland, where resizing
+On Linux the main window is resizable and the menus and Edit toolbar scroll when the window is
+narrower, so every button stays reachable. A Wayland session starts on native Wayland, where resizing
 and tiling work best and clicks stay under the pointer when the display uses fractional scaling;
 set `SOUNDCRAFT_WAYLAND=0` to force XWayland instead.
 
-**Updates.** The **Update** button in the top bar (or **DAW › Check for Updates…**) looks for a
-newer release on this project's GitHub releases page. When there is one, the window shows its
+**Updates.** The **Update** button in the sidebar (expand it with the arrow at the top) or
+**DAW › Check for Updates…** looks for a newer release on this project's GitHub releases page. When there is one, the window shows its
 version; press **Update and Restart** and the app downloads it, checks its checksum, installs it in
 place and starts again as the new version. Save or close your work first: the update restarts the
 app. On Windows it updates the setup `.exe` install, a portable `.zip` copy and an MSI install; on Linux it updates an
@@ -35,7 +35,10 @@ AppImage and a standalone copy such as `~/.local/bin/soundcraft`. If the app can
 folder, the window still shows the error or that a new version exists; install that one from the
 release page. The same action is the `app.checkForUpdates` command.
 
-The app reopens the screen you left it on; **Home** is one pill away in the top bar. Three screens sit behind those pills:
+The app reopens the screen you left it on. One shared **sidebar** switches screens and opens the
+Studio panels. It starts **collapsed** in Studio as a narrow icon rail, so the arrangement gets the
+room; click the arrow at the top to open it and drag its right edge to set its width. Home and
+Live open with the sidebar expanded, and you can collapse it there too. Three screens sit in it:
 
 | Screen | What it is for |
 |---|---|
@@ -47,7 +50,7 @@ The menu bar above everything holds the full command set (`File`, `Edit`, `Track
 `Event`, `AudioSuite`, `Options`, `Setup`, `Window`). Nothing in the friendly screens is the only
 way to do something: every button is also a menu item, a shortcut and a scriptable command.
 
-**Guided tutorial.** The **Tutorial** button (the `?` icon, right side of the DAW bar) opens a
+**Guided tutorial.** The **Tutorial** button (the `?` icon in the sidebar) opens a
 short guided tour. It dims the window, outlines the control each step talks about and shows a
 card with **Back**, **Next**, **Close** and **Skip tour**; the arrow keys also move between steps
 and `Esc` closes it. There is an **Open it** button on steps that open a screen, and the last
@@ -61,7 +64,7 @@ On **Home**:
 - **New Project** starts an empty session at 48 kHz, 24-bit, 120 BPM, 4/4.
 - **Open Project…** loads a session from disk.
 - **Import Audio…** brings audio or MIDI into the session already open.
-- **Add a track** on the left adds an Audio, Instrument, Drums or Voice track and jumps to Studio.
+- **Add a track** in the sidebar (expand it with the arrow if it is collapsed) adds an Audio, Instrument, Drums or Voice track and jumps to Studio.
 
 If you close with unsaved changes the app asks first. Autosave runs while you work, and after a
 crash the app offers to recover the last autosave on the next start.
@@ -74,22 +77,25 @@ in the folder the last session was saved to, rather than in your home folder.
 
 ## 3. Studio at a glance
 
-From the top down:
+From the top down and left to right:
 
-1. **DAW bar** — Home / Studio / Live, undo/redo, **Save Session**, **Add effect** for the
-   selected track, and on the right the FL Studio-style panel buttons: **Playlist**, **Piano
-   Roll**, **Keyboard**, **Channel Rack**, **Mixer**, **Browser**, **Collaborate** and **Tutorial** (the `?`
-   icon), then the session name with `*` when there are unsaved changes. Each button has its own
-   coloured icon, and the bar wraps onto two rows when the window is too narrow.
-2. **Keys strip** — appears only while a MIDI keyboard is connected (section 4).
-3. **Transport and counters** — play, stop, record, loop, metronome, tempo, meter, the main
-   counter, start/end/length and the edit-mode keys (Shuffle, Spot, Slip, Grid).
-4. **Track headers** and the **timeline**.
-5. **Clips** list on the right, and the **MIDI editor**, **Memory Locations** and **Undo History**
+1. **Sidebar** — the one shared navigation column. On every screen it switches **Home**, **Studio**
+   and **Live**. Expanded, it has the Studio panel buttons (**Playlist**, **Piano Roll**, **Channel
+   Rack**, **Mixer**, **Keyboard**, **Browser**, **Collaborate**, **Tutorial** and **Update**), the
+   **Add effect** list for the selected track, the MIDI sound picker and **Open keys and pads**. On
+   Studio it starts collapsed to an icon rail (the icons open the same panels); click the arrow at
+   the top to open it, drag its right edge to resize it, or set **Sidebar width** in the **Layout**
+   menu. Only the current screen and Studio panels are highlighted in it.
+2. **Edit toolbar** — edit modes and tools, zoom, transport, the main counter and
+   start/end/length, tempo, meter, grid and nudge, the output meter, undo/redo and **Save Session**
+   (lit while there are unsaved changes).
+3. **Track headers** and the **timeline**.
+4. **Clips** list on the right, and the **MIDI editor**, **Memory Locations** and **Undo History**
    tabs at the bottom. The **Layout** menu at the end of that bar hides or shows each of these
    parts, sets every track's height (**Micro** to **Large**, or **Fit all tracks** to fit the whole
-   list at once), scales the interface from 75 % to 200 % and resets the panel layout. The MIDI
-   editor can also be dragged down to a thin strip, or shut with **Window › MIDI Editor**.
+   list at once), scales the interface from 75 % to 200 %, sets the track header width, mixer strip
+   width and sidebar width, and resets the panel layout. The MIDI editor can also be dragged down
+   to a thin strip, or shut with **Window › MIDI Editor**.
 
 ### Track headers
 
@@ -114,9 +120,11 @@ can click for a fader.
 This is the shortest path from "keyboard on the desk" to "sound coming out":
 
 1. Plug the keyboard in over USB and switch it on.
-2. A **MIDI keyboard** strip appears under the DAW bar, naming the device. SoundCraft opens every
-   MIDI input it finds and rescans every two seconds, so there is nothing to configure.
-3. Click the picker and choose a keyboard sound: Soft Piano, Bright Piano, E-Piano, Clav, Drawbar
+2. SoundCraft opens every MIDI input it finds and rescans every two seconds, so there is nothing
+   to configure. The connected devices are listed in the **MIDI sound** section of the sidebar when
+   it is expanded.
+3. Click the **MIDI sound** picker in the sidebar (expand the sidebar with the arrow at the top if
+   Studio is collapsed) and choose a keyboard sound: Soft Piano, Bright Piano, E-Piano, Clav, Drawbar
    Organ, Music Box, Warm Pad, Synth Brass, Butter Strings, Butter Strings Wide, Analog Strings,
    Glass Keys, Warm Bass or Pluck Synth.
 4. The app makes an instrument track named after the sound (or reuses the instrument track you
@@ -124,10 +132,10 @@ This is the shortest path from "keyboard on the desk" to "sound coming out":
    Keyboard** window.
 5. Play. Your keyboard is heard through the track, and the on-screen keys play too: click and hold
    a key, and use **− / +** for the octave.
-6. Change sound from the keyboard itself: the window's **Sound** row has **◀ ▶** to step through
-   every sound and then every kit, wrapping round, and clicking the name opens the full list. The
-   strip under the DAW bar has the same pair beside the picker, so the sound changes with one
-   click and no menu.
+6. Change sound from the keyboard itself: the MIDI Keyboard window's **Sound** row has **◀ ▶** to
+   step through every sound and then every kit, wrapping round, and clicking the name opens the full
+   list. The sidebar's **MIDI sound** picker opens the same list, and **Open keys and pads** opens
+   the window.
 7. **Edit sound** on that row opens the sound's own controls — tone, cutoff, envelope, tuning for a
    synth; kick, snare and hat settings or the **Kit** choice for drums — in a floating window. It
    stays open beside the keys, so you can play while you turn knobs, and every change is one undo
@@ -143,6 +151,11 @@ or hit the pads on your controller: they send the usual drum notes (kick on the 
 closed hat, open hat, then the toms, crash and ride), so nothing needs mapping. Because the kit
 goes on its own track, a keyboard sound on another track keeps playing at the same time; the
 picker shows the kit's name whenever the selected track's settings match it.
+
+**Size the keys and pads.** The MIDI Keyboard window is resizable. At the bottom of the window,
+**Key height** sets how tall the on-screen keys are and **Pad height** sets how tall each drum pad
+is; both are saved in your preferences, so the next time you open the window it keeps the size you
+chose.
 
 To record what you play, record-enable the track (**R**) and press record. The take lands as a
 MIDI clip on that track.
@@ -172,7 +185,7 @@ pointer, all the way down to individual samples however long the recording is �
 it again — and Shift-wheel or a middle-button drag moves along it, with the scale in the corner. A clip's waveform in the timeline scales with **⌘⌥[ / ]** (`Ctrl+Alt+[ / ]`),
 the toolbar's wave key, or Alt+wheel over the tracks.
 
-**Starter Sounds, built in.** **Browser** on the Studio bar opens the sound library. The
+**Starter Sounds, built in.** **Browser** in the sidebar opens the sound library. The
 **Starter Sounds** pack is written into the library folder on first start, so sounds are ready at
 once and work offline: a 12-piece **808 Drum Kit** (kick, snare, clap, closed and open hat,
 cowbell, low and high tom, rim, crash, ride and conga — **New drum kit** loads them all onto the
@@ -253,9 +266,8 @@ pad **Cowbell** (note 56).
 - Clicking the tool that is already chosen lets it go and returns to the **Selector**, the plain
   pointer, so a mode is never left on by accident.
 - **Undo** and **Redo** are back and forward arrows (lit only when there is something to go back
-  or forward to; hovering says what they would do), and **Save Session** is beside them. The three
-  sit at the right end of the Edit bar and on the Studio bar, filled in while there are unsaved
-  changes.
+  or forward to; hovering says what they would do), and **Save Session** is beside them at the
+  right end of the Edit toolbar, filled in while there are unsaved changes.
 - **Left/Right** move the playhead one second (**Shift**: five seconds) without changing any
   material, like a video player's arrow keys. **Alt+Left/Right** centre the view on the selection.
 - Double-clicking empty space past the last channel strip in the **Mixer** also opens it.
@@ -375,7 +387,7 @@ and export from **File**.
 
 ## 8. Mix
 
-The **Mixer** button in the DAW bar floats the mixer over Studio; **Window › Mix** switches the
+The **Mixer** button in the sidebar floats the mixer over Studio; **Window › Mix** switches the
 main window to it, and **⌘=** / `Ctrl+=` toggles Edit/Mix. Each strip has inserts, sends, I/O,
 pan, fader, meter, mute, solo, record and automation mode. Drag the right edge of any strip to
 make the strips wider or narrower, or set **Mixer strip width** in the **Layout** menu of the
@@ -392,7 +404,7 @@ empty slot to add an effect), an **INSTRUMENT** picker on MIDI and instrument st
 **EQ** section. When the strip has no EQ, click **Add EQ** to put a 7-band EQ on it; once it has
 one, the curve shows and a click opens its window. Right-click the EQ to change or remove it.
 
-You can also select a track and click **Add effect** in the DAW bar, or right-click any track
+You can also select a track and click **Add effect** in the sidebar (expand it in Studio), or right-click any track
 header and choose **Add an Effect…**. The list says what each effect does rather than what
 it is called: **Reverb**, **Plate Reverb**, **Delay**, **Chorus**, **Phaser**, **Compressor**,
 **EQ**, **Saturation**, **Pitch Shifter**, **Gate**. Pick one and it drops onto the track's next free
@@ -484,9 +496,12 @@ tray icon, or start the app again, to bring the window back. **Quit** in the tra
 what ends the app, and it still asks about unsaved changes. Without a tray, closing quits as usual.
 On Wayland desktops other than Hyprland the window is minimised instead of hidden.
 
+- **Setlist bar** — the top of the Live screen has one strip for the whole show: pick a song or a
+  kit from **Setlist**, then use **Open…**, **Save show**, **Add song**, **New kit** or **Session
+  setlist…**. Live has no second column of its own; the shared sidebar is the only side column.
+  **Open…** loads another show, and the show file path is shown at the end of the bar.
 - **Show** — one `.dawlive` file holds the setlist: a list of **songs**. The show is saved in the
-  app's `Live` folder and written back whenever you change it; **Save show** writes it again, and
-  **Open…** loads another.
+  app's `Live` folder and written back whenever you change it; **Save show** writes it again.
 - **A song is its own set of pads.** Each pad is a MIDI **note** and the recording it plays, with a
   **Level** trim, a **Loop** switch and its own **Fade in** and **Fade out**. Because every song
   carries its own pads, a sound that only exists to get from one song to the next lives in that
@@ -589,7 +604,7 @@ One person hosts the session on their own computer and friends join with a code.
 account, no server to pay for and no port forwarding: the hosts connect directly when the network
 allows it, and fall back to a public relay when it does not.
 
-- **Host**: click **Collaborate** in the DAW bar and then **Host Session**. The window shows a join
+- **Host**: click **Collaborate** in the sidebar and then **Host Session**. The window shows a join
   code (it starts with `SC1:`). Copy it and send it to your friends any way you like.
 - **Join**: click **Collaborate**, paste the code into **Join code**, type your name and click
   **Join Session**. Your app loads the host's session (including its audio files, downloaded into

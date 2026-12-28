@@ -1090,14 +1090,26 @@ pub fn keys_panel(app: &mut SoundApp, ui: &mut Ui) {
         pad_grid(app, ui, pads);
     }
     ui.label(RichText::new(text("Click keys to play. With a MIDI clip open, a click adds that note at the playhead.")).small().color(t.text_dim));
-    ui.add_space(4.0);
-    ui.horizontal(|ui| {
-        ui.add(egui::Slider::new(&mut app.ui.keys_height, 110.0..=360.0).show_value(true).text(text("Key height")));
+    ui.add_space(10.0);
+    // Size controls on their own row: a fixed label, a fixed-width slider and the value to the
+    // right, so the two sliders never crowd each other or the window edge.
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 10.0;
+        ui.label(RichText::new(text("Key height")).font(regular(11.0)).color(t.text_dim));
+        let mut keys_h = app.ui.keys_height;
+        ui.add_sized(vec2(180.0, 20.0), egui::Slider::new(&mut keys_h, 110.0..=360.0).show_value(false));
+        ui.label(RichText::new(format!("{keys_h:.0} px")).font(regular(11.0)).color(t.text));
+        app.ui.keys_height = keys_h;
         if pads_active(app) {
-            ui.add_space(8.0);
-            ui.add(egui::Slider::new(&mut app.ui.pad_height, 42.0..=110.0).show_value(true).text(text("Pad height")));
+            ui.add_space(18.0);
+            ui.label(RichText::new(text("Pad height")).font(regular(11.0)).color(t.text_dim));
+            let mut pad_h = app.ui.pad_height;
+            ui.add_sized(vec2(140.0, 20.0), egui::Slider::new(&mut pad_h, 42.0..=110.0).show_value(false));
+            ui.label(RichText::new(format!("{pad_h:.0} px")).font(regular(11.0)).color(t.text));
+            app.ui.pad_height = pad_h;
         }
     });
+    ui.add_space(6.0);
 }
 
 /// The kit's pads, laid out like a controller's. Tapping one plays the note that controller pad

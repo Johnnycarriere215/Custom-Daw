@@ -9,7 +9,7 @@ use super::{EXTENSION, LivePadSpec, LiveState};
 use crate::SoundApp;
 use crate::localization::text;
 use crate::theme::{Tokens, bold, regular};
-use egui::{Align, Color32, Layout, RichText, Stroke, Ui, vec2};
+use egui::{Align, Layout, RichText, Stroke, Ui, vec2};
 
 /// The row whose sound is being dragged from its pad to another.
 struct DraggedPad(usize);
@@ -51,12 +51,13 @@ enum Act {
 pub fn show(app: &mut SoundApp, ui: &mut Ui) {
     let t = Tokens::current();
     ui.painter().rect_filled(ui.available_rect_before_wrap(), 0.0, t.window_bg);
-    songs(app, ui);
     let mut act = None;
     let t = Tokens::current();
     egui::Frame::NONE.fill(t.window_bg).inner_margin(egui::Margin::symmetric(22, 14)).show(ui, |ui| {
         // Both ways: a pad's row can be wider than a small window.
         egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
+            setlist_bar(app, ui, &mut act);
+            ui.add_space(12.0);
             header(app, ui, &mut act);
             ui.add_space(12.0);
             pads(app, ui, &mut act);
@@ -150,108 +151,59 @@ fn map_note(app: &mut SoundApp, index: usize, note: u8) {
     }
 }
 
-/// The setlist: one card per song, then the ways a show is opened or started.
-fn songs(app: &mut SoundApp, ui: &mut Ui) {
+/// The setlist controls in one strip at the top of the Live screen: pick a song or a kit, then
+/// open, save or add one. The shared sidebar is the only side column on split screens.
+fn setlist_bar(app: &mut SoundApp, ui: &mut Ui, act: &mut Option<Act>) {
     let t = Tokens::current();
-    let mut act = None;
-    egui::Panel::left("live_songs")
-        .exact_size(268.0)
-        .frame(egui::Frame::NONE.fill(t.panel_bg).inner_margin(egui::Margin::symmetric(14, 14)).stroke(Stroke::new(1.0, t.border)))
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
+    let first_kit = app.live.kits_start();
+    let entries: Vec<(usize, String, bool)> = app.live.show.songs.iter().enumerate().map(|(i, s)| (i, s.name.clone(), i >= first_kit)).collect();
+    let current = app.live.song().map_or_else(|| text("No song loaded").to_owned(), |song| song.name.clone());
+    let path = app.live.path.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| text("not saved yet").to_owned());
+    egui::Frame::NONE.fill(t.panel_bg).corner_radius(12).inner_margin(egui::Margin::symmetric(14, 10)).stroke(Stroke::new(1.0, t.border)).show(
+        ui,
+        |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
                 ui.label(RichText::new(text("Setlist")).font(bold(13.5)).color(t.text));
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if small_pill(ui, text("Open…")).clicked() {
-                        act = Some(Act::OpenShow);
+                let mut picked = None;
+                let mut kits_label = false;
+                craft_ui::ComboBox::from_id_salt("live_setlist").selected_text(current).width(210.0).show_ui(ui, |ui| {
+                    for (index, name, is_kit) in &entries {
+                        if *is_kit && !kits_label {
+                            kits_label = true;
+                            ui.separator();
+                            ui.label(RichText::new(text("My kits")).font(regular(10.5)).color(t.text_dim));
+                        }
+                        if ui.selectable_label(*index == app.live.song, name).clicked() {
+                            picked = Some(*index);
+                        }
+                    }
+                    if entries.is_empty() {
+                        ui.label(RichText::new(text("No songs yet")).font(regular(11.0)).color(t.text_dim));
                     }
                 });
-            });
-            ui.label(RichText::new(app.live.show.name.clone()).font(regular(11.0)).color(t.text_dim));
-            ui.add_space(10.0);
-            // The buttons keep their place at the bottom; the songs scroll in what is left.
-            ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-                if crate::daw::chrome::wide_button(ui, ui.available_width(), 28.0, text("Session setlist…")).clicked() {
+                if let Some(index) = picked {
+                    *act = Some(Act::Select(index));
+                }
+                if small_pill(ui, text("Open…")).on_hover_text(text("Open another show file")).clicked() {
+                    *act = Some(Act::OpenShow);
+                }
+                if small_pill(ui, text("Save show")).clicked() {
+                    *act = Some(Act::Save);
+                }
+                if small_pill(ui, text("Add song")).clicked() {
+                    *act = Some(Act::AddSong);
+                }
+                if small_pill(ui, text("New kit")).on_hover_text(text("An empty kit: put any sound on any pad")).clicked() {
+                    *act = Some(Act::AddKit);
+                }
+                if small_pill(ui, text("Session setlist…")).clicked() {
                     app.ui.daw.session_setlist = true;
                 }
-                ui.add_space(6.0);
-                if crate::daw::chrome::wide_button(ui, ui.available_width(), 28.0, text("Save show")).clicked() {
-                    act = Some(Act::Save);
-                }
-                ui.add_space(6.0);
-                let path = app.live.path.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| text("not saved yet").to_owned());
                 ui.label(RichText::new(path).font(regular(9.5)).color(t.text_dim));
-                ui.add_space(8.0);
-                if crate::daw::chrome::wide_button(ui, ui.available_width(), 30.0, text("Add song")).clicked() {
-                    act = Some(Act::AddSong);
-                }
-                ui.add_space(8.0);
-                ui.with_layout(Layout::top_down(Align::Min), |ui| {
-                    egui::ScrollArea::vertical().id_salt("live_song_list").auto_shrink([false, false]).show(ui, |ui| {
-                        let first_kit = app.live.kits_start();
-                        for (index, song) in app.live.show.songs.iter().enumerate().take(first_kit) {
-                            if song_card(ui, song, index == app.live.song).clicked() {
-                                act = Some(Act::Select(index));
-                            }
-                        }
-                        ui.add_space(10.0);
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new(text("My kits")).font(bold(13.5)).color(t.text));
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                ui.add_space(8.0);
-                                if small_pill(ui, text("New kit")).on_hover_text(text("An empty kit: put any sound on any pad")).clicked() {
-                                    act = Some(Act::AddKit);
-                                }
-                            });
-                        });
-                        if let Some(device) = app.live.device() {
-                            ui.label(RichText::new(&device.name).font(regular(10.5)).color(t.text_dim));
-                        }
-                        ui.add_space(6.0);
-                        for (index, kit) in app.live.show.songs.iter().enumerate().skip(first_kit) {
-                            if song_card(ui, kit, index == app.live.song).clicked() {
-                                act = Some(Act::Select(index));
-                            }
-                        }
-                    });
-                });
             });
-        });
-    if let Some(act) = act {
-        apply(app, act);
-    }
-}
-
-/// A song or a kit in the list.
-fn song_card(ui: &mut Ui, song: &super::LiveSong, on: bool) -> egui::Response {
-    let t = Tokens::current();
-    let sounds = song.pads.iter().filter(|p| !p.sound.trim().is_empty()).count();
-    let detail = if song.kit || song.device.is_empty() {
-        format!("{sounds} {}", text("sounds"))
-    } else {
-        format!("{sounds} {} · {}", text("sounds"), song.device)
-    };
-    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 46.0), egui::Sense::click());
-    let fill = if on {
-        t.panel_bg2
-    } else if resp.hovered() {
-        t.button
-    } else {
-        Color32::TRANSPARENT
-    };
-    ui.painter().rect_filled(rect, 10.0, fill);
-    if on {
-        let bar = egui::Rect::from_min_size(rect.min + vec2(6.0, 10.0), vec2(3.0, rect.height() - 20.0));
-        ui.painter().rect_filled(bar, 1.5, t.accent);
-    }
-    if resp.has_focus() {
-        ui.painter().rect_stroke(rect, 10.0, Stroke::new(2.0, t.accent), egui::StrokeKind::Inside);
-    }
-    let color = if on { t.text } else { t.text_dim };
-    ui.painter().text(rect.min + vec2(16.0, 14.0), egui::Align2::LEFT_CENTER, &song.name, bold(13.0), color);
-    ui.painter().text(rect.min + vec2(16.0, 31.0), egui::Align2::LEFT_CENTER, detail, regular(10.0), t.text_dim);
-    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, &song.name));
-    ui.add_space(4.0);
-    resp
+        },
+    );
 }
 
 /// The song in front: its name, the controller it was built on, and whether it is on stage.

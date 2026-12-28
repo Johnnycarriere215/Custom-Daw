@@ -56,7 +56,7 @@ fn item(ui: &mut Ui, open: bool, icon: &str, label: &str, active: bool) -> egui:
         ui.painter().text(
             pos2(rect.min.x + 38.0, rect.center().y),
             Align2::LEFT_CENTER,
-            &label,
+            label,
             if active { bold(13.0) } else { regular(13.0) },
             if active { t.text } else { t.text_dim },
         );
@@ -191,15 +191,18 @@ fn studio_tools(app: &mut SoundApp, ui: &mut Ui, open: bool) {
         section(ui, "Studio");
     }
     let studio = app.ui.daw.screen == Screen::Studio;
-    let panels: [(&str, &str, &str, bool); 8] = [
+    // Only the screen in the sidebar is highlighted. Studio panel buttons are active only while
+    // Studio is in front, so Home and Live do not show an unrelated panel as selected.
+    let panels: [(&str, &str, &str, bool); 9] = [
         ("panel_playlist", "Playlist", "btn_playlist", studio && app.ui.window == crate::MainWindow::Edit),
-        ("panel_piano", "Piano Roll", "btn_piano_roll", app.ui.show_midi_editor),
-        ("panel_channels", "Channel Rack", "btn_channel_rack", app.ui.show_tracks_list),
+        ("panel_piano", "Piano Roll", "btn_piano_roll", studio && app.ui.show_midi_editor),
+        ("panel_channels", "Channel Rack", "btn_channel_rack", studio && app.ui.show_tracks_list),
         ("panel_mixer", "Mixer", "btn_mixer", studio && app.ui.window == crate::MainWindow::Mix),
-        ("note", "Keyboard", "", app.ui.show_midi_keyboard),
-        ("panel_browser", "Browser", "btn_browser", app.library.open),
-        ("panel_collab", "Collaborate", "btn_collaborate", app.ui.show_collaboration || app.collab.role.is_some()),
-        ("help", "Tutorial", "btn_tutorial", app.tutorial.open),
+        ("note", "Keyboard", "", studio && app.ui.show_midi_keyboard),
+        ("panel_browser", "Browser", "btn_browser", studio && app.library.open),
+        ("panel_collab", "Collaborate", "btn_collaborate", studio && (app.ui.show_collaboration || app.collab.role.is_some())),
+        ("help", "Tutorial", "btn_tutorial", studio && app.tutorial.open),
+        ("download", "Update", "", app.updates_rt.open),
     ];
     for (icon, label, mark, active) in panels {
         let resp = item(ui, open, icon, label, active);
@@ -238,9 +241,14 @@ fn studio_tools(app: &mut SoundApp, ui: &mut Ui, open: bool) {
                         crate::tutorial::start(app);
                     }
                 }
+                "Update" => crate::updates_ui::open(app),
                 _ => {}
             }
         }
+    }
+    if open {
+        ui.add_space(4.0);
+        super::effects::bar_button(app, ui);
     }
 }
 
